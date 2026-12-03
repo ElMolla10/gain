@@ -15,7 +15,7 @@ export function ProgrammeEditScreen() {
   const { programmes, repos, gyms } = useServices();
   const { t } = useI18n();
   const nav = useNavigation<{ goBack: () => void; navigate: (name: string, params?: object) => void; dispatch: (action: NavigationAction) => void }>();
-  const params = (useRoute().params ?? {}) as { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean };
+  const params = (useRoute().params ?? {}) as { saveToLibrary?: boolean; versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean };
   const [draft, setDraft] = useState<ProgrammeDraft | null>(null);
   /** The draft as it was loaded: leaving with edits beyond it asks first (data-loss follow-up, plan 1.7). */
   const [initial, setInitial] = useState<ProgrammeDraft | null>(null);
@@ -59,13 +59,14 @@ export function ProgrammeEditScreen() {
         setInitial(empty);
         return;
       }
-      const active = await programmes.getActive();
       const versions = await programmes.listVersions(params.programmeId);
       const cur = versions[0];
-      setNextVersion(cur ? cur.version + 1 : null);
-      // Baseline = the version in use now (what the exposure change is measured against); the draft may start from an older one.
-      if (active) setBaseline(await programmes.loadDraft(active.versionId));
-      const loaded = await programmes.loadDraft(params.versionId ?? active!.versionId);
+      if (!cur) throw new Error("Missing saved split version");
+      setNextVersion(cur.version + 1);
+      // Compare edits with this split’s latest version, even when editing an inactive split.
+      const latest = await programmes.loadDraft(cur.versionId);
+      setBaseline(latest);
+      const loaded = params.versionId && params.versionId !== cur.versionId ? await programmes.loadDraft(params.versionId) : latest;
       setDraft(loaded);
       setInitial(loaded);
     })().catch(() => setDraft({ name: "", days: [] }));
@@ -105,10 +106,10 @@ export function ProgrammeEditScreen() {
     if (!draft || problems.length > 0) return;
     try {
       if (params.programmeId) {
-        const r = await programmes.saveNewVersion(params.programmeId, draft);
+        const r = await programmes.saveNewVersion(params.programmeId, draft, { background: (await programmes.getActive())?.programmeId !== params.programmeId });
         if (!r.changed) return setMessage(t("prog.noChange"));
       } else {
-        await programmes.createProgramme(draft);
+        await programmes.createProgramme(draft, { activate: !params.saveToLibrary || !(await programmes.getActive()) });
       }
       saved.current = true;
       setInitial(draft);
@@ -122,7 +123,7 @@ export function ProgrammeEditScreen() {
   return (
     <Screen
       footer={
-        <BigButton label={params.programmeId && nextVersion ? t("prog.save", { v: nextVersion }) : t("prog.saveNew")} onPress={() => void save()} />
+        <BigButton label={params.programmeId && nextVersion ? t("prog.save", { v: nextVersion }) : t(params.saveToLibrary ? "prog.split.save" : "prog.saveNew")} onPress={() => void save()} />
       }
     >
       <ProgrammeEditorView initialSettingsDay={params.settingsDay} initialReorderWorkouts={params.reorderWorkouts} draft={draft} onChange={setDraft} baseline={baseline} library={library} daysPerWeek={dpw} onCreateExercise={programmes.createExercise} onLibraryChanged={refreshLibrary} onSetMeasure={setMeasure} onSetMachineLoadKind={setMachineLoadKind} onOpenLoads={(exerciseId) => nav.navigate("ExerciseLoads", { exerciseId })} gymEquipment={gymEquipment} />

@@ -140,6 +140,7 @@ export interface ProgrammeInfo {
   versions: number;
   days: number;
   finishedSessions: number;
+  dayNames: string[];
   createdAt: number;
 }
 
@@ -405,12 +406,12 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
         [r.id, r.id],
       );
       if (!v) continue;
-      const d = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM programme_day WHERE programme_version_id = ? AND deleted_at IS NULL", [v.id]);
+      const days = await db.all<{ name: string }>("SELECT name FROM programme_day WHERE programme_version_id = ? AND deleted_at IS NULL ORDER BY position", [v.id]);
       const s = await db.get<{ n: number }>(
         "SELECT COUNT(*) AS n FROM session s JOIN programme_version pv ON pv.id = s.programme_version_id WHERE pv.programme_id = ? AND s.status = 'finished' AND s.deleted_at IS NULL",
         [r.id],
       );
-      out.push({ programmeId: r.id, name: r.name, isSample: r.is_sample === 1, isActive: active?.programmeId === r.id, version: Number(v.version), versions: Number(v.n), days: Number(d?.n ?? 0), finishedSessions: Number(s?.n ?? 0), createdAt: r.created_at });
+      out.push({ programmeId: r.id, name: r.name, isSample: r.is_sample === 1, isActive: active?.programmeId === r.id, version: Number(v.version), versions: Number(v.n), days: days.length, dayNames: days.map((d) => d.name), finishedSessions: Number(s?.n ?? 0), createdAt: r.created_at });
     }
     return out;
   }

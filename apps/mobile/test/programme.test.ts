@@ -402,6 +402,18 @@ describe("switching program (v0.8.0)", () => {
     const planned = await db.get<{ pv: string }>("SELECT programme_version_id AS pv FROM session WHERE status = 'planned' AND deleted_at IS NULL");
     expect(planned!.pv).toBe((await programmes.getActive())!.versionId);
   });
+  it("previews saved workout days in order without replacing the current plan", async () => {
+    const { programmes, active, db } = await seeded();
+    const day = (await programmes.loadDraft(active.versionId)).days[0]!;
+    const planned = () => db.all("SELECT id FROM session WHERE status = 'planned' AND deleted_at IS NULL ORDER BY id");
+    const before = await planned();
+    const split = await programmes.createProgramme({ name: "Alternate", days: [{ ...day, name: "Upper" }, { ...day, name: "Lower" }] }, { activate: false });
+    const saved = await programmes.loadDraft(split.versionId);
+    await programmes.saveNewVersion(split.programmeId, { ...saved, days: [...saved.days].reverse() }, { background: true });
+    expect((await programmes.listProgrammes()).find(p => p.programmeId === split.programmeId)).toMatchObject({ dayNames: ["Lower", "Upper"], days: 2, isActive: false });
+    expect((await programmes.getActive())?.programmeId).toBe(active.programmeId);
+    expect(await planned()).toEqual(before);
+  });
   it("allows switching active program while a workout is open for future sessions", async () => {
     const { programmes, active, ctx } = await seeded();
     const exs = await programmes.listExercises();

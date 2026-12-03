@@ -148,6 +148,7 @@ export function ProgrammeScreen() {
           </AppText>
         </Pressable>
       </View>
+      <QuietAction label={t("prog.switch.entry")} onPress={() => nav.navigate("ProgrammeSwitch")} />
       <PlanDayStrip
         days={data.draft.days.map((d) => ({
           name: d.name,
@@ -235,7 +236,6 @@ export function ProgrammeScreen() {
         <Card style={{ paddingVertical: space.xs }}>
           <ListRow title={t("coach.priority.entry")} onPress={() => nav.navigate("MusclePriority")} />
           <ListRow title={t("short.entry")} onPress={() => nav.navigate("ShortWeek")} />
-          <ListRow title={t("prog.switch.entry")} onPress={() => nav.navigate("ProgrammeSwitch")} />
           <ListRow title={t("prog.share.entry")} onPress={() => nav.navigate("ProgrammeShare")} />
           <ListRow title={t("prog.new")} last onPress={() => nav.navigate("ProgrammeEdit")} />
         </Card>

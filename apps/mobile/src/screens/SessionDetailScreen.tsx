@@ -32,7 +32,7 @@ interface EditState {
 /** A finished workout, set by set. A set can be corrected or deleted; planned targets are re-worked from the fixed history. */
 export function SessionDetailScreen() {
   const { history, finish, workout } = useServices();
-  const navigation = useNavigation<{ goBack: () => void; setOptions: (o: { title: string }) => void }>();
+  const navigation = useNavigation<{ goBack: () => void; navigate: (name: string, params?: object) => void; setOptions: (o: { title: string }) => void }>();
   const { t, lang, unit, unitText, fmt } = useI18n();
   const p = usePalette();
   const sessionId = (useRoute().params as { sessionId: string }).sessionId;
@@ -142,7 +142,7 @@ export function SessionDetailScreen() {
   };
 
   return (
-    <Screen>
+    <Screen footer={!detail.imported ? <BigButton variant="secondary" label={t("history.saveAsDay")} onPress={() => navigation.navigate("SaveWorkoutDay", { sessionId: detail.id })} /> : undefined}>
       <SessionPostMortemHero detail={detail} summary={summary} unit={unit} />
       {summary ? <AchievementCard detail={detail} summary={summary} /> : null}
       <BigButton variant="secondary" icon="export" label={t("recap.shareText")} loading={sharingText} disabled={sharingText} onPress={() => void shareWorkout()} />

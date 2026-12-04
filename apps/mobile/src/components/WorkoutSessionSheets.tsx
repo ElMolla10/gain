@@ -114,7 +114,7 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
           };
         }), ...(kindRow && kindProps ? [
           ...(kindRow.saved ? [{ label: t("workout.untick"), onPress: () => { void kindProps.onUntick(kindRow); } }] : []),
-          { label: t("workout.deleteSet"), danger: true, onPress: () => kindProps.onAskDelete(kindRow) },
+          { label: t("workout.deleteSet"), danger: true, icon: "trash" as const, onPress: () => kindProps.onDelete(kindRow) },
         ] : [])]}
       >
         {kindEx?.trackEffort && kindRow && kindFor ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 12 }}>

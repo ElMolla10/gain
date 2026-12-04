@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, PanResponder, Pressable, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, Easing, Pressable, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
 import { useSheetAction } from "../hooks/useSheetAction";
 import { useI18n } from "../i18n";
 import { numberPadAccessory } from "../numberPad";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { INPUT_HEIGHT, radius, space, type as ty, useLogPalette } from "../theme";
-import { AppText, QuietAction, Sheet, useInputFont } from "../ui";
+import { AppText, QuietAction, Sheet, useInputFont, useReducedMotion } from "../ui";
+import { mergeExiting } from "../logic/collapsingRows";
 
 /**
  * Small building blocks of the active workout screen (icons live in components/Icon.tsx).
@@ -107,51 +108,86 @@ export function CellInput<T extends number>(props: {
 }
 
 /**
- * Swipe a row toward the end side to reveal "Delete". Opening is deliberate (drag past a third of the button), and deleting is a second
- * tap, so a stray vertical scroll or a half swipe never removes a set. Works in both directions of reading.
+ * Keep just-removed items in the list long enough to collapse their height, so rows below slide up
+ * instead of jumping. Reduce Motion skips the animation. Undo (the item returning) cancels the exit.
  */
-export function SwipeRow(props: { children: React.ReactNode; deleteLabel: string; deleteA11y?: string; onDelete: () => void; background: string }) {
-  const { direction } = useI18n();
-  const p = useLogPalette();
-  const W = 84;
-  const sign = direction === "rtl" ? 1 : -1; // dragging toward the "end" edge
-  const x = useRef(new Animated.Value(0)).current;
-  const open = useRef(false);
-  const [revealed, setRevealed] = useState(false);
-  const snap = (to: number) => {
-    open.current = to !== 0;
-    setRevealed(open.current);
-    Animated.spring(x, { toValue: to, useNativeDriver: true, bounciness: 0, speed: 20 }).start();
-  };
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
-        onPanResponderMove: (_, g) => {
-          const base = open.current ? sign * W : 0;
-          const v = base + g.dx;
-          x.setValue(sign === -1 ? Math.max(-W, Math.min(0, v)) : Math.min(W, Math.max(0, v)));
-        },
-        onPanResponderRelease: (_, g) => {
-          const base = open.current ? sign * W : 0;
-          const v = Math.abs(base + g.dx);
-          snap(v > W / 3 ? sign * W : 0);
-        },
-        onPanResponderTerminate: () => snap(open.current ? sign * W : 0),
-      }),
+export const ROW_COLLAPSE_MS = 180;
+export { mergeExiting };
+
+function CollapsingSlot(props: { collapsing: boolean; onGone: () => void; children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  const height = useRef(new Animated.Value(0)).current;
+  const measured = useRef(0);
+  useEffect(() => {
+    if (!props.collapsing) return;
+    if (reduced || measured.current <= 0) {
+      props.onGone();
+      return;
+    }
+    height.setValue(measured.current);
+    const anim = Animated.timing(height, { toValue: 0, duration: ROW_COLLAPSE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: false });
+    anim.start(({ finished }) => { if (finished) props.onGone(); });
+    return () => anim.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sign],
-  );
+  }, [props.collapsing, reduced]);
+  if (!props.collapsing) {
+    return <View onLayout={(e) => { measured.current = e.nativeEvent.layout.height; }}>{props.children}</View>;
+  }
+  return <Animated.View style={{ height, overflow: "hidden" }}>{props.children}</Animated.View>;
+}
+
+/** List wrapper that plays a short height collapse when an item is removed. */
+export function CollapsingRows<T extends { key: string }>(props: {
+  items: T[];
+  renderItem: (item: T, index: number, visible: T[]) => React.ReactNode;
+}) {
+  const items = props.items;
+  const prevRef = useRef(items);
+  const [exiting, setExiting] = useState<{ key: string; item: T; index: number }[]>([]);
+  useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = items;
+    const current = new Set(items.map((i) => i.key));
+    setExiting((e) => {
+      const kept = e.filter((x) => !current.has(x.key));
+      const keptKeys = new Set(kept.map((x) => x.key));
+      const gone = prev
+        .map((item, index) => ({ key: item.key, item, index }))
+        .filter((g) => !current.has(g.key) && !keptKeys.has(g.key));
+      return gone.length === 0 && kept.length === e.length ? e : [...kept, ...gone];
+    });
+  }, [items]);
+  const visible = mergeExiting(items, exiting);
+  const visibleItems = visible.map((v) => v.item);
   return (
-    <View style={{ overflow: "hidden" }}>
-      <View accessibilityElementsHidden={!revealed} importantForAccessibility={revealed ? "auto" : "no-hide-descendants"} style={{ position: "absolute", top: 0, bottom: 0, end: 0, width: W, backgroundColor: p.danger, alignItems: "center", justifyContent: "center" }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={props.deleteA11y ?? props.deleteLabel} onPress={props.onDelete} style={{ flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" }}>
-          <AppText style={{ color: p.onDanger, fontWeight: "600", fontSize: 14 }}>{props.deleteLabel}</AppText>
-        </Pressable>
-      </View>
-      <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }], backgroundColor: props.background }}>
-        {props.children}
-      </Animated.View>
+    <View>
+      {visible.map((slot, i) => (
+        <CollapsingSlot key={slot.item.key} collapsing={slot.exiting} onGone={() => setExiting((e) => e.filter((x) => x.key !== slot.item.key))}>
+          {props.renderItem(slot.item, i, visibleItems)}
+        </CollapsingSlot>
+      ))}
+    </View>
+  );
+}
+
+/** Undo bar shown above Log set after a set is deleted. */
+export function SetDeletedToast(props: { label: string; onUndo: () => void }) {
+  const { t } = useI18n();
+  const p = useLogPalette();
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{ flexDirection: "row", alignItems: "center", gap: space.sm, marginBottom: space.sm, paddingHorizontal: space.md, minHeight: 48, borderRadius: radius.card, backgroundColor: p.card, borderWidth: 1, borderColor: p.line }}
+    >
+      <AppText style={{ flex: 1, color: p.text, fontSize: ty.label, fontWeight: "600" }}>{t("workout.setDeleted", { n: props.label })}</AppText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("workout.setDeleted.undo")}
+        onPress={props.onUndo}
+        style={({ pressed }) => ({ minHeight: 48, justifyContent: "center", paddingHorizontal: space.sm, opacity: pressed ? 0.7 : 1 })}
+      >
+        <AppText style={{ color: p.accent, fontWeight: "700", fontSize: ty.label }}>{t("workout.setDeleted.undo")}</AppText>
+      </Pressable>
     </View>
   );
 }
@@ -160,10 +196,10 @@ export function SwipeRow(props: { children: React.ReactNode; deleteLabel: string
  * An action sheet built on the shared Sheet: heading, explicit close button, Android back dismisses. Ordinary choices are rows in the
  * body; destructive ones (danger) are set apart in the footer.
  */
-export function MenuSheet(props: { visible: boolean; title: string; /** Kept for callers: sheet headings always wrap. */ wrapTitle?: boolean; onClose: () => void; children?: React.ReactNode; items: { label: string; danger?: boolean; selected?: boolean; onPress: () => void }[] }) {
+export function MenuSheet(props: { visible: boolean; title: string; /** Kept for callers: sheet headings always wrap. */ wrapTitle?: boolean; onClose: () => void; children?: React.ReactNode; items: { label: string; danger?: boolean; selected?: boolean; icon?: IconName; onPress: () => void }[] }) {
   const p = useLogPalette();
   const action = useSheetAction(props.visible, props.onClose);
-  const row = (it: { label: string; danger?: boolean; selected?: boolean; onPress: () => void }, i: number) => (
+  const row = (it: { label: string; danger?: boolean; selected?: boolean; icon?: IconName; onPress: () => void }, i: number) => (
     <Pressable
       key={`${i}:${it.label}`}
       accessibilityRole="button"
@@ -173,6 +209,7 @@ export function MenuSheet(props: { visible: boolean; title: string; /** Kept for
       }}
       style={({ pressed }) => ({ minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, borderRadius: radius.button, backgroundColor: pressed ? p.field : "transparent" })}
     >
+      {it.icon ? <Icon name={it.icon} color={it.danger ? p.danger : p.text} size={22} /> : null}
       <AppText style={{ flex: 1, fontSize: 16, fontWeight: it.selected ? "600" : "400", color: it.danger ? p.danger : p.text }}>{it.label}</AppText>
       {it.selected ? <Icon name="check" color={p.accent} size={22} /> : null}
     </Pressable>

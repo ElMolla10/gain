@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { freshDb } from "./helpers";
 import { createMlEvaluationRepo } from "../src/db/mlEvaluationRepo";
 import { translate } from "../src/i18n/format";
-import { useWorkoutSession, type WorkoutSession } from "../src/hooks/useWorkoutSession";
+import { SET_DELETE_UNDO_MS, useWorkoutSession, type WorkoutSession } from "../src/hooks/useWorkoutSession";
 import { MemoWorkoutSetRow, sameRowProps, WorkoutSetRow, type WorkoutSetRowProps } from "../src/components/WorkoutSetRow";
 import { dockKey } from "../src/logic/dockModel";
 import { WorkoutExerciseSection } from "../src/components/WorkoutExerciseSection";
@@ -63,13 +63,16 @@ vi.mock("../src/native/workoutLiveActivity", () => ({ workoutLiveActivity: { syn
 vi.mock("../src/theme", () => ({ radius: { button: 8 }, space: { xs: 4, sm: 8, md: 12 }, type: { section: 20, label: 13 }, useLogPalette: () => ({}) }));
 vi.mock("../src/ui", () => ({ Sheet: "Sheet", AppText: "AppText", BigButton: "BigButton", IconButton: "IconButton", InlineStatus: "InlineStatus", Notice: "Notice", QuietAction: "QuietAction" }));
 vi.mock("../src/components/Icon", () => ({ Icon: "Icon" }));
-vi.mock("../src/components/LogParts", () => ({ CellInput: "CellInput", SwipeRow: "SwipeRow", RestToggle: "RestToggle", UnitToggle: "UnitToggle", TargetLine: "TargetLine" }));
+vi.mock("../src/components/LogParts", () => ({ CellInput: "CellInput", CollapsingRows: ({ items, renderItem }: any) => items.map((item: any, i: number) => renderItem(item, i, items)), SetDeletedToast: "SetDeletedToast", RestToggle: "RestToggle", UnitToggle: "UnitToggle", TargetLine: "TargetLine" }));
 
 type Node = ReactElement<Record<string, any>>;
 function nodes(value: unknown): Node[] {
   if (Array.isArray(value)) return value.flatMap(nodes);
   if (!React.isValidElement(value)) return [];
   const n = value as Node;
+  if (typeof n.props.renderItem === "function" && Array.isArray(n.props.items)) {
+    return [n, ...nodes(n.props.items.map((item: unknown, i: number) => n.props.renderItem(item, i, n.props.items)))];
+  }
   return [n, ...nodes(n.props.children)];
 }
 function render() {
@@ -352,6 +355,73 @@ describe("untick and delete failures", () => {
     await vi.waitFor(() => { expect(ready().rows[ex.exerciseId]!.some(r => r.key === row.key)).toBe(false); });
     expect(native.alert).not.toHaveBeenCalled();
     expect(ready().status.kind).not.toBe("error");
+  });
+});
+
+describe("delete set and undo", () => {
+  it("deletes a logged set, keeps focus on the same exercise, and undo restores values and position", async () => {
+    const c = await fixture();
+    const s0 = ready(); const ex = s0.shown[0]!;
+    await s0.logRow(ex, s0.rows[ex.exerciseId]![0]!);
+    const before = ready().rows[ex.exerciseId]!;
+    const row = before[0]!;
+    expect(row.saved).toBe(true);
+    const index = 0;
+    const values = { key: row.key, load: row.load, reps: row.reps };
+    ready().exerciseProps(ex, 0)!.onDelete(row);
+    await vi.waitFor(() => {
+      const now = ready();
+      expect(now.rows[ex.exerciseId]!.some(r => r.key === row.key)).toBe(false);
+      expect(now.deletedToast?.label).toBe("1");
+      expect(now.busy).toBeNull();
+    });
+    expect(ready().current?.exId).toBe(ex.exerciseId);
+    expect(await c.workout.listSessionSets(ready().loaded.sessionId, ex.exerciseId).then(rows => rows.map(r => r.id))).not.toContain(values.key);
+    await ready().undoDeletedSet();
+    await vi.waitFor(() => {
+      const now = ready();
+      expect(now.rows[ex.exerciseId]![index]?.key).toBe(values.key);
+      expect(now.busy).toBeNull();
+      expect(now.deletedToast).toBeNull();
+    });
+    const restored = ready().rows[ex.exerciseId]![index]!;
+    expect(restored).toMatchObject({ key: values.key, load: values.load, reps: values.reps, saved: true });
+    const saved = await c.workout.listSessionSets(ready().loaded.sessionId, ex.exerciseId);
+    expect(saved[0]).toMatchObject({ id: values.key, load: values.load, reps: values.reps });
+  });
+
+  it("deletes an unsaved row and undo restores its values and position", async () => {
+    await fixture();
+    const s = ready(); const ex = s.shown[0]!;
+    const list = s.rows[ex.exerciseId]!;
+    expect(list.length).toBeGreaterThan(1);
+    const row = list[1]!;
+    expect(row.saved).toBe(false);
+    s.patch(ex.exerciseId, row.key, { load: 70, reps: 6 });
+    const edited = ready().rows[ex.exerciseId]![1]!;
+    ready().exerciseProps(ex, 0)!.onDelete(edited);
+    await vi.waitFor(() => {
+      const now = ready();
+      expect(now.rows[ex.exerciseId]!.some(r => r.key === edited.key)).toBe(false);
+      expect(now.deletedToast?.row.key).toBe(edited.key);
+    });
+    await ready().undoDeletedSet();
+    await vi.waitFor(() => { expect(ready().rows[ex.exerciseId]![1]?.key).toBe(edited.key); });
+    expect(ready().rows[ex.exerciseId]![1]).toMatchObject({ key: edited.key, load: 70, reps: 6, saved: false });
+    expect(ready().deletedToast).toBeNull();
+  });
+
+  it("clears the undo toast after a few seconds and leaves the set deleted", async () => {
+    const c = await fixture();
+    const s0 = ready(); const ex = s0.shown[0]!;
+    await s0.logRow(ex, s0.rows[ex.exerciseId]![0]!);
+    const row = ready().rows[ex.exerciseId]![0]!;
+    ready().exerciseProps(ex, 0)!.onDelete(row);
+    await vi.waitFor(() => { expect(ready().deletedToast).not.toBeNull(); });
+    await vi.advanceTimersByTimeAsync(SET_DELETE_UNDO_MS);
+    expect(ready().deletedToast).toBeNull();
+    expect(ready().rows[ex.exerciseId]!.some(r => r.key === row.key)).toBe(false);
+    expect(await c.workout.listSessionSets(ready().loaded.sessionId, ex.exerciseId).then(rows => rows.some(r => r.id === row.key))).toBe(false);
   });
 });
 

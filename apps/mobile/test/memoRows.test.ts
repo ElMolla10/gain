@@ -8,7 +8,7 @@ vi.mock("../src/i18n", () => ({ useI18n: () => ({ t: (k: string) => k, lang: "en
 vi.mock("../src/theme", () => ({ radius: {}, space: {}, useLogPalette: () => ({}) }));
 vi.mock("../src/ui", () => ({ AppText: "AppText" }));
 vi.mock("../src/components/Icon", () => ({ Icon: "Icon" }));
-vi.mock("../src/components/LogParts", () => ({ CellInput: "CellInput", SwipeRow: "SwipeRow" }));
+vi.mock("../src/components/LogParts", () => ({ CellInput: "CellInput", CollapsingRows: ({ items, renderItem }: any) => items.map((item: any, i: number) => renderItem(item, i, items)), SetDeletedToast: "SetDeletedToast" }));
 import { sameRowProps, type WorkoutSetRowProps } from "../src/components/WorkoutSetRow";
 import { createHandlerMap } from "../src/logic/stableHandlers";
 

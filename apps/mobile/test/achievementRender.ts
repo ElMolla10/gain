@@ -38,6 +38,9 @@ export type Node = El;
 export function nodes(value: unknown): Node[] {
   if (Array.isArray(value)) return value.flatMap(nodes);
   if (!isEl(value)) return [];
+  if (typeof value.props.renderItem === "function" && Array.isArray(value.props.items)) {
+    return [value, ...nodes(value.props.items.map((item: unknown, i: number) => value.props.renderItem(item, i, value.props.items)))];
+  }
   return [value, ...nodes(value.props.children)];
 }
 

@@ -128,6 +128,13 @@ export function unlogRow(rows: SetRowDraft[], key: string, newKey: string): SetR
 
 export const removeRow = (rows: SetRowDraft[], key: string): SetRowDraft[] => rows.filter((r) => r.key !== key);
 
+/** Put a row back at a given index (undo of removeRow). No-op if the key is already present. */
+export function insertRowAt(rows: SetRowDraft[], index: number, row: SetRowDraft): SetRowDraft[] {
+  if (rows.some((r) => r.key === row.key)) return rows;
+  const i = Math.max(0, Math.min(index, rows.length));
+  return [...rows.slice(0, i), row, ...rows.slice(i)];
+}
+
 /** Typing into a row. A logged row becomes "dirty" (it shows "update"). */
 export function editRow(rows: SetRowDraft[], key: string, patch: Partial<Pick<SetRowDraft, "load" | "reps" | "rir" | "warmup" | "tags" | "invalidLoad" | "invalidReps" | "invalidRir">>): SetRowDraft[] {
   return rows.map((r) => (r.key === key ? { ...r, ...patch, dirty: r.saved ? true : r.dirty } : r));

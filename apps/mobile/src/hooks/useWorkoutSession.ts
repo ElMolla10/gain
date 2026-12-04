@@ -36,7 +36,7 @@ import { attemptFinish } from "../logic/loadState";
 import { topTrustedSet } from "../logic/lastTop";
 import { isTimed, quantityFields, setQuantity } from "../logic/quantity";
 import { replacementDisplay } from "../logic/replacement";
-import { substitutionCandidates } from "../logic/substitutions";
+import { rankForAdding, rankSimilarExercises } from "../logic/substitutions";
 import { focusedExercise, focusedRowKey, supersetGroups, livePromptVisible } from "../logic/workoutFocus";
 import { resolveCurrentSet } from "../logic/currentSet";
 import { dockModel } from "../logic/dockModel";
@@ -66,7 +66,7 @@ const clock = (ms: number) => {
 
 // For a timed exercise the row's "reps" box holds seconds or metres (the database stores reps = 1 plus duration_s / distance_m).
 const toSaved = (s: SetRow) => ({ id: s.id, load: s.load, reps: s.durationS ?? s.distanceM ?? s.reps, rir: s.rir, warmup: s.warmup, tags: s.tags });
-const NO_STATE = (slot: string): ExerciseState => ({ slot, removed: false, replacedBy: null, note: "", restOff: DEFAULT_EXERCISE_REST_OFF, added: false, position: null, superset: null });
+const NO_STATE = (slot: string): ExerciseState => ({ slot, removed: false, replacedBy: null, note: "", restOff: DEFAULT_EXERCISE_REST_OFF, added: false, position: null, superset: null, setCap: null });
 
 /** Owns the active session, persistence, and exercise actions. */
 export const SET_DELETE_UNDO_MS = 5000;
@@ -121,7 +121,6 @@ export function useWorkoutSession() {
   const [machineFor, setMachineFor] = useState<string | null>(null);
   const [pickFor, setPickFor] = useState<string | null>(null);
   /** Replace-with sheet: program slot plus optional "feels off" filter. Null until the lifter asks. */
-  const [subFor, setSubFor] = useState<{ slot: string; fatigue: boolean } | null>(null);
   /** The row whose type (normal / warm-up / drop / failure) is being chosen. */
   const [addOpen, setAddOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -142,13 +141,14 @@ export function useWorkoutSession() {
   const noteTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const notesPending = useRef<Record<string, string>>({});
   const sessionRef = useRef<string | null>(null);
-  const rowHandlers = useRef(createHandlerMap<Pick<WorkoutSetRowProps, "onSelect" | "onPatch" | "onKind" | "onAskDelete" | "onDelete" | "onLog" | "onUntick">>());
+  const rowHandlers = useRef(createHandlerMap<Pick<WorkoutSetRowProps, "onSelect" | "onPatch" | "onKind" | "onAskDelete" | "onDelete" | "onLog" | "onUntick"> & { onPreviousWhy: () => void }>());
 
   /** The exercise shown for a program slot today. */
   const makeDisp = useCallback((slotEx: DayEx, st?: ExerciseState): Disp => {
     const lib = st?.replacedBy ? libRef.current.find((l) => l.id === st.replacedBy) : undefined;
-    if (lib) return replacementDisplay(slotEx, lib);
-    return { ...slotEx, slot: slotEx.exerciseId };
+    const base: Disp = lib ? replacementDisplay(slotEx, lib) : { ...slotEx, slot: slotEx.exerciseId };
+    // A swap part-way through the exercise: this slot shows only the sets that were logged on it (or, for the replacement, the sets left).
+    return st?.setCap != null ? { ...base, sets: st.setCap } : base;
   }, []);
 
   const { liveCards, reportedSymptoms, setReportedSymptoms, liveDismissed, setLiveDismissed, liveManual, setLiveManual } = useWorkoutSuggestions({ loaded, rows, setRows, sets, exState, makeDisp, readiness });
@@ -679,8 +679,7 @@ export function useWorkoutSession() {
   }
 
   function startReplace(ex: Disp) {
-    if ((setsByEx.get(ex.exerciseId) ?? []).length > 0) return void Alert.alert(t("workout.replace.blocked"));
-    setSubFor({ slot: ex.slot, fatigue: false });
+    setPickFor(ex.slot);
   }
 
   /** Put an exercise (back) into a slot: rebuild its target info and rows. */
@@ -728,6 +727,36 @@ export function useWorkoutSession() {
     await showSlot(lo, slot, st);
   }
 
+  /** Today only: logged sets stay on the original, the sets still to do move to the replacement (see swapRemainingSets). */
+  async function applySwapRemaining(lo: Loaded, slot: string, cur: Disp, withId: string) {
+    try {
+      await workout.swapRemainingSets(lo.sessionId, slot, cur.exerciseId, withId, cur.sets);
+    } catch {
+      return void Alert.alert(t("workout.add.blocked"));
+    }
+    const programmeSlots = await repos.listDayExercises(dayId);
+    const stateList = await workout.listExerciseState(lo.sessionId);
+    const states: Record<string, ExerciseState> = {};
+    for (const st of stateList) states[st.slot] = st;
+    const addedSlots: DayEx[] = [];
+    for (const st of stateList.filter((x) => x.added)) {
+      const ad = await repos.adHocDayExercise(st.slot);
+      if (ad) addedSlots.push(ad);
+    }
+    const next: Loaded = { ...lo, slots: await attachLoads(db, lo.gym, [...programmeSlots, ...addedSlots]) };
+    setExState(states);
+    setLoaded(next);
+    // The original keeps only the sets that were logged; typed-but-unlogged rows go with the swap.
+    setRows((r) => {
+      const keep = (r[cur.exerciseId] ?? []).filter((row) => row.saved);
+      const { [cur.exerciseId]: _old, ...others } = r;
+      return keep.length > 0 ? { ...others, [cur.exerciseId]: keep } : others;
+    });
+    await showSlot(next, withId, states[withId] ?? NO_STATE(withId));
+    setSelectedRow(null);
+    setPreferredExercise(withId);
+  }
+
   async function replaceWith(slot: string, exerciseId: string) {
     if (!loaded || loaded === "nogym") return;
     const lo = loaded;
@@ -735,10 +764,21 @@ export function useWorkoutSession() {
     if (!slotEx) return;
     const cur = makeDisp(slotEx, exState[slot]);
     setPickFor(null);
-    setSubFor(null);
-    if (exerciseId === slot) {
+    if (exerciseId === slot && (setsByEx.get(cur.exerciseId) ?? []).length === 0 && exState[slot]?.replacedBy) {
       await applyReplace(lo, slot, cur, null, false);
       return;
+    }
+    // Part-way through (sets logged) or an exercise added today: the rest of the sets move to the replacement, the logged ones stay.
+    const logged = (setsByEx.get(cur.exerciseId) ?? []).length;
+    if (logged > 0 || exState[slot]?.added) {
+      const go = () => void applySwapRemaining(lo, slot, cur, exerciseId);
+      if (logged === 0) return go();
+      const kept = (setsByEx.get(cur.exerciseId) ?? []).filter((x) => !x.warmup && !x.tags.includes("drop")).length;
+      const name = exerciseLabels(cur, lang).primary;
+      return void Alert.alert(t("workout.swap.confirm.title"), t("workout.swap.confirm.body", { kept, exercise: name, left: Math.max(1, cur.sets - kept) }), [
+        { text: t("common.cancel"), style: "cancel" },
+        { text: t("workout.swap.confirm.go"), onPress: go },
+      ]);
     }
     Alert.alert(t("workout.replace.scope.title"), t("workout.replace.scope.body"), [
       { text: t("common.cancel"), style: "cancel" },
@@ -968,13 +1008,21 @@ export function useWorkoutSession() {
   };
   const dockExpand = () => (dockEx ? dockExpandInfo(dock, dockEx, rows[dockEx.exerciseId] ?? [], shown.indexOf(dockEx), dockName, unitFor(dockEx.exerciseId)) : null);
 
+  // The Replace picker: the whole library, most similar first (rankSimilarExercises). Anything already in today's workout is left out.
   const replacing = shown.find(ex => ex.slot === pickFor);
-  const source = replacing ? library.find(ex => ex.id === replacing.exerciseId) : undefined;
-  const alternatives = source ? substitutionCandidates({
-    current: source,
+  const replacingLib = replacing ? library.find(ex => ex.id === replacing.exerciseId) : undefined;
+  const ranked = replacing ? rankSimilarExercises({
+    current: { id: replacing.exerciseId, pattern: replacing.pattern, equipment: replacing.equipment, seedKey: replacingLib?.seedKey ?? replacing.seedKey ?? null, measure: replacing.measure, setup: replacing.setup },
     library,
     gymEquipment: loaded.gym.loads.map((spec) => spec.equipment),
-    exclude: shown.map((row) => row.exerciseId),
+    exclude: [...shown.map((row) => row.exerciseId), ...loaded.slots.filter((row) => row.exerciseId !== replacing.slot).map((row) => row.exerciseId), ...Object.values(exState).flatMap((x) => (x.replacedBy ? [x.replacedBy] : []))],
+  }) : [];
+  // The Add exercise picker: more of what today already trains first, on equipment the gym has.
+  const addRanked = addOpen ? rankForAdding({
+    today: shown.map((row) => ({ seedKey: row.seedKey ?? null, pattern: row.pattern, equipment: row.equipment })),
+    library,
+    gymEquipment: loaded.gym.loads.map((spec) => spec.equipment),
+    exclude: [...loaded.slots.map((row) => row.exerciseId), ...Object.values(exState).flatMap((x) => (x.replacedBy ? [x.replacedBy] : []))],
   }) : [];
 
   const exerciseProps = (ex: Disp, position: number): React.ComponentProps<typeof WorkoutExerciseSection> | null => {
@@ -996,6 +1044,7 @@ export function useWorkoutSession() {
       selectedRowKey: selectedRow?.exId === ex.exerciseId && list.some(r => r.key === selectedRow.key) ? selectedRow.key : null,
       unitOverride: exerciseUnits[ex.exerciseId] ?? null,
       onToggleUnit: () => toggleExerciseUnit(ex.exerciseId),
+      onMachineSteps: ex.equipment === "machine" ? () => setMachineFor(ex.slot) : undefined,
       previousSource: previousSource,
       strengthPrSetId: strengthPr?.setId,
       liveDetailsOpen: detailKey !== null && liveDetails === detailKey,
@@ -1038,6 +1087,8 @@ export function useWorkoutSession() {
         onDelete: (row: SetRowDraft) => void dropRow(ex, row),
         onLog: (row: SetRowDraft) => { setPreferredExercise(ex.exerciseId); void logRow(ex, row); },
         onUntick: (row: SetRowDraft) => void untick(ex, row),
+        // The Previous value of any set opens the reason for today's target.
+        onPreviousWhy: () => setWhyOpen(w => ({ ...w, [ex.exerciseId]: true })),
       }),
       onLiveApply: () => {
           if (!card || card.decision.action === "stop") return;
@@ -1100,17 +1151,6 @@ export function useWorkoutSession() {
   };
 
   const menuEx = menuFor ? shown.find((e) => e.slot === menuFor) : undefined;
-  const subEx = subFor ? shown.find((e) => e.slot === subFor.slot) : undefined;
-  const subLib = subEx ? library.find((l) => l.id === subEx.exerciseId) : undefined;
-  const subCands = subEx
-    ? substitutionCandidates({
-        current: { id: subEx.exerciseId, pattern: subEx.pattern, equipment: subEx.equipment, seedKey: subLib?.seedKey ?? null, measure: subEx.measure, setup: subEx.setup },
-        library,
-        gymEquipment: loaded.gym.loads.map((l) => l.equipment),
-        fatigue: subFor?.fatigue,
-        exclude: shown.map((e) => e.exerciseId),
-      }).slice(0, 8)
-    : [];
   const machineEx = machineFor ? shown.find((e) => e.slot === machineFor) : undefined;
   const machineChoice = machineEx ? library.find(e => e.id === machineEx.exerciseId) : undefined;
   async function persistCardLoads(ex: Disp, spec: GymLoadSpec) {
@@ -1187,7 +1227,7 @@ export function useWorkoutSession() {
     setRestOver, setTimerOpen, timer, finishing, askFinish,
     loaded, status, toggleDurationPause, summary, sets,
     summaryOpen, setSummaryOpen, readiness, setReadiness, changeReadiness, workout,
-    source, previousSource, choosePreviousSource, finishFailed, doFinish,
+    previousSource, choosePreviousSource, finishFailed, doFinish,
     shown, setReorderOpen, exerciseProps, setAddOpen, removedSlots,
     restore, unlogged, restFor, setTimer, reorderOpen,
     t, busy, reorderSaving, reorderGroups, namesBySlot,
@@ -1196,9 +1236,9 @@ export function useWorkoutSession() {
     setMenuFor, noteInputs, focus, setMachineFor, exState,
     startReplace, setSsFor, ssLabel, applySuperset, askRemove,
     machineEx, machineChoice, chooseMachineStep, kindFor, setKindFor,
-    rows, ssFor, subFor, subCands, setSubFor,
+    rows, ssFor,
     replaceWith, setPickFor, addOpen, library, addExerciseToday,
-    programmes, libRef, setLibrary, pickFor, alternatives,
+    programmes, libRef, setLibrary, pickFor, replacing, ranked, addRanked,
     reload, setLoadsOpen,
     dock, dockName, dockLog, dockExpand, setKeyboardUp, statusKind, statusShort,
     deletedToast, undoDeletedSet,

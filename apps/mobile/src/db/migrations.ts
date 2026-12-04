@@ -538,6 +538,16 @@ MIGRATIONS.push({
   run: (db) => collapseDuplicatePrograms(db).then(() => undefined),
 });
 
+MIGRATIONS.push({
+  version: 23,
+  name: "set cap for a swapped exercise",
+  sql: `
+-- set_cap: how many working sets this slot shows today. Set when the lifter swaps an exercise part-way through: the logged sets stay
+-- on the original (cap = how many it has) and the rest of the sets move to the replacement. Null = the program's own set count.
+ALTER TABLE session_exercise ADD COLUMN set_cap INTEGER;
+`,
+});
+
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 /** The schema version the database is at and the one this app needs. `from` 0 = a brand-new database (nothing to protect). */

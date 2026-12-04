@@ -299,7 +299,7 @@ describe("per-workout exercise changes (remove / replace / note / rest timer)", 
     const slot = exs[0]!.exerciseId;
     await workout.patchExerciseState(id, slot, { note: "belt on" });
     await workout.patchExerciseState(id, slot, { restOff: true });
-    expect(await workout.listExerciseState(id)).toEqual([{ slot, removed: false, replacedBy: null, note: "belt on", restOff: true, added: false, position: null, superset: null }]);
+    expect(await workout.listExerciseState(id)).toEqual([{ slot, removed: false, replacedBy: null, note: "belt on", restOff: true, added: false, position: null, superset: null, setCap: null }]);
   });
   it("rest starts enabled for new state and honors an explicit rest-off choice across reloads", async () => {
     const { workout, id, exs } = await open();

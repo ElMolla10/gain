@@ -211,7 +211,19 @@ export function WorkoutScreen() {
             <WorkoutExerciseSection {...props} />
           </View> : null;
         })}
-        {shown.length === 0 ? <View style={{ padding: space.md }}><QuietAction label={t("workout.add.button")} onPress={openDetails} /></View> : null}
+        {/* The end of the list, apart from each exercise's own "+ Set": two dashed full-width-split cards, Add exercise and Reorder. */}
+        <View style={{ flexDirection: "row", gap: space.sm, paddingHorizontal: space.md, paddingTop: space.lg, paddingBottom: space.md }}>
+          {([
+            { id: "add-exercise", icon: "plus" as const, label: t("workout.add.button"), onPress: () => setAddOpen(true), show: true },
+            { id: "reorder-exercises", icon: "drag" as const, label: t("workout.reorder.short"), onPress: () => setReorderOpen(true), show: shown.length > 1 },
+          ]).filter((b) => b.show).map((b) => (
+            <Pressable key={b.id} testID={b.id} accessibilityRole="button" accessibilityLabel={b.label} onPress={() => { Keyboard.dismiss(); b.onPress(); }}
+              style={({ pressed }) => ({ flex: 1, minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm, paddingHorizontal: space.sm, borderRadius: radius.card, borderWidth: 1.5, borderStyle: "dashed", borderColor: p.accent, backgroundColor: pressed ? p.field : "transparent" })}>
+              <Icon name={b.icon} color={p.accent} size={20} />
+              <AppText maxFontSizeMultiplier={1.3} numberOfLines={2} style={{ color: p.accent, fontWeight: "600", fontSize: ty.body, flexShrink: 1, textAlign: "center" }}>{b.label}</AppText>
+            </Pressable>
+          ))}
+        </View>
 
         </Profiler>
       </ScrollView>

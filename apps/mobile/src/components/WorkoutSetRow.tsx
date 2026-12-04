@@ -37,12 +37,14 @@ export interface WorkoutSetRowProps {
   autoFocus?: boolean;
   focusNonce?: number;
   strengthPr?: boolean;
+  /** Opens the reason for today's target. Given only when there is one: the Previous value then reads as tappable. Must be stable (memoised rows). */
+  onWhy?: () => void;
   /** This exercise's own kg / lb choice; absent = the app-wide unit. The row always stores kilograms. */
   unit?: Unit;
 }
 
 /** Inputs and actions for one set. Persistence and draft state belong to the logger. */
-export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current, stacked, busy, onPatch, onKind, onDelete, onLog, onUntick, autoFocus, focusNonce, strengthPr = false, onSelect, unit: unitOverride }: WorkoutSetRowProps) {
+export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current, stacked, busy, onPatch, onKind, onDelete, onLog, onUntick, autoFocus, focusNonce, strengthPr = false, onSelect, onWhy, unit: unitOverride }: WorkoutSetRowProps) {
   const { t, lang, unit: appUnit } = useI18n();
   const unit = unitOverride ?? appUnit;
   const unitText = unitLabel(unit, lang);
@@ -90,9 +92,20 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
     && beatLast({ load: row.load, reps: row.reps, warmup: row.warmup, tags: row.tags }, { load: lastSet.load, reps: setQuantity(lastSet, ex.measure) }, ex.measure);
   const previousValue = comparablePrevious ? `${beat ? "↑ " : ""}${previousCellText(lastSets, workingIndex, ex.measure, unit, qUnits)}` : "—";
   const previousA11y = beat ? `${previousValue}, ${t("rack.beatLast")}` : undefined;
+  const whyA11y = onWhy ? `${t("workout.whyTarget")}${previousValue === "—" ? "" : `: ${previousA11y ?? previousValue}`}` : previousA11y;
+  const previousText = (size: number, align: "center" | "left", caption?: string) => (
+    <AppText maxFontSizeMultiplier={1.3} ltr={!caption} accessibilityLabel={onWhy ? undefined : previousA11y}
+      style={{ color: beat ? p.text : p.muted, fontWeight: beat ? "600" : undefined, fontSize: size, textAlign: align, textDecorationLine: onWhy ? "underline" : "none" }}>
+      {caption ? `${caption}: ${previousValue}` : previousValue}
+    </AppText>
+  );
   const previous = (
     <View style={{ flex: 1.1 }}>
-      <AppText maxFontSizeMultiplier={1.3} ltr accessibilityLabel={previousA11y} style={{ color: beat ? p.text : p.muted, fontWeight: beat ? "600" : undefined, fontSize: ty.label, textAlign: "center" }}>{previousValue}</AppText>
+      {onWhy ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={whyA11y} onPress={onWhy} hitSlop={4} style={({ pressed }) => ({ minHeight: 48, justifyContent: "center", borderRadius: radius.button, backgroundColor: pressed ? p.field : "transparent" })}>
+          {previousText(ty.label, "center")}
+        </Pressable>
+      ) : previousText(ty.label, "center")}
     </View>
   );
   const loadCell = loadMode === "bodyweight" && !addedWeight && !row.invalidLoad ? (
@@ -167,7 +180,11 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
         <View style={{ gap: 0, paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.xs, borderBottomWidth: 1, borderColor: p.line }}>
           {bar}
           <View style={{ paddingStart: 48 + space.sm, paddingEnd: space.sm }}>
-            <AppText maxFontSizeMultiplier={1.3} accessibilityLabel={previousA11y} style={{ color: beat ? p.text : p.muted, fontWeight: beat ? "600" : undefined, fontSize: ty.caption }}>{t("workout.col.prev")}: {previousValue}</AppText>
+            {onWhy ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={whyA11y} onPress={onWhy} hitSlop={4} style={{ minHeight: 48, justifyContent: "center" }}>
+                {previousText(ty.caption, "left", t("workout.col.prev"))}
+              </Pressable>
+            ) : previousText(ty.caption, "left", t("workout.col.prev"))}
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
             {setButton}

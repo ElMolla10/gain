@@ -20,7 +20,7 @@ import { LIVE_MISSING_FEATURES, nextAdaptiveRow, suggestedNextLoad, trustedWorki
 import { nextSetState } from "../logic/nextSetCard";
 import { describeWhyWeight, sessionPosition } from "../logic/why";
 import { radius, space, type as ty, useLogPalette } from "../theme";
-import { AppText, BigButton, IconButton, InlineStatus, Notice, QuietAction, Sheet, useReducedMotion } from "../ui";
+import { AppText, BigButton, Chip, IconButton, InlineStatus, Notice, QuietAction, Sheet, useReducedMotion } from "../ui";
 import { RACK_MOTION } from "../logic/rackMotion";
 import { CollapsingRows, TargetLine } from "./LogParts";
 import { Icon } from "./Icon";
@@ -64,6 +64,10 @@ export interface ExerciseSectionProps extends Pick<WorkoutSetRowProps, "onSelect
   strengthPrSetId?: string | null;
   /** This exercise's own kg / lb choice (null or absent: follow the app-wide unit) and the handler that flips it. Loads stay stored in kg. */
   unitOverride?: Unit | null; onToggleUnit?: () => void;
+  /** Tapping a set's Previous value: open the reason for today's target. Stable per exercise (memoised rows). */
+  onPreviousWhy?: () => void;
+  /** Machine weight steps (pin 2.5 / 5 kg or plates), offered with the exercise's weights for machines only. */
+  onMachineSteps?: () => void;
 }
 
 function ExerciseDemoButton({ seedKey, title, buttonLabel, buttonA11y, imageA11y }: { seedKey: string; title: string; buttonLabel: string; buttonA11y: string; imageA11y: string }) {
@@ -89,7 +93,7 @@ function ExerciseDemoButton({ seedKey, title, buttonLabel, buttonA11y, imageA11y
 }
 
 /** One exercise's presentation. Screen handlers own all database writes and draft changes. */
-export function WorkoutExerciseSection({ restGlobal = true, active = true, setContent, selectedRowKey, liveDetailsOpen = false, onLiveDetails, suggestionOpen = false, onToggleSuggestion, loadsOpen = false, onToggleLoads, ex, position, info, list, st, gym, exSets, outliers, candidate, card, expanded, supersetLabel, afterExercise, readiness, restDurationMs, busy, warmOpen, warmDone, onOpenProgress, onToggleRest, onMenu, onWhy, onWhyLong, onLiveApply, onLiveOwn, onLiveReport, onLiveKeep, onPickJump, listText, onListChange, onSaveList, focusRow, onOutlierConfirm, onOutlierReject, onWarmConfirm, onWarmOpen, onWarmClose, onAddSet, onOpenTrend, onSelect, onPatch, onKind, onAskDelete, onDelete, onLog, onUntick, previousSource = "any", strengthPrSetId, unitOverride, onToggleUnit }: ExerciseSectionProps) {
+export function WorkoutExerciseSection({ restGlobal = true, active = true, setContent, selectedRowKey, liveDetailsOpen = false, onLiveDetails, suggestionOpen = false, onToggleSuggestion, loadsOpen = false, onToggleLoads, ex, position, info, list, st, gym, exSets, outliers, candidate, card, expanded, supersetLabel, afterExercise, readiness, restDurationMs, busy, warmOpen, warmDone, onOpenProgress, onToggleRest, onMenu, onWhy, onWhyLong, onLiveApply, onLiveOwn, onLiveReport, onLiveKeep, onPickJump, listText, onListChange, onSaveList, focusRow, onOutlierConfirm, onOutlierReject, onWarmConfirm, onWarmOpen, onWarmClose, onAddSet, onOpenTrend, onSelect, onPatch, onKind, onAskDelete, onDelete, onLog, onUntick, previousSource = "any", strengthPrSetId, unitOverride, onToggleUnit, onMachineSteps, onPreviousWhy }: ExerciseSectionProps) {
   const { t, lang, unit: appUnit } = useI18n();
   const unit = unitOverride ?? appUnit;
   const unitText = unitLabel(unit, lang);
@@ -140,6 +144,7 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
   // A hold or carry target: "45 s" (or "24 kg × 45 s" when it is loaded); a reps target: "60 kg × 8".
   const targetText = targetNone ? t("workout.targetNone") : timed ? ((tLoad as number) > 0 ? `${formatLoad(tLoad as number, lang, unit)} × ${isolateLtr(quantityText(tReps as number, ex.measure, qUnits))}` : isolateLtr(quantityText(tReps as number, ex.measure, qUnits))) : `${formatLoad(tLoad as number, lang, unit)} × ${isolateLtr(String(tReps))}`;
   const reasonText = info.stored?.status === "rejected" ? t("finish.rejectedNote") : renderReason(localizeReason(info.stored ? info.stored.reason : pr.reason, unit, lang), lang);
+  const hasReason = !targetNone && reasonText.trim() !== "";
 
   const nextRow = nextAdaptiveRow(list);
   const showNextHint = !!basis && !!card && !card.starting && !timed && card.decision.action !== "stop"
@@ -213,7 +218,7 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
         renderItem={(row, i, visible) => (
           <MemoWorkoutSetRow key={row.key} ex={ex} unit={unit} row={row} label={rowLabels(visible)[i] ?? i + 1}
             workingIndex={workingIndexes(visible)[i] ?? null} lastSets={(info.previous ? info.previous[previousSource] : info.last)?.sets ?? null}
-            strengthPr={strengthPrSetId === row.key}
+            strengthPr={strengthPrSetId === row.key} onWhy={hasReason ? onPreviousWhy : undefined}
             current={active && currentKey === row.key} stacked={stacked} busy={busy}
             autoFocus={focusRow?.key === row.key} focusNonce={focusRow?.nonce}
             onSelect={onSelect} onPatch={onPatch} onKind={onKind} onAskDelete={onAskDelete}
@@ -255,15 +260,25 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
       })}
 
       {/* "+ Set" is a quiet 48 dp text action (logger spec §4); the dock carries the primary action. */}
-      <View style={{ paddingHorizontal: space.md, alignItems: "flex-start" }}>
+      <View style={{ paddingHorizontal: space.md, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.sm }}>
         <QuietAction maxFontSizeMultiplier={1.3} icon="plus" label={t("workout.addSet")} accessibilityLabel={`${t("workout.addSet")}: ${labels.primary}`} onPress={() => onAddSet()} />
+        {canEditLoads ? <QuietAction maxFontSizeMultiplier={1.3} icon="dumbbell" label={`${t("workout.loads")} · ${unitText}`} accessibilityLabel={`${t("workout.loads")}, ${unitText}: ${labels.primary}`} onPress={() => onToggleLoads?.()} /> : null}
       </View>
       <Sheet visible={detailsVisible} title={labels.primary} onClose={closeDetails} onDismiss={detailsAction.onDismiss}>
       {detailsVisible ? <>
 
       {canEditLoads && loadsOpen ? (
         <View style={{ gap: space.xs }}>
+          {onToggleUnit ? (
+            <View style={{ paddingHorizontal: space.md, gap: space.xs }}>
+              <AppText style={{ fontWeight: "600", fontSize: ty.label }}>{t("workout.unitFor", { exercise: labels.primary })}</AppText>
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                {(["kg", "lb"] as const).map((u) => <Chip key={u} label={unitLabel(u, lang)} selected={unit === u} onPress={() => { if (unit !== u) onToggleUnit(); }} />)}
+              </View>
+            </View>
+          ) : null}
           <LoadSettings unit={unit} loadSpec={spec} busy={busy} onPickJump={onPickJump!} listText={listText} onListChange={onListChange} onSaveList={onSaveList} />
+          {onMachineSteps ? <View style={{ paddingHorizontal: space.md, alignItems: "flex-start" }}><QuietAction label={t("workout.menu.machineSteps")} onPress={() => leaveDetails(onMachineSteps)} /></View> : null}
           <View style={{ paddingHorizontal: space.md, alignItems: "flex-start" }}>
             <QuietAction label={t("common.close")} accessibilityLabel={`${t("common.close")}: ${t("workout.loads")}, ${labels.primary}`} expanded onPress={() => onToggleLoads?.()} />
           </View>

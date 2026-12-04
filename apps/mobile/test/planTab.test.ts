@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ar } from "../src/i18n/strings";
+import { ar, en } from "../src/i18n/strings";
 
 const src = (p: string) => readFileSync(join(__dirname, "..", "src", p), "utf8");
 
@@ -48,5 +48,38 @@ describe("2.1 Plan tab (P-1, P-2, P-6, P-7)", () => {
     expect(f).toContain('accessibilityLabel={t("prog.ceilingUp", { n: range.max })}');
     expect(f).toMatch(/<Sheet visible=\{ruleOpen\}/);
     expect(ar["prog.ceilingUp"]).toMatch(/[\u0600-\u06FF]/);
+  });
+});
+
+describe("Saved splits entry on Plan", () => {
+  const f = src("screens/ProgrammeScreen.tsx");
+  const card = src("components/SavedSplitsCard.tsx");
+  const populated = f.slice(f.indexOf("<Screen tab>"));
+  it("is a card after the current split's day cards, not a floating text link under the title", () => {
+    expect(f).not.toMatch(/<QuietAction label=\{t\("prog\.switch\.entry"\)\}/);
+    expect(populated).toContain("<SavedSplitsCard");
+    expect(populated.indexOf("<SavedSplitsCard")).toBeGreaterThan(populated.indexOf("data.draft.days.map((day, i)"));
+    expect(populated.indexOf("<SavedSplitsCard")).toBeLessThan(populated.indexOf('variant="secondary" icon="edit"'));
+    expect(populated.indexOf("<PlanDayStrip")).toBeLessThan(populated.indexOf("<SavedSplitsCard"));
+  });
+  it("opens Saved splits and is one button with a spoken title and count", () => {
+    expect(populated).toMatch(/<SavedSplitsCard count=\{data\.savedCount\} onPress=\{\(\) => nav\.navigate\("ProgrammeSwitch"\)\}/);
+    expect(card).toContain('accessibilityRole="button"');
+    expect(card).toContain("accessibilityLabel={`${title}, ${sub}`}");
+  });
+  it("matches the day cards (radius, edge, surface) and mirrors its chevron in right-to-left", () => {
+    expect(card).toContain("borderRadius: radius.card");
+    expect(card).toContain("borderColor: p.border");
+    expect(card).toContain("backgroundColor: pressed ? p.raised : p.card");
+    expect(card).toMatch(/<Icon name="chevron"[^>]*mirror/);
+    expect(card).toContain("minHeight: 72");
+  });
+  it("has English and Arabic copy for every count line", () => {
+    for (const k of ["prog.switch.entry.sub.one", "prog.switch.entry.sub.few", "prog.switch.entry.sub.none"] as const) {
+      expect(en[k]).toBeTruthy();
+      expect(ar[k]).toMatch(/[\u0600-\u06FF]/);
+    }
+    expect(en["prog.switch.entry.sub.one"]).toContain("{n}");
+    expect(ar["prog.switch.entry.sub.few"]).toContain("{n}");
   });
 });

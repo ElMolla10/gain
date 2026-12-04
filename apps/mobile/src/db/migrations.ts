@@ -1,6 +1,7 @@
 import type { Db } from "./driver";
 import { TIMED_LIBRARY } from "./library/measures";
 import { ML_EVALUATION_SQL } from "./mlEvaluationSchema";
+import { collapseDuplicatePrograms } from "./collapsePrograms";
 import { applyTolerant, repairSchema } from "./schemaHeal";
 
 /**
@@ -14,7 +15,8 @@ const TS = `created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at
 const EQUIP = `('dumbbell','barbell','plate','cable','machine','assisted')`;
 const SETUP = `('free','assisted','bodyweight_plus_added')`;
 
-export const MIGRATIONS: { version: number; name: string; sql: string }[] = [
+export type Migration = { version: number; name: string; sql: string; /** A data step in code that runs in the same transaction, after the SQL. */ run?: (db: Db) => Promise<void> };
+export const MIGRATIONS: Migration[] = [
   {
     version: 1,
     name: "initial schema",
@@ -526,6 +528,16 @@ UPDATE user_achievements SET celebrated_at_utc = COALESCE(celebrated_at_utc, ear
 `,
 });
 
+MIGRATIONS.push({
+  version: 22,
+  name: "one entry per saved program",
+  sql: `
+-- Programs that share a name are one program to the lifter. Folded into one by collapseDuplicatePrograms (code, same transaction):
+-- the active (else newest) one is kept, the others' versions move under it, nothing is deleted.
+`,
+  run: (db) => collapseDuplicatePrograms(db).then(() => undefined),
+});
+
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 /** The schema version the database is at and the one this app needs. `from` 0 = a brand-new database (nothing to protect). */
@@ -559,7 +571,7 @@ export class DbNewerError extends Error {
  * part of a pending migration (another build, a half-run older migration) still updates instead of failing on "duplicate column". After the
  * numbered steps, structure that the version number claims but the file lacks is re-added (`repaired`). Only additions, never removals.
  */
-export async function migrate(db: Db, migrations: readonly { version: number; name: string; sql: string }[] = MIGRATIONS): Promise<{ from: number; to: number; repaired?: string[] }> {
+export async function migrate(db: Db, migrations: readonly Migration[] = MIGRATIONS): Promise<{ from: number; to: number; repaired?: string[] }> {
   const { from, to } = await migrationInfo(db, migrations);
   if (from > to) throw new DbNewerError(from, to);
   let current = from;
@@ -567,6 +579,7 @@ export async function migrate(db: Db, migrations: readonly { version: number; na
     if (m.version <= current) continue;
     await db.transaction(async () => {
       await applyTolerant(db, m.sql);
+      if (m.run) await m.run(db);
       await db.exec(`PRAGMA user_version = ${m.version}`);
     });
     current = m.version;

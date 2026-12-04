@@ -16,6 +16,7 @@ import { effectiveRange, rangeText, sourceOfBasis } from "../logic/repRange";
 import { resolveRepTop } from "@gain/engine";
 import type { RepCeilings } from "@gain/engine";
 import { PlanDayStrip } from "../components/PlanDayStrip";
+import { SavedSplitsCard } from "../components/SavedSplitsCard";
 import { PlanMuscleRadar } from "../components/PlanMuscleRadar";
 import type { ExposureRow } from "../logic/exposure";
 import { glyphFor, RackGlyph } from "../components/today/RackRow";
@@ -36,6 +37,8 @@ interface Data {
   library: Map<string, LibraryExercise>;
   ceilings: RepCeilings;
   useGain: boolean;
+  /** Saved programs the lifter has (null while it could not be read). */
+  savedCount: number | null;
 }
 
 export function ProgrammeScreen() {
@@ -74,9 +77,10 @@ export function ProgrammeScreen() {
         const exp = await programmes.exposureOf(draft).catch(() => []);
         const ceilings = await repos.getRepCeilingDefaults();
         const useGain = await repos.getUseGainCeilings();
+        const savedCount = await programmes.listProgrammes().then((l) => l.length).catch(() => null);
         if (alive) {
           setExposure(exp);
-          setData({ ceilings, useGain, programmeId: a.programmeId, name: a.programmeName, version: a.version, isSample: a.isSample, draft, library: new Map(lib.map((e) => [e.id, e])) });
+          setData({ ceilings, useGain, savedCount, programmeId: a.programmeId, name: a.programmeName, version: a.version, isSample: a.isSample, draft, library: new Map(lib.map((e) => [e.id, e])) });
         }
       })().catch(() => alive && setData(null));
       return () => {
@@ -148,7 +152,6 @@ export function ProgrammeScreen() {
           </AppText>
         </Pressable>
       </View>
-      <QuietAction label={t("prog.switch.entry")} onPress={() => nav.navigate("ProgrammeSwitch")} />
       <PlanDayStrip
         days={data.draft.days.map((d) => ({
           name: d.name,
@@ -222,6 +225,9 @@ export function ProgrammeScreen() {
           );
         })}
       </View>
+
+      {/* Saved splits sit right under the current split's days, as a card like they are. */}
+      <SavedSplitsCard count={data.savedCount} onPress={() => nav.navigate("ProgrammeSwitch")} />
 
       {/* Keep the active plan first. Editing and analysis are available after its days. */}
       <BigButton variant="secondary" icon="edit" label={t("prog.edit")} onPress={() => nav.navigate("ProgrammeEdit", { programmeId: data.programmeId })} />

@@ -22,7 +22,7 @@ import { describeWhyWeight, sessionPosition } from "../logic/why";
 import { radius, space, type as ty, useLogPalette } from "../theme";
 import { AppText, BigButton, IconButton, InlineStatus, Notice, QuietAction, Sheet, useReducedMotion } from "../ui";
 import { RACK_MOTION } from "../logic/rackMotion";
-import { TargetLine } from "./LogParts";
+import { CollapsingRows, TargetLine } from "./LogParts";
 import { Icon } from "./Icon";
 import { LiveSuggestion, LoadSettings } from "./LiveSuggestion";
 import { MemoWorkoutSetRow, type WorkoutSetRowProps } from "./WorkoutSetRow";
@@ -101,9 +101,7 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
   const demoImageId = exerciseDemoImageId(ex.seedKey);
   const pr = info.proposal;
   const spec = ex.loadSpec ?? findSpec(gym, ex.equipment);
-  const numbering = rowLabels(list);
   const currentKey = selectedRowKey ?? focusedRowKey(list);
-  const widx = workingIndexes(list);
   const timed = isTimed(ex.measure);
   const qUnits = { s: t("qty.s"), m: t("qty.m") };
   const pending = exSets.filter((s) => s.outlierStatus === "unconfirmed");
@@ -210,19 +208,18 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
         <View style={colTick}><Icon name="check" color={p.muted} size={16} /></View>
       </View>
 
-      <View>
-        {list.map((row, i) => (
-          <React.Fragment key={row.key}>
-            <MemoWorkoutSetRow key={row.key} ex={ex} unit={unit} row={row} label={numbering[i] ?? i + 1}
-              workingIndex={widx[i] ?? null} lastSets={(info.previous ? info.previous[previousSource] : info.last)?.sets ?? null}
-              strengthPr={strengthPrSetId === row.key}
-              current={active && currentKey === row.key} stacked={stacked} busy={busy}
-              autoFocus={focusRow?.key === row.key} focusNonce={focusRow?.nonce}
-              onSelect={onSelect} onPatch={onPatch} onKind={onKind} onAskDelete={onAskDelete}
-              onDelete={onDelete} onLog={onLog} onUntick={onUntick} />
-          </React.Fragment>
-        ))}
-      </View>
+      <CollapsingRows
+        items={list}
+        renderItem={(row, i, visible) => (
+          <MemoWorkoutSetRow key={row.key} ex={ex} unit={unit} row={row} label={rowLabels(visible)[i] ?? i + 1}
+            workingIndex={workingIndexes(visible)[i] ?? null} lastSets={(info.previous ? info.previous[previousSource] : info.last)?.sets ?? null}
+            strengthPr={strengthPrSetId === row.key}
+            current={active && currentKey === row.key} stacked={stacked} busy={busy}
+            autoFocus={focusRow?.key === row.key} focusNonce={focusRow?.nonce}
+            onSelect={onSelect} onPatch={onPatch} onKind={onKind} onAskDelete={onAskDelete}
+            onDelete={onDelete} onLog={onLog} onUntick={onUntick} />
+        )}
+      />
 
       </>}
 

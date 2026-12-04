@@ -578,6 +578,13 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     await db.run("UPDATE workout_set SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [t, t, setId]);
   }
 
+  /** Undo of deleteSet: the same row, values and position come back. */
+  async function restoreSet(setId: string): Promise<boolean> {
+    const t = now();
+    const r = await db.run("UPDATE workout_set SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL", [t, setId]);
+    return r.changes > 0;
+  }
+
   // ---- per-workout changes to a program slot (remove / replace / note / rest timer) ----------------------
   async function listExerciseState(sessionId: string): Promise<ExerciseState[]> {
     const rows = await db.all<{ slot_exercise_id: string; removed: number; replaced_by: string | null; note: string | null; rest_off: number; added: number; position: number | null; superset_group: string | null }>(
@@ -766,6 +773,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     setOutlierStatus,
     updateLiveSet,
     deleteSet,
+    restoreSet,
   };
 }
 export type WorkoutRepo = ReturnType<typeof createWorkoutRepo>;

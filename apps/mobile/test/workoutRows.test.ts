@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptGhost, addRow, backoffPrefill, editRow, effectiveOf, initialRows, markSaved, loggableUnlogged, mergeRows, pendingCount, removeRow, rowCanLog, rowLabels, rowReady, unloggedFilled, unlogRow, type SavedSet } from "../src/logic/workoutRows";
+import { acceptGhost, addRow, backoffPrefill, editRow, effectiveOf, initialRows, markSaved, loggableUnlogged, mergeRows, pendingCount, insertRowAt, removeRow, rowCanLog, rowLabels, rowReady, unloggedFilled, unlogRow, type SavedSet } from "../src/logic/workoutRows";
 import { freshDb } from "./helpers";
 
 let n = 0;
@@ -54,6 +54,15 @@ describe("workout rows (single list)", () => {
     const typed = editRow(more, more[1]!.key, { load: 70 });
     expect(addRow(typed, target, key)[2]).toMatchObject({ ghostLoad: 70, ghostReps: 6 });
     expect(removeRow(more, more[1]!.key).map((r) => r.key)).toEqual(["a"]);
+  });
+  it("insertRowAt puts a removed row back at the same index and ignores a duplicate key", () => {
+    const rows = initialRows([s("a", 60, 8), s("b", 62.5, 7), s("c", 65, 6)], 3, target, key);
+    const mid = rows[1]!;
+    const gone = removeRow(rows, mid.key);
+    expect(gone.map((r) => r.key)).toEqual(["a", "c"]);
+    expect(insertRowAt(gone, 1, mid).map((r) => r.key)).toEqual(["a", "b", "c"]);
+    expect(insertRowAt(insertRowAt(gone, 1, mid), 0, mid).map((r) => r.key)).toEqual(["a", "b", "c"]);
+    expect(insertRowAt(gone, 99, mid).map((r) => r.key)).toEqual(["a", "c", "b"]);
   });
   it("addRow ignores drop rows for the ghost", () => {
     // plannedSets 1: one working set is already logged; the drop must not pad a blank that would then win as "last"

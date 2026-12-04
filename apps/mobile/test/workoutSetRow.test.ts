@@ -27,13 +27,16 @@ vi.mock("../src/i18n", () => ({ useI18n: () => ({ ...settings, unitText: setting
 vi.mock("../src/theme", () => ({ radius: { button: 8, card: 12, pill: 24 }, space: { xs: 4, sm: 8, md: 12, lg: 16 }, type: { section: 20, label: 13, load: 36, caption: 13 }, useLogPalette: () => ({ doneBg: "done", activeBg: "active", bg: "page", card: "card", line: "line", fill: "fill", accent: "accent", muted: "muted", danger: "danger", text: "text" }), usePalette: () => ({ muted: "muted", border: "border", text: "text", fill: "fill", onFill: "onFill", edge: "edge", danger: "danger" }) }));
 vi.mock("../src/ui", () => ({ Sheet: "Sheet", AppText: "AppText", QuietAction: "QuietAction", BigButton: "BigButton", IconButton: "IconButton", InlineStatus: "InlineStatus", Notice: "Notice", Chip: "Chip", Field: "Field" }));
 vi.mock("../src/components/Icon", () => ({ Icon: "Icon" }));
-vi.mock("../src/components/LogParts", () => ({ CellInput: "CellInput", SwipeRow: "SwipeRow", RestToggle: "RestToggle", UnitToggle: "UnitToggle", TargetLine: "TargetLine" }));
+vi.mock("../src/components/LogParts", () => ({ CellInput: "CellInput", CollapsingRows: ({ items, renderItem }: any) => items.map((item: any, i: number) => renderItem(item, i, items)), SetDeletedToast: "SetDeletedToast", RestToggle: "RestToggle", UnitToggle: "UnitToggle", TargetLine: "TargetLine" }));
 
 type Node = ReactElement<Record<string, any>>;
 function nodes(value: unknown): Node[] {
   if (Array.isArray(value)) return value.flatMap(nodes);
   if (!React.isValidElement(value)) return [];
   const node = value as Node;
+  if (typeof node.props.renderItem === "function" && Array.isArray(node.props.items)) {
+    return [node, ...nodes(node.props.items.map((item: unknown, i: number) => node.props.renderItem(item, i, node.props.items)))];
+  }
   return [node, ...nodes(node.props.children)];
 }
 function props(extra: Partial<WorkoutSetRowProps> = {}): WorkoutSetRowProps {
@@ -122,15 +125,21 @@ describe("extracted workout row wiring", () => {
       expect(tick(p).props.accessibilityState.disabled).toBe(true);
     }
   });
-  it("routes kind, long-press delete and swipe delete to the same row", () => {
+  it("opens set options from the badge, has no swipe-to-delete, and exposes a delete accessibility action", () => {
     const p = props();
     const tree = nodes(WorkoutSetRow(p));
+    expect(tree.some(n => (n.type as unknown) === "SwipeRow")).toBe(false);
     const kind = tree.find(n => n.props.accessibilityRole === "button")!;
-    kind.props.onPress(); kind.props.onLongPress();
-    tree[0]!.props.onDelete();
+    expect(kind.props.accessibilityLabel.replace(/[\u2066\u2069]/g, "")).toContain("Set 2 options");
+    expect(kind.props.onLongPress).toBeUndefined();
+    kind.props.onPress();
+    kind.props.onAccessibilityAction({ nativeEvent: { actionName: "delete" } });
     expect(p.onKind).toHaveBeenCalledWith(p.row);
-    expect(p.onAskDelete).toHaveBeenCalledWith(p.row);
+    expect(p.onAskDelete).not.toHaveBeenCalled();
     expect(p.onDelete).toHaveBeenCalledWith(p.row);
+    const style = kind.props.style({ pressed: true });
+    expect(style.backgroundColor).toBe("line");
+    expect(style.opacity).toBe(0.85);
   });
   it("converts typed pounds to kilograms and keeps the exercise/set context on each input", () => {
     settings.unit = "lb";
@@ -475,17 +484,17 @@ describe("live suggestion explanations", () => {
 });
 
 describe("accessible row deletion and invalid-input protection", () => {
-  it("routes the screen-reader delete action through confirmation, not immediate deletion", () => {
+  it("routes the screen-reader delete action through undoable delete, not a confirm dialog", () => {
     const p = props();
     const button = nodes(WorkoutSetRow(p)).find(n => n.props.accessibilityRole === "button")!;
-    expect(button.props.accessibilityActions).toEqual([{ name: "delete", label: "Delete" }]);
+    expect(button.props.accessibilityActions).toEqual([{ name: "delete", label: "Delete set" }]);
     button.props.onAccessibilityAction({ nativeEvent: { actionName: "delete" } });
-    expect(p.onAskDelete).toHaveBeenCalledWith(p.row);
-    expect(p.onDelete).not.toHaveBeenCalled();
+    expect(p.onDelete).toHaveBeenCalledWith(p.row);
+    expect(p.onAskDelete).not.toHaveBeenCalled();
   });
-  it("keeps a contextual label on swipe deletion and blocks invalid edits to already saved sets", () => {
+  it("has no swipe-to-delete wrapper and blocks invalid edits to already saved sets", () => {
     const p = props();
-    expect(nodes(WorkoutSetRow(p))[0]!.props.deleteA11y).toContain("Bench Press");
+    expect(nodes(WorkoutSetRow(p)).some(n => (n.type as unknown) === "SwipeRow")).toBe(false);
     p.row = editRow(markSaved([p.row], p.row.key), p.row.key, { load: null, invalidLoad: true })[0]!;
     expect(tick(p).props.disabled).toBe(true);
     expect(tick(p).props.accessibilityState.disabled).toBe(true);

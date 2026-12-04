@@ -10,7 +10,7 @@ vi.mock("react-native", () => ({ Platform: { OS: "ios" }, Animated: {}, Easing: 
 vi.mock("../src/i18n", () => ({ useI18n: () => ({ lang: settings.lang, unit: "kg", t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => translate(settings.lang, key, params) }) }));
 vi.mock("../src/theme", () => ({ space: { xs: 4, sm: 8, md: 12, lg: 16 }, radius: { card: 12 }, type: { label: 13, section: 20 }, useLogPalette: () => ({}) }));
 vi.mock("../src/ui", () => ({ Sheet: "Sheet", AppText: "AppText", BigButton: "BigButton", IconButton: "IconButton", InlineStatus: "InlineStatus", Notice: "Notice", QuietAction: "QuietAction", useReducedMotion: () => false }));
-vi.mock("../src/components/LogParts", () => ({ RestToggle: "RestToggle", TargetLine: "TargetLine", UnitToggle: "UnitToggle" }));
+vi.mock("../src/components/LogParts", () => ({ CollapsingRows: ({ items, renderItem }: any) => items.map((item: any, i: number) => renderItem(item, i, items)), SetDeletedToast: "SetDeletedToast", RestToggle: "RestToggle", TargetLine: "TargetLine", UnitToggle: "UnitToggle" }));
 vi.mock("../src/components/Icon", () => ({ Icon: "Icon" }));
 vi.mock("../src/components/PersonalMilestoneLine", () => ({ PersonalMilestoneLine: "PersonalMilestoneLine" }));
 vi.mock("../src/components/LiveSuggestion", () => ({ LiveSuggestion: "LiveSuggestion", LoadSettings: "LoadSettings" }));

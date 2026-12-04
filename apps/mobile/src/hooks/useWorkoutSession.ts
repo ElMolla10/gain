@@ -42,7 +42,7 @@ import { resolveCurrentSet } from "../logic/currentSet";
 import { dockModel } from "../logic/dockModel";
 import { dockExpandInfo } from "../logic/dockExpand";
 import { liveSummary } from "../logic/liveSummary";
-import { acceptGhost, addRow, backoffPrefill, editRow, effectiveOf, initialRows, isDropRow, markSaved, loggableUnlogged, mergeRows, pendingCount, removeRow, rowCanLog, unloggedFilled, unlogRow, type SetRowDraft } from "../logic/workoutRows";
+import { acceptGhost, addRow, backoffPrefill, editRow, effectiveOf, initialRows, insertRowAt, isDropRow, markSaved, loggableUnlogged, mergeRows, pendingCount, removeRow, rowCanLog, rowLabels, unloggedFilled, unlogRow, type SetRowDraft } from "../logic/workoutRows";
 import { takeLiveTarget, clearLiveTarget, liveCardCurrent, livePerformanceKey, reportedSymptomDecision, trustedWorkingSet } from "../logic/liveAdaptation";
 import { specWithJump, buildLoads, specValues, emptyLoadsForm } from "../logic/exerciseLoads";
 import { muscleGroupOf } from "../logic/muscleVolume";
@@ -69,6 +69,8 @@ const toSaved = (s: SetRow) => ({ id: s.id, load: s.load, reps: s.durationS ?? s
 const NO_STATE = (slot: string): ExerciseState => ({ slot, removed: false, replacedBy: null, note: "", restOff: DEFAULT_EXERCISE_REST_OFF, added: false, position: null, superset: null });
 
 /** Owns the active session, persistence, and exercise actions. */
+export const SET_DELETE_UNDO_MS = 5000;
+
 export function useWorkoutSession() {
   const { repos, gyms, workout, finish, programmes, restAlerts, mlEvaluation, achievements, db } = useServices();
   const { t, lang, unit, unitText, fmt } = useI18n();
@@ -103,6 +105,10 @@ export function useWorkoutSession() {
   const saveLock = useRef(false);
   const lastActivePress = useRef(-Infinity);
   const [selectedRow, setSelectedRow] = useState<{ exId: string; key: string } | null>(null);
+  const [deletedToast, setDeletedToast] = useState<{ exId: string; row: SetRowDraft; index: number; label: string } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
+
   // Keyboard visibility is presentation state; parsed edits always remain in the row draft.
   const [keyboardUp, setKeyboardUp] = useState(false);
   const [liveDetails, setLiveDetails] = useState<string | null>(null);
@@ -504,20 +510,43 @@ export function useWorkoutSession() {
     }
   }
 
+  function armDeletedToast(next: { exId: string; row: SetRowDraft; index: number; label: string }) {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setDeletedToast(next);
+    undoTimer.current = setTimeout(() => {
+      setDeletedToast((cur) => (cur && cur.row.key === next.row.key ? null : cur));
+      undoTimer.current = null;
+    }, SET_DELETE_UNDO_MS);
+  }
+
   async function dropRow(ex: Disp, row: SetRowDraft) {
     if (!loaded || loaded === "nogym" || busy) return;
+    const list = rows[ex.exerciseId] ?? [];
+    const index = list.findIndex((r) => r.key === row.key);
+    if (index < 0) return;
+    const label = rowLabels(list)[index] ?? String(index + 1);
+    const snapshot: SetRowDraft = { ...row, tags: [...row.tags] };
     setBusy(row.key);
     clearStrengthPr();
     try {
       if (row.saved) {
         await workout.deleteSet(row.key);
+        const nextList = removeRow(list, row.key);
+        const nextKey = nextList[index]?.key ?? nextList[index - 1]?.key ?? nextList[0]?.key ?? null;
         setRows((r) => ({ ...r, [ex.exerciseId]: removeRow(r[ex.exerciseId] ?? [], row.key) }));
+        setPreferredExercise(ex.exerciseId);
+        setSelectedRow(nextKey ? { exId: ex.exerciseId, key: nextKey } : null);
         await reload(loaded.sessionId);
       } else {
         // Telemetry only: a failed skip never keeps the row on screen.
         await mlEvaluation.skip(row.key).catch(e => diagnostics.record("warn", "skip evaluation", e));
+        const nextList = removeRow(list, row.key);
+        const nextKey = nextList[index]?.key ?? nextList[index - 1]?.key ?? nextList[0]?.key ?? null;
         setRows((r) => ({ ...r, [ex.exerciseId]: removeRow(r[ex.exerciseId] ?? [], row.key) }));
+        setPreferredExercise(ex.exerciseId);
+        setSelectedRow(nextKey ? { exId: ex.exerciseId, key: nextKey } : null);
       }
+      armDeletedToast({ exId: ex.exerciseId, row: snapshot, index, label });
     } catch (e) {
       diagnostics.record("error", "delete set", e);
       setSaveError(true);
@@ -527,11 +556,41 @@ export function useWorkoutSession() {
     }
   }
 
-  const askDrop = (ex: Disp, row: SetRowDraft) =>
-    Alert.alert(t("workout.deleteSet.title"), undefined, [
-      { text: t("common.cancel"), style: "cancel" },
-      { text: t("workout.deleteSet"), style: "destructive", onPress: () => void dropRow(ex, row) },
-    ]);
+  async function undoDeletedSet() {
+    const toast = deletedToast;
+    if (!toast || !loaded || loaded === "nogym" || busy) return;
+    if (undoTimer.current) {
+      clearTimeout(undoTimer.current);
+      undoTimer.current = null;
+    }
+    setDeletedToast(null);
+    setBusy(toast.row.key);
+    try {
+      if (toast.row.saved) {
+        const ok = await workout.restoreSet(toast.row.key);
+        if (!ok) throw new Error("restore set");
+      }
+      setRows((r) => {
+        const list = r[toast.exId] ?? [];
+        if (list.some((x) => x.key === toast.row.key)) return r;
+        return { ...r, [toast.exId]: insertRowAt(list, toast.index, toast.row) };
+      });
+      setPreferredExercise(toast.exId);
+      setSelectedRow({ exId: toast.exId, key: toast.row.key });
+      if (toast.row.saved) await reload(loaded.sessionId);
+      setSavedAt(Date.now());
+      setSaveError(false);
+    } catch (e) {
+      diagnostics.record("error", "restore set", e);
+      setSaveError(true);
+      setDeletedToast(toast);
+      Alert.alert(t("workout.saveFailed.title"), t("workout.saveFailed.body"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const askDrop = (ex: Disp, row: SetRowDraft) => void dropRow(ex, row);
 
   function saveNote(slot: string, text: string, now2 = false) {
     setState(slot, { note: text });
@@ -1142,6 +1201,7 @@ export function useWorkoutSession() {
     programmes, libRef, setLibrary, pickFor, alternatives,
     reload, setLoadsOpen,
     dock, dockName, dockLog, dockExpand, setKeyboardUp, statusKind, statusShort,
+    deletedToast, undoDeletedSet,
   } as const;
 }
 

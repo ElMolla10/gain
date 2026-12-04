@@ -22,6 +22,7 @@ import { useServices } from "../AppContext";
 import { setKeepAwake } from "../keepAwake";
 import { KEEP_AWAKE_KEY, keepAwakeSetting, shouldKeepAwake } from "../logic/keepAwake";
 import { WorkoutSessionSheets } from "../components/WorkoutSessionSheets";
+import { SetDeletedToast } from "../components/LogParts";
 
 /** Developer Mode "loggerCommit": React commit time of the logger's scroll content. Returns at once with Developer Mode off. */
 const onLoggerRender: ProfilerOnRenderCallback = (_id, _phase, actualDuration) => {
@@ -134,7 +135,7 @@ export function WorkoutScreen() {
     previousSource, choosePreviousSource, finishFailed, doFinish,
     shown, setReorderOpen, exerciseProps, setAddOpen, removedSlots,
     restore, unlogged, setTimer, busy, current, activeRow, activeCanLog, activeLog, jumpExercise,
-    statusKind, statusShort, rows,
+    statusKind, statusShort, rows, deletedToast, undoDeletedSet,
   } = session;
   const warns = sessionLineWarns(statusKind);
   const showStatusWarning = warns && !(largeText && keyboardUp && statusKind === "unsaved");
@@ -218,6 +219,7 @@ export function WorkoutScreen() {
       {restOver ? <View style={{ paddingHorizontal: space.lg }}><QuietAction maxFontSizeMultiplier={1.3} icon="timer" label={t("workout.rest.done")} onPress={() => { setRestOver(false); setTimerOpen(true); }} /></View> : null}
       {restPermDenied ? <View style={{ paddingHorizontal: space.lg }}><InlineStatus maxFontSizeMultiplier={1.3} kind="warn" text={t("rest.perm.denied")} /></View> : null}
       <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: insets.bottom + space.sm, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
+        {deletedToast ? <SetDeletedToast label={deletedToast.label} onUndo={() => void undoDeletedSet()} /> : null}
         <BigButton icon="check" maxFontSizeMultiplier={1.5} label={activeRow?.saved ? t("workout.tickUpdate") : t("rack.log")}
           accessibilityHint={activeRow?.saved ? t("workout.tickUpdate") : t("rack.log")} disabled={!activeCanLog || finishing} loading={busy != null && busy === current?.key} onPress={activeLog} />
       </View>

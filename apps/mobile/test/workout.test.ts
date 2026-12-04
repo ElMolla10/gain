@@ -126,6 +126,19 @@ describe("logging sets (offline, saved locally)", () => {
     expect(await workout.listSessionSets(sid)).toHaveLength(0);
     expect((await db.all("SELECT id FROM workout_set")).length).toBe(1);
   });
+  it("restoreSet brings a soft-deleted set back with the same values and position", async () => {
+    const { workout, next, gymId, bench, dctx } = await setup();
+    const { id: sid } = await workout.startOrResumeSession(next.day.id, gymId);
+    const first = await workout.logSet({ sessionId: sid, exerciseId: bench.exerciseId, load: 60, reps: 8 }, dctx);
+    const second = await workout.logSet({ sessionId: sid, exerciseId: bench.exerciseId, load: 62.5, reps: 7 }, dctx);
+    await workout.deleteSet(first.id);
+    expect((await workout.listSessionSets(sid)).map((r) => r.id)).toEqual([second.id]);
+    expect(await workout.restoreSet(first.id)).toBe(true);
+    const rows = await workout.listSessionSets(sid);
+    expect(rows.map((r) => r.id)).toEqual([first.id, second.id]);
+    expect(rows[0]).toMatchObject({ load: 60, reps: 8 });
+    expect(await workout.restoreSet(first.id)).toBe(false);
+  });
   it("sets stay saved when the workout is re-opened", async () => {
     const { workout, next, gymId, bench, dctx } = await setup();
     const { id: sid } = await workout.startOrResumeSession(next.day.id, gymId);

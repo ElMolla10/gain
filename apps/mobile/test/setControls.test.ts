@@ -15,10 +15,15 @@ describe("set row controls (P19/P20)", () => {
     expect(parts).toMatch(/minHeight: props\.minHeight \?\? INPUT_HEIGHT,/);
     expect(readFileSync(join(__dirname, "..", "src", "theme.ts"), "utf8")).toMatch(/INPUT_HEIGHT = gainTokens\.interaction\.inputHeight|INPUT_HEIGHT = 48/);
   });
+  it("the set badge is the options control, with no swipe-to-delete", () => {
+    expect(src).toContain('t("workout.setOptions.a11y"');
+    expect(src).not.toContain("SwipeRow");
+    expect(src).toMatch(/backgroundColor: pressed \? p\.line : p\.field/);
+  });
   it("every control in a set row names its exercise and set", () => {
     expect(src).toContain('const ctx = t("workout.setContext"');
     const rowStart = src.indexOf("const ctx = t(");
-    const rowEnd = src.indexOf("</SwipeRow>", rowStart);
+    const rowEnd = src.indexOf("export function sameRowProps", rowStart);
     const row = src.slice(rowStart, rowEnd);
     expect((row.match(/\$\{ctx\}/g) ?? []).length).toBeGreaterThanOrEqual(5); // set kind, load, reps, rir, tick
   });
@@ -27,5 +32,11 @@ describe("set row controls (P19/P20)", () => {
     expect(translate("ar", "workout.setContext", { exercise: "بنش", n: 2 })).toMatch(/2/);
     expect(en["workout.setContext"]).toContain("{exercise}");
     expect(ar["workout.setContext"]).toContain("{n}");
+    expect(translate("en", "workout.setOptions.a11y", { n: 3 }).replace(/[\u2066\u2069]/g, "")).toBe("Set 3 options");
+    expect(translate("en", "workout.setDeleted", { n: 3 }).replace(/[\u2066\u2069]/g, "")).toBe("Set 3 deleted");
+    expect(translate("ar", "workout.setDeleted", { n: 3 })).toMatch(/3/);
+    expect(en["workout.setDeleted.undo"]).toBe("Undo");
+    expect(ar["workout.setDeleted.undo"]).toMatch(/[\u0600-\u06FF]/);
+    expect(en["workout.deleteSet"]).toBe("Delete set");
   });
 });

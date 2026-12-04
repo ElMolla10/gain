@@ -15,7 +15,7 @@ import { pendingInputs, tickState } from "../logic/setRowState";
 import { radius, space, type as ty, useLogPalette } from "../theme";
 import { AppText } from "../ui";
 import { Icon } from "./Icon";
-import { CellInput, SwipeRow } from "./LogParts";
+import { CellInput } from "./LogParts";
 import { haptics } from "../haptics";
 
 export interface WorkoutSetRowProps {
@@ -42,7 +42,7 @@ export interface WorkoutSetRowProps {
 }
 
 /** Inputs and actions for one set. Persistence and draft state belong to the logger. */
-export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current, stacked, busy, onPatch, onKind, onAskDelete, onDelete, onLog, onUntick, autoFocus, focusNonce, strengthPr = false, onSelect, unit: unitOverride }: WorkoutSetRowProps) {
+export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current, stacked, busy, onPatch, onKind, onDelete, onLog, onUntick, autoFocus, focusNonce, strengthPr = false, onSelect, unit: unitOverride }: WorkoutSetRowProps) {
   const { t, lang, unit: appUnit } = useI18n();
   const unit = unitOverride ?? appUnit;
   const unitText = unitLabel(unit, lang);
@@ -70,13 +70,12 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
     <View style={colSet}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${t(ex.trackEffort ? "workout.setOptions" : "workout.kind.title")}: ${t(`workout.kind.${kindOf(row)}` as never)}. ${ctx}`}
+        accessibilityLabel={`${t("workout.setOptions.a11y", { n: label })}. ${t(`workout.kind.${kindOf(row)}` as never)}. ${ctx}`}
         accessibilityState={{ selected: kindOf(row) !== "normal" }}
         onPress={() => onKind(row)}
-        onLongPress={() => onAskDelete(row)}
         accessibilityActions={[{ name: "delete", label: t("workout.deleteSet") }]}
-        onAccessibilityAction={event => { if (event.nativeEvent.actionName === "delete") onAskDelete(row); }}
-        style={({ pressed }) => ({ width: 48, height: 48, borderRadius: radius.button, backgroundColor: p.field, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.7 : 1 })}
+        onAccessibilityAction={event => { if (event.nativeEvent.actionName === "delete") onDelete(row); }}
+        style={({ pressed }) => ({ width: 48, height: 48, borderRadius: radius.button, backgroundColor: pressed ? p.line : p.field, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.85 : 1 })}
       >
         <AppText maxFontSizeMultiplier={1.3} ltr style={{ fontWeight: "600", fontSize: ty.body, color: row.warmup ? p.warn : kindOf(row) === "normal" ? p.text : p.accent }}>{label}</AppText>
       </Pressable>
@@ -160,7 +159,7 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
     </View>
   );
   return (
-    <SwipeRow key={row.key} background={bg} deleteLabel={t("workout.deleteSet")} deleteA11y={`${t("workout.deleteSet")}. ${ctx}`} onDelete={() => onDelete(row)}>
+    <View key={row.key} style={{ backgroundColor: bg }}>
       {stacked ? (
         // Large text (L-8): set | kg | reps | tick stay on ONE line (the tick beside the values it confirms); Previous is a caption above
         // the kg box. Column heads are shown once per exercise, not per row.
@@ -189,7 +188,7 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
         </View>
       )}
       {done && strengthPr ? <AppText accessibilityLiveRegion="polite" style={{ color: p.accent, fontSize: 13, paddingHorizontal: space.md, paddingBottom: space.xs }}>{t("achv.strengthPr")}</AppText> : null}
-    </SwipeRow>
+    </View>
   );
 }
 

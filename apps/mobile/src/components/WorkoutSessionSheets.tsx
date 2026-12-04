@@ -5,15 +5,14 @@ import { parseRirInput } from "../logic/setInput";
 import { AppText, Sheet } from "../ui";
 import { View } from "react-native";
 import { CellInput, MenuSheet } from "../components/LogParts";
+import { ExerciseOptionsSheet } from "../components/ExerciseOptionsSheet";
 import { formatClock } from "../logic/restTimer";
 import { ExercisePicker } from "../components/ExercisePicker";
 import { ExerciseReorderModal } from "../components/ExerciseReorderModal";
 import { WorkoutHelp } from "../components/WorkoutHelp";
 import { exerciseLabels } from "../i18n/format";
 import { joinSuperset, leaveSuperset } from "../logic/superset";
-import { unitLabel } from "../logic/units";
 import { kindOf, kindPatch, SET_KINDS, type SetKind } from "../logic/workoutRows";
-import { canEditLoadsFor } from "../logic/setRowState";
 import type { WorkoutSession } from "../hooks/useWorkoutSession";
 
 /** Exercise actions, pickers, and exceptional confirmations. */
@@ -25,10 +24,10 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
     focus, setMachineFor, exState, startReplace, shown,
     setSsFor, ssLabel, applySuperset, askRemove, machineEx,
     machineChoice, chooseMachineStep, kindFor, setKindFor, rows,
-    ssFor, subFor, subCands, setSubFor, replaceWith,
+    ssFor, replaceWith,
     setPickFor, addOpen, library, loaded, setAddOpen,
     addExerciseToday, programmes, libRef, setLibrary, pickFor,
-    alternatives, setLoadsOpen, exerciseProps,
+    replacing, ranked, addRanked, setLoadsOpen, exerciseProps,
   } = session;
   const p = useLogPalette();
   const [noteSlot, setNoteSlot] = useState<string | null>(null);
@@ -58,30 +57,22 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
         onDone={(ids) => void commitReorder(ids)}
       />
       <WorkoutHelp visible={helpOpen} onClose={() => setHelpOpen(false)} />
-      <MenuSheet
+      <ExerciseOptionsSheet
         visible={menuEx !== undefined}
         title={menuEx ? exerciseLabels(menuEx, lang).primary : ""}
+        labels={{ replace: t("workout.menu.replace"), rest: t("workout.opt.rest"), notes: t("workout.menu.notes"), remove: t("workout.menu.remove") }}
+        restValue={menuProps ? (menuProps.st.restOff ? t("workout.restOffShort") : formatClock(menuProps.restDurationMs)) : ""}
+        noteValue={menuEx && exState[menuEx.slot]?.note ? t("workout.opt.noteAdded") : undefined}
         onClose={() => setMenuFor(null)}
-        items={
-          menuEx
-            ? [
-                ...(menuProps ? [
-                  { label: t("workout.whyShort"), onPress: () => menuProps.onWhyLong() },
-                  { label: t("workout.unitToggle.a11y", { exercise: exerciseLabels(menuEx, lang).primary, unit: unitLabel(menuProps.unitOverride ?? session.unit, lang), other: unitLabel((menuProps.unitOverride ?? session.unit) === "kg" ? "lb" : "kg", lang) }), onPress: () => menuProps.onToggleUnit?.() },
-                ] : []),
-                ...(reportPain ? [{ label: t("rack.menu.pain"), onPress: reportPain }] : []),
-                ...(menuProps ? [{ label: t("rack.menu.rest", { time: menuProps.st.restOff ? t("workout.restOffShort") : formatClock(menuProps.restDurationMs) }), onPress: () => menuProps.onToggleRest() }] : []),
-                { label: t("workout.menu.notes"), onPress: () => setTimeout(() => setNoteSlot(menuEx.slot), 150) },
-                ...(menuEx.equipment === "machine" ? [{ label: t("workout.menu.machineSteps"), onPress: () => setMachineFor(menuEx.slot) }] : []),
-                // Available weights moved here from the exercise header, so a long name keeps the header to one line (L-12).
-                ...(canEditLoadsFor(menuEx) ? [{ label: t("workout.loads"), onPress: () => setLoadsOpen(o => ({ ...o, [menuEx.exerciseId]: true })) }] : []),
-                ...(exState[menuEx.slot]?.added ? [] : [{ label: t("workout.menu.replace"), onPress: () => startReplace(menuEx) }]),
-                ...(shown.length > 1 ? [{ label: t("workout.menu.superset"), onPress: () => setSsFor(menuEx.slot) }] : []),
-                ...(ssLabel[menuEx.slot] ? [{ label: t("workout.menu.supersetLeave"), onPress: () => void applySuperset(leaveSuperset(menuEx.slot)) }] : []),
-                { label: t("workout.menu.remove"), danger: true, onPress: () => askRemove(menuEx, exerciseLabels(menuEx, lang).primary) },
-              ]
-            : []
-        }
+        onReplace={() => menuEx && startReplace(menuEx)}
+        onRest={() => menuProps?.onToggleRest()}
+        onNotes={() => menuEx && setTimeout(() => setNoteSlot(menuEx.slot), 150)}
+        onRemove={() => menuEx && askRemove(menuEx, exerciseLabels(menuEx, lang).primary)}
+        links={menuEx ? [
+          ...(shown.length > 1 && !ssLabel[menuEx.slot] ? [{ label: t("workout.menu.superset"), onPress: () => setSsFor(menuEx.slot) }] : []),
+          ...(ssLabel[menuEx.slot] ? [{ label: t("workout.menu.supersetLeave"), onPress: () => void applySuperset(leaveSuperset(menuEx.slot)) }] : []),
+          ...(reportPain ? [{ label: t("rack.menu.pain"), onPress: reportPain }] : []),
+        ] : []}
       />
       <MenuSheet
         visible={machineEx !== undefined}
@@ -134,39 +125,11 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
             onPress: () => ssFor && void applySuperset(joinSuperset(exState, ssFor, e.slot)),
           }))}
       />
-      <MenuSheet
-        visible={subFor !== null}
-        title={subCands.length === 0 ? t("coach.sub.none") : t("coach.sub.title")}
-        onClose={() => setSubFor(null)}
-        items={
-          subFor
-            ? [
-                ...subCands.map((c) => ({
-                  label: exerciseLabels(c, lang).primary,
-                  onPress: () => subFor && void replaceWith(subFor.slot, c.id),
-                })),
-                {
-                  label: t("coach.sub.fatigue"),
-                  selected: subFor.fatigue,
-                  onPress: () => {
-                    const next = { slot: subFor.slot, fatigue: !subFor.fatigue };
-                    setTimeout(() => setSubFor(next), 0);
-                  },
-                },
-                {
-                  label: t("coach.sub.other"),
-                  onPress: () => {
-                    const slot = subFor.slot;
-                    setTimeout(() => setPickFor(slot), 0);
-                  },
-                },
-              ]
-            : []
-        }
-      />
       <ExercisePicker
         visible={addOpen}
         exercises={library}
+        ranked={addRanked}
+        similarNote={t("workout.add.similarNote")}
         exclude={[...loaded.slots.map((e) => e.exerciseId), ...Object.values(exState).flatMap((x) => (x.replacedBy ? [x.replacedBy] : []))]}
         onClose={() => setAddOpen(false)}
         onPick={(id) => void addExerciseToday(id)}
@@ -180,8 +143,9 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
       <ExercisePicker
         visible={pickFor !== null}
         exercises={library}
-        suggested={alternatives}
-        exclude={shown.map((e) => e.exerciseId)}
+        title={replacing ? t("workout.swap.title", { exercise: exerciseLabels(replacing, lang).primary }) : undefined}
+        ranked={ranked}
+        exclude={ranked.length > 0 ? undefined : shown.map((e) => e.exerciseId)}
         onClose={() => setPickFor(null)}
         onPick={(id) => pickFor && void replaceWith(pickFor, id)}
         onCreate={async (input) => {

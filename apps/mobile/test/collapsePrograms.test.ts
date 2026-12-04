@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collapseDuplicatePrograms, programmeNameKey } from "../src/db/collapsePrograms";
-import { migrate } from "../src/db/migrations";
+import { LATEST_VERSION, migrate } from "../src/db/migrations";
 import { updateExercise } from "../src/logic/programmeDraft";
 import { freshDb } from "./helpers";
 
@@ -118,10 +118,10 @@ describe("collapse duplicate programs (migration v22)", () => {
     await s.make("UPPER BODY, 3 DAYS", false);
     await s.db.exec("PRAGMA user_version = 21");
     const m = await migrate(s.db);
-    expect(m).toMatchObject({ from: 21, to: 22 });
+    expect(m).toMatchObject({ from: 21, to: LATEST_VERSION });
     expect(await s.live()).toHaveLength(1);
     expect((await s.programmes.listProgrammes()).find((p) => p.name === "Upper body, 3 days")!.finishedSessions).toBe(1);
-    expect(await migrate(s.db)).toEqual({ from: 22, to: 22 });
+    expect(await migrate(s.db)).toEqual({ from: LATEST_VERSION, to: LATEST_VERSION });
     expect(await s.live()).toHaveLength(1);
   });
 });

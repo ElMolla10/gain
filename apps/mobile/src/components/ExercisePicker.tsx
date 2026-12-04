@@ -7,6 +7,7 @@ import { exerciseLabels } from "../i18n/format";
 import type { StringKey } from "../i18n/strings";
 import { GYM_EQUIPMENT } from "../logic/gymInput";
 import { PATTERNS } from "../logic/exposure";
+import type { RankedExercise } from "../logic/substitutions";
 import { buildSearchIndex, GEARS, metaOf, MUSCLE_GROUPS, PICKER_PAGE, searchExercises, type Gear, type LibraryGroup } from "../logic/exerciseSearch";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { adjustKeyboardInsets } from "../numberPad";
@@ -32,6 +33,14 @@ export function ExercisePicker(props: {
   /** Exercises to hide (already in the day). */
   exclude?: string[];
   suggested?: readonly LibraryExercise[];
+  /**
+   * The library ranked for this use (rankSimilarExercises / rankForAdding): the best matches that suit the gym are listed first as
+   * "Most similar", the full list follows in the same order, and each row says why it is there. Search and filters still reach everything.
+   */
+  ranked?: readonly RankedExercise[];
+  title?: string;
+  /** What "most similar" is similar to, shown under its heading. */
+  similarNote?: string;
 }) {
   const { t, lang } = useI18n();
   const p = usePalette();
@@ -55,7 +64,19 @@ export function ExercisePicker(props: {
 
   // The searchable text is built once per list; a keystroke only filters it.
   const index = useMemo(() => buildSearchIndex(props.exercises), [props.exercises]);
-  const found = useMemo(() => searchExercises(index, { query: q, group, gear, exclude: props.exclude }), [index, q, group, gear, props.exclude]);
+  const rankOf = useMemo(() => new Map((props.ranked ?? []).map((r, i) => [r.ex.id, i] as const)), [props.ranked]);
+  const found = useMemo(() => {
+    const hits = searchExercises(index, { query: q, group, gear, exclude: props.exclude });
+    // With nothing typed the list follows the ranking; once the lifter types, the best name match stays first.
+    return props.ranked && !q.trim() ? [...hits].sort((a, b) => (rankOf.get(a.id) ?? Infinity) - (rankOf.get(b.id) ?? Infinity)) : hits;
+  }, [index, q, group, gear, props.exclude, props.ranked, rankOf]);
+  const topMatches = useMemo(() => (props.ranked ?? []).filter((r) => r.similar && r.inGym && !props.exclude?.includes(r.ex.id)).slice(0, 8), [props.ranked, props.exclude]);
+  const whyLine = (id: string): string => {
+    const r = props.ranked?.[rankOf.get(id) ?? -1];
+    if (!r) return "";
+    const reason = r.muscle > 0 && r.samePattern ? t("workout.swap.why.both") : r.muscle > 0 ? t("workout.swap.why.muscle") : r.samePattern ? t("workout.swap.why.pattern") : "";
+    return [reason, r.inGym ? "" : t("workout.swap.gear")].filter(Boolean).join(" · ");
+  };
   const shown = found.slice(0, limit);
 
   async function create() {
@@ -71,7 +92,7 @@ export function ExercisePicker(props: {
     <Modal visible={props.visible} animationType="slide" onRequestClose={props.onClose} {...(Platform.OS === "ios" ? { presentationStyle: "pageSheet" as const, allowSwipeDismissal: true } : {})}>
       <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: Platform.OS === "ios" ? 0 : insets.top }}>
         <View style={{ flexDirection: "row", alignItems: "center", paddingStart: space.lg, paddingEnd: space.xs, gap: space.sm }}>
-          <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600", flex: 1 }}>{t("pick.title")}</AppText>
+          <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600", flex: 1 }}>{props.title ?? t("pick.title")}</AppText>
           <IconButton icon="close" label={t("pick.close")} onPress={props.onClose} />
         </View>
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xl + insets.bottom }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={adjustKeyboardInsets}>
@@ -111,7 +132,15 @@ export function ExercisePicker(props: {
             </Card>
           ) : (
             <>
-              {!q.trim() && !group && !gear && props.suggested?.length ? <Card>
+              {!q.trim() && !group && !gear && topMatches.length > 0 ? <Card>
+                <AppText accessibilityRole="header" style={{ fontWeight: "600" }}>{t("workout.swap.similar")}</AppText>
+                <AppText style={{ color: p.muted, fontSize: ty.caption }}>{props.similarNote ?? t("workout.swap.similarNote")}</AppText>
+                {topMatches.map((r) => <Pressable key={r.ex.id} accessibilityRole="button" onPress={() => props.onPick(r.ex.id)} style={{ minHeight: 56, justifyContent: "center" }}>
+                  <AppText style={{ fontWeight: "600" }}>{exerciseLabels(r.ex, lang).primary}</AppText>
+                  <AppText style={{ color: p.muted, fontSize: ty.caption }}>{whyLine(r.ex.id)}</AppText>
+                </Pressable>)}
+              </Card> : null}
+              {!q.trim() && !group && !gear && !props.ranked && props.suggested?.length ? <Card>
                 <AppText accessibilityRole="header" style={{fontWeight:"600"}}>{t("pick.similar")}</AppText>
                 <AppText style={{color:p.muted,fontSize:ty.caption}}>{t("pick.similarNote")}</AppText>
                 {props.suggested.filter(ex => !props.exclude?.includes(ex.id)).map(ex => <Pressable key={ex.id} accessibilityRole="button" onPress={() => props.onPick(ex.id)} style={{minHeight:48,justifyContent:"center"}}>
@@ -161,6 +190,7 @@ export function ExercisePicker(props: {
                         {m.group ? `${t(`group.${m.group}` as StringKey)} · ` : ""}
                         {t(`gear.${m.gear}` as StringKey)}
                       </AppText>
+                      {props.ranked && whyLine(e.id) ? <AppText style={{ color: p.accent, fontSize: ty.caption }}>{whyLine(e.id)}</AppText> : null}
                     </Pressable>
                   );
                 })}

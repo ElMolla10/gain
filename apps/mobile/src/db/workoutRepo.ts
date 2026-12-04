@@ -160,6 +160,8 @@ export interface ExerciseState {
   position: number | null;
   /** Exercises with the same group value are a superset. Null = not in one. */
   superset: string | null;
+  /** Working sets shown for this slot today when it differs from the program (a swap part-way through the exercise). Null = as programmed. */
+  setCap: number | null;
 }
 
 export class ExerciseAlreadyInWorkout extends Error {
@@ -587,11 +589,11 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
 
   // ---- per-workout changes to a program slot (remove / replace / note / rest timer) ----------------------
   async function listExerciseState(sessionId: string): Promise<ExerciseState[]> {
-    const rows = await db.all<{ slot_exercise_id: string; removed: number; replaced_by: string | null; note: string | null; rest_off: number; added: number; position: number | null; superset_group: string | null }>(
-      "SELECT slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL ORDER BY position, created_at",
+    const rows = await db.all<{ slot_exercise_id: string; removed: number; replaced_by: string | null; note: string | null; rest_off: number; added: number; position: number | null; superset_group: string | null; set_cap: number | null }>(
+      "SELECT slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL ORDER BY position, created_at",
       [sessionId],
     );
-    return rows.map((r) => ({ slot: r.slot_exercise_id, removed: r.removed === 1, replacedBy: r.replaced_by, note: r.note ?? "", restOff: r.rest_off === 1, added: r.added === 1, position: r.position, superset: r.superset_group }));
+    return rows.map((r) => ({ slot: r.slot_exercise_id, removed: r.removed === 1, replacedBy: r.replaced_by, note: r.note ?? "", restOff: r.rest_off === 1, added: r.added === 1, position: r.position, superset: r.superset_group, setCap: r.set_cap }));
   }
 
   async function patchExerciseState(sessionId: string, slot: string, patch: Partial<Omit<ExerciseState, "slot">>): Promise<void> {
@@ -599,8 +601,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     const cur = await db.get<{ id: string }>("SELECT id FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL", [sessionId, slot]);
     if (!cur) {
       await db.run(
-        "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [newId(), sessionId, slot, patch.removed ? 1 : 0, patch.replacedBy ?? null, patch.note ?? null, (patch.restOff ?? DEFAULT_EXERCISE_REST_OFF) ? 1 : 0, patch.added ? 1 : 0, patch.position ?? null, patch.superset ?? null, t, t],
+        "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [newId(), sessionId, slot, patch.removed ? 1 : 0, patch.replacedBy ?? null, patch.note ?? null, (patch.restOff ?? DEFAULT_EXERCISE_REST_OFF) ? 1 : 0, patch.added ? 1 : 0, patch.position ?? null, patch.superset ?? null, patch.setCap ?? null, t, t],
       );
       return;
     }
@@ -613,6 +615,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     if (patch.added !== undefined) (sets.push("added = ?"), args.push(patch.added ? 1 : 0));
     if (patch.position !== undefined) (sets.push("position = ?"), args.push(patch.position));
     if (patch.superset !== undefined) (sets.push("superset_group = ?"), args.push(patch.superset));
+    if (patch.setCap !== undefined) (sets.push("set_cap = ?"), args.push(patch.setCap));
     if (sets.length === 0) return;
     await db.run(`UPDATE session_exercise SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`, [...args, t, cur.id]);
   }
@@ -709,6 +712,44 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     });
   }
 
+  /**
+   * Swap an exercise for the rest of today's workout, also after some of its sets are logged. Nothing about the program changes.
+   * Sets already logged stay recorded under the exercise they were logged on, which now shows only those sets (`setCap`). The replacement
+   * is added to today's workout right after it (same superset), with the sets that were still to do, and uses its own history and loads.
+   * An exercise that was not started is simply taken out of today's workout and the replacement takes its place.
+   * `plannedSets` is how many working sets the exercise showed (its program count, or the cap of an earlier swap).
+   */
+  async function swapRemainingSets(sessionId: string, slot: string, currentExerciseId: string, withExerciseId: string, plannedSets: number): Promise<{ remaining: number; kept: number }> {
+    return db.transaction(async () => {
+      const session = await getSession(sessionId);
+      if (!session || session.status !== "in_progress") throw new Error("Session is not in progress");
+      if (withExerciseId === currentExerciseId || withExerciseId === slot) throw new ExerciseAlreadyInWorkout();
+      const exists = await db.get<{ id: string }>("SELECT id FROM exercise WHERE id = ? AND deleted_at IS NULL", [withExerciseId]);
+      if (!exists) throw new Error("Unknown exercise");
+      const states = await listExerciseState(sessionId);
+      const programme = (await db.all<{ exercise_id: string }>(
+        "SELECT exercise_id FROM programme_day_exercise WHERE programme_day_id = ? AND deleted_at IS NULL ORDER BY position",
+        [session.programme_day_id],
+      )).map((row) => row.exercise_id);
+      const mine = states.find((st) => st.slot === withExerciseId);
+      if (programme.includes(withExerciseId) || (mine && !(mine.added && mine.removed)) || states.some((st) => st.replacedBy === withExerciseId)) throw new ExerciseAlreadyInWorkout();
+      const logged = await listSessionSets(sessionId, currentExerciseId);
+      const kept = logged.filter((s) => !s.warmup && !s.tags.includes("drop")).length;
+      const remaining = Math.max(1, plannedSets - kept);
+      const stateMap = Object.fromEntries(states.map((st) => [st.slot, st]));
+      const before = orderSlots(programme, stateMap);
+      const original = stateMap[slot];
+      if (logged.length === 0) await patchExerciseState(sessionId, slot, { removed: true });
+      else await patchExerciseState(sessionId, slot, { setCap: kept });
+      await patchExerciseState(sessionId, withExerciseId, { added: true, removed: false, setCap: remaining, superset: original?.superset ?? null, ...(mine ? {} : { position: before.length + 1 }) });
+      const order = before.filter((x) => x !== withExerciseId);
+      order.splice(Math.max(0, order.indexOf(slot)) + 1, 0, withExerciseId);
+      const visible = logged.length === 0 ? order.filter((x) => x !== slot) : order;
+      for (let i = 0; i < visible.length; i++) await patchExerciseState(sessionId, visible[i]!, { position: i + 1 });
+      return { remaining, kept };
+    });
+  }
+
   /** Reorder the entire visible exercise list of an IN-PROGRESS workout.
    * Grouped supersets remain intact. A single transaction saves positions on
    * all programme and added slots, so resume restores precisely this order.
@@ -749,6 +790,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     clearExerciseSets,
     removeExercise,
     replaceExercise,
+    swapRemainingSets,
     startOrResumeSession,
     getOpenSession,
     getSession,

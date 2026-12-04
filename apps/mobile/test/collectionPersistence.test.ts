@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { COLLECTION_IDS, COLLECTION_CATALOG, type ImportParse } from "@gain/engine";
 import { freshDb } from "./helpers";
 import { copyAtVersion } from "./realData";
-import { migrate } from "../src/db/migrations";
+import { LATEST_VERSION, migrate } from "../src/db/migrations";
 const DAY=86400000;
 async function setup(){
  const c=await freshDb();await c.repos.seedIfNeeded();const gymId=(await c.repos.getActiveGymId())!;const gym=await c.repos.loadGymFingerprint(gymId);const day=(await c.repos.getNextDay())!.day;const ex=(await c.repos.listDayExercises(day.id))[0]!;
@@ -31,8 +31,8 @@ describe("collection persistence and migration",()=>{
  it("migrates v20 repeatably without inferring old explicit targets",async()=>{
   const c=await setup();await c.train();await c.achievements.setPin({exerciseId:c.ex.exerciseId,equipment:c.ex.equipment,setup:c.ex.setup,load:65,reps:8});
   const old=await copyAtVersion(c.db,20);const sessions=await old.all("SELECT * FROM session");const pins=await old.all("SELECT id,created_at,load,reps FROM lift_pin");
-  expect(await migrate(old)).toMatchObject({from:20,to:22});expect(await old.all("SELECT * FROM session")).toEqual(sessions);expect(await old.all("SELECT id,created_at,load,reps FROM lift_pin")).toEqual(pins);
-  expect(await old.get("SELECT explicit_target FROM lift_pin")).toEqual({explicit_target:0});expect(await migrate(old)).toMatchObject({from:22,to:22});
+  expect(await migrate(old)).toMatchObject({from:20,to:LATEST_VERSION});expect(await old.all("SELECT * FROM session")).toEqual(sessions);expect(await old.all("SELECT id,created_at,load,reps FROM lift_pin")).toEqual(pins);
+  expect(await old.get("SELECT explicit_target FROM lift_pin")).toEqual({explicit_target:0});expect(await migrate(old)).toMatchObject({from:LATEST_VERSION,to:LATEST_VERSION});
  });
  it("uses the target version active at workout start even after a mid-workout edit",async()=>{
   const c=await setup();await c.train();c.deps.tick(DAY);await c.achievements.setPin({exerciseId:c.ex.exerciseId,equipment:c.ex.equipment,setup:c.ex.setup,load:65,reps:8});

@@ -194,7 +194,7 @@ async function sectionProps(): Promise<Parameters<typeof WorkoutExerciseSection>
   return {
     ex: { ...ex, slot: ex.exerciseId }, position: 0, gym, list,
     info: { proposal, line, lineId, last: null, stored: null, prefill: { load: 60, reps: 8 } },
-    st: { slot: ex.exerciseId, removed: false, replacedBy: null, note: "", restOff: false, added: false, position: null, superset: null },
+    st: { slot: ex.exerciseId, removed: false, replacedBy: null, note: "", restOff: false, added: false, position: null, superset: null, setCap: null },
     exSets: [], outliers: {}, expanded: false, supersetLabel: "A", restDurationMs: 90000,
     busy: false, warmOpen: false, warmDone: false,
     onOpenProgress: vi.fn(), onPatch: vi.fn(), onKind: vi.fn(), onAskDelete: vi.fn(), onDelete: vi.fn(), onLog: vi.fn(), onUntick: vi.fn(),
@@ -552,7 +552,7 @@ describe("logger 10x table trims (PR C)", () => {
     const p = await sectionProps();
     expect(nodes(WorkoutExerciseSection({ ...p, restGlobal: true })).some(n => (n.type as unknown) === "RestToggle")).toBe(false);
     expect(nodes(WorkoutExerciseSection({ ...p, restGlobal: false })).some(n => (n.type as unknown) === "RestToggle")).toBe(false);
-    expect(src("components/WorkoutSessionSheets.tsx")).toContain('label: t("rack.menu.rest"');
+    expect(src("components/WorkoutSessionSheets.tsx")).toContain('rest: t("workout.opt.rest")');
   });
   it("↑ beat last time on the Previous cell of a logged row (text 600, spoken)", () => {
     const p = props({ lastSets: [{ load: 55, reps: 9 }, { load: 60, reps: 7 }] as never });

@@ -135,9 +135,6 @@ export interface ProgrammeInfo {
   name: string;
   isSample: boolean;
   isActive: boolean;
-  /** Latest saved version number (older versions stay in the program's history). */
-  version: number;
-  versions: number;
   days: number;
   finishedSessions: number;
   dayNames: string[];
@@ -163,8 +160,10 @@ export class MeasureLocked extends Error {
 }
 
 /**
- * Program editor data layer. Editing never rewrites a saved version: "save" writes a NEW version (copy + changes).
- * Old versions keep their days and exercises, so sessions logged on them stay readable.
+ * Program editor data layer. A program is one lasting thing: it keeps its id, its name and its one entry in Saved splits for good, however
+ * often it is edited. Underneath, an edit is written as the program's next internal revision (copy + changes) and never over an older one,
+ * so sessions logged on an older revision keep the days and exercises they were done with, and the engine and decision log keep their inputs.
+ * Revisions are internal bookkeeping: nothing here or in the screens lists them as separate programs or numbers them for the lifter.
  */
 export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: FinishRepo) {
   const { newId, now } = deps;
@@ -401,17 +400,15 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     const rows = await db.all<{ id: string; name: string; is_sample: number; created_at: number }>("SELECT id, name, is_sample, created_at FROM programme WHERE deleted_at IS NULL AND kind = 'user' ORDER BY created_at DESC");
     const out: ProgrammeInfo[] = [];
     for (const r of rows) {
-      const v = await db.get<{ id: string; version: number; n: number }>(
-        "SELECT id, version, (SELECT COUNT(*) FROM programme_version x WHERE x.programme_id = ? AND x.deleted_at IS NULL) AS n FROM programme_version WHERE programme_id = ? AND deleted_at IS NULL ORDER BY version DESC LIMIT 1",
-        [r.id, r.id],
-      );
+      // The program's newest internal version holds its current content. Versions are bookkeeping and are not part of what is listed.
+      const v = await db.get<{ id: string }>("SELECT id FROM programme_version WHERE programme_id = ? AND deleted_at IS NULL ORDER BY version DESC LIMIT 1", [r.id]);
       if (!v) continue;
       const days = await db.all<{ name: string }>("SELECT name FROM programme_day WHERE programme_version_id = ? AND deleted_at IS NULL ORDER BY position", [v.id]);
       const s = await db.get<{ n: number }>(
         "SELECT COUNT(*) AS n FROM session s JOIN programme_version pv ON pv.id = s.programme_version_id WHERE pv.programme_id = ? AND s.status = 'finished' AND s.deleted_at IS NULL",
         [r.id],
       );
-      out.push({ programmeId: r.id, name: r.name, isSample: r.is_sample === 1, isActive: active?.programmeId === r.id, version: Number(v.version), versions: Number(v.n), days: days.length, dayNames: days.map((d) => d.name), finishedSessions: Number(s?.n ?? 0), createdAt: r.created_at });
+      out.push({ programmeId: r.id, name: r.name, isSample: r.is_sample === 1, isActive: active?.programmeId === r.id, days: days.length, dayNames: days.map((d) => d.name), finishedSessions: Number(s?.n ?? 0), createdAt: r.created_at });
     }
     return out;
   }

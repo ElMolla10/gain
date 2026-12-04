@@ -32,12 +32,13 @@ describe("2.1 Plan tab (P-1, P-2, P-6, P-7)", () => {
     expect(populated.indexOf('t("import.entry")')).toBeGreaterThan(populated.indexOf('SectionTitle>{t("prog.more")}</SectionTitle>'));
     expect(populated.indexOf('t("import.entry")')).toBeGreaterThan(populated.indexOf('<PlanMuscleRadar'));
   });
-  it("removes exposure and versions from the details list while keeping quieter version access", () => {
+  it("shows no version anywhere on Plan: no 'Version N' header, no versions screen, details list has no versions row", () => {
     const more = f.slice(f.indexOf('SectionTitle>{t("prog.more")}</SectionTitle>'));
     const listCard = more.slice(0, more.indexOf("</Card>"));
     expect(listCard).not.toContain('t("prog.exposure.title")');
-    expect(listCard).not.toContain('t("prog.versions")');
-    expect(f).toContain('onPress={() => nav.navigate("ProgrammeVersions")}');
+    expect(listCard).not.toContain("version");
+    expect(f).not.toMatch(/prog\.version/);
+    expect(f).not.toContain("ProgrammeVersions");
     expect(listCard).toContain('nav.navigate("ShortWeek")');
   });
   it("no gear in collapsed headers; workout settings is a row inside the open card", () => {

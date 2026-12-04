@@ -59,7 +59,6 @@ vi.mock("../src/i18n", () => ({
     if (key.startsWith("muscle.")) return key.replace("muscle.", "").toUpperCase();
     if (key === "coach.blueprint.launch") return "Activate & Save Program";
     if (key === "prog.exposure.title") return "Planned direct sets per week";
-    if (key === "prog.versions") return "Versions";
     if (key === "coach.build") return "Build me a program";
     return key;
   },

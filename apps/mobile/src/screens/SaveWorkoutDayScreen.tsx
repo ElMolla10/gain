@@ -33,7 +33,6 @@ export function SaveWorkoutDayScreen() {
   const [rows, setRows] = useState<WorkoutDayExercisePreview[]>([]);
   const [groupingNotSaved, setGroupingNotSaved] = useState(false);
   const [reviewed, setReviewed] = useState<ReviewedProgramme>({ programmeId: null, versionId: null });
-  const [nextVersion, setNextVersion] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [problems, setProblems] = useState<DraftInvalid["problems"]>([]);
@@ -52,7 +51,6 @@ export function SaveWorkoutDayScreen() {
       setGroupingNotSaved(preview.groupingNotSaved);
       setReviewed(active ? { programmeId: active.programmeId, versionId: active.versionId } : { programmeId: null, versionId: null });
       if (active) {
-        setNextVersion(active.version + 1);
         const draft = await programmes.loadDraft(active.versionId);
         if (!live) return;
         if (draft.days.length >= MAX_DAYS) setMessage(t("history.saveAsDay.dayLimit"));
@@ -121,7 +119,7 @@ export function SaveWorkoutDayScreen() {
       footer={
         <View style={{ gap: space.sm }}>
           <AppText style={{ color: p.muted, fontSize: ty.caption }}>{t("history.saveAsDay.keeps")}</AppText>
-          <BigButton label={nextVersion ? t("prog.save", { v: nextVersion }) : t("history.saveAsDay")} loading={saving} onPress={() => void save()} />
+          <BigButton label={t("history.saveAsDay")} loading={saving} onPress={() => void save()} />
         </View>
       }
     >

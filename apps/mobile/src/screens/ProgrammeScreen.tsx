@@ -24,14 +24,13 @@ import { glyphFor, RackGlyph } from "../components/today/RackRow";
 type ProgrammeRouteParams = { activated?: boolean };
 
 type Nav = {
-  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeVersions" | "ProgrammeShare" | "ProgramGenerate" | "MusclePriority" | "Import" | "ShortWeek", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
+  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "MusclePriority" | "Import" | "ShortWeek", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
   setParams: (params: Partial<ProgrammeRouteParams>) => void;
 };
 
 interface Data {
   programmeId: string;
   name: string;
-  version: number;
   isSample: boolean;
   draft: ProgrammeDraft;
   library: Map<string, LibraryExercise>;
@@ -80,7 +79,7 @@ export function ProgrammeScreen() {
         const savedCount = await programmes.listProgrammes().then((l) => l.length).catch(() => null);
         if (alive) {
           setExposure(exp);
-          setData({ ceilings, useGain, savedCount, programmeId: a.programmeId, name: a.programmeName, version: a.version, isSample: a.isSample, draft, library: new Map(lib.map((e) => [e.id, e])) });
+          setData({ ceilings, useGain, savedCount, programmeId: a.programmeId, name: a.programmeName, isSample: a.isSample, draft, library: new Map(lib.map((e) => [e.id, e])) });
         }
       })().catch(() => alive && setData(null));
       return () => {
@@ -139,18 +138,7 @@ export function ProgrammeScreen() {
       ) : null}
       <View style={{ gap: space.xs }}>
         <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{data.name}</AppText>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${t("prog.version", { v: data.version })}, ${t("prog.versions")}`}
-          accessibilityHint={t("prog.versions")}
-          onPress={() => nav.navigate("ProgrammeVersions")}
-          hitSlop={8}
-        >
-          <AppText style={{ color: p.muted, fontSize: ty.label }}>
-            {t("prog.version", { v: data.version })}
-            {data.isSample ? ` · ${t("prog.sampleTag")}` : ""}
-          </AppText>
-        </Pressable>
+        {data.isSample ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("prog.sampleTag")}</AppText> : null}
       </View>
       <PlanDayStrip
         days={data.draft.days.map((d) => ({

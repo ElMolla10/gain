@@ -187,7 +187,7 @@ export const enHistory = {
   "history.saveAsDay.missing": "Workout no longer exists.",
   "history.saveAsDay.dayLimit": "This program already has 7 days. Remove a day in the program editor before adding another.",
   "history.saveAsDay.noProgram": "There is no active program to add this day to.",
-  "history.saveAsDay.keeps": "Saving adds this day as a new version of your program. This workout and your older versions stay as they are. A planned workout that has not been started is rewritten from the new version.",
+  "history.saveAsDay.keeps": "Saving adds this day to your program. This workout and your past sessions stay as they are. A planned workout that has not been started is rewritten to match.",
 } as const;
 
 export const arHistory: Record<keyof typeof enHistory, string> = {
@@ -375,5 +375,5 @@ export const arHistory: Record<keyof typeof enHistory, string> = {
   "history.saveAsDay.missing": "التمرينة دي مبقتش موجودة.",
   "history.saveAsDay.dayLimit": "البرنامج فيه 7 أيام خلاص. احذف يوم من محرّر البرنامج قبل ما تضيف يوم تاني.",
   "history.saveAsDay.noProgram": "مفيش برنامج شغال عشان نضيف اليوم عليه.",
-  "history.saveAsDay.keeps": "الحفظ بيضيف اليوم ده كنسخة جديدة من برنامجك. التمرينة دي والنسخ الأقدم بتفضل زي ما هي. التمرينة المخططة اللي لسه ما بدأتش بتتكتب من جديد من النسخة الجديدة.",
+  "history.saveAsDay.keeps": "الحفظ بيضيف اليوم ده لبرنامجك. التمرينة دي وتمارينك اللي فاتت بتفضل زي ما هي. التمرينة المخططة اللي لسه ما بدأتش بتتكتب من جديد على حسب التعديل.",
 };

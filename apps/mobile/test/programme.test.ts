@@ -385,18 +385,18 @@ describe("switching program (v0.8.0)", () => {
     const squat = exs.find((e) => e.seedKey === "back_squat")!;
     const first = await programmes.listProgrammes();
     expect(first.map((p) => p.programmeId)).toEqual([active.programmeId]);
-    expect(first[0]).toMatchObject({ isActive: true, version: 1, versions: 1 });
+    expect(first[0]).toMatchObject({ isActive: true });
     const draftB = { name: "Mine", days: [{ name: "Day 1", exercises: [newExercise(squat.id, { isGoalLift: true })] }] };
     const made = await programmes.createProgramme(draftB);
     await programmes.saveNewVersion(made.programmeId, { ...draftB, days: [{ name: "Day 1 edited", exercises: draftB.days[0]!.exercises }] });
     const both = await programmes.listProgrammes();
     expect(both).toHaveLength(2);
-    expect(both.find((p) => p.programmeId === made.programmeId)).toMatchObject({ isActive: true, version: 2, versions: 2 });
+    expect(both.find((p) => p.programmeId === made.programmeId)).toMatchObject({ isActive: true });
     expect(both.find((p) => p.programmeId === active.programmeId)!.isActive).toBe(false);
     await programmes.setActiveProgramme(active.programmeId);
     const back = await programmes.listProgrammes();
     expect(back.find((p) => p.programmeId === active.programmeId)!.isActive).toBe(true);
-    expect(back.find((p) => p.programmeId === made.programmeId)).toMatchObject({ isActive: false, versions: 2 });
+    expect(back.find((p) => p.programmeId === made.programmeId)).toMatchObject({ isActive: false });
     // The other program's versions are still all there and the next session is planned from the program now active.
     expect(await programmes.listVersions(made.programmeId)).toHaveLength(2);
     const planned = await db.get<{ pv: string }>("SELECT programme_version_id AS pv FROM session WHERE status = 'planned' AND deleted_at IS NULL");

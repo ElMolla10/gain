@@ -21,7 +21,6 @@ export function ProgrammeEditScreen() {
   const [initial, setInitial] = useState<ProgrammeDraft | null>(null);
   const saved = useRef(false);
   const [baseline, setBaseline] = useState<ProgrammeDraft | null>(null);
-  const [nextVersion, setNextVersion] = useState<number | null>(null);
   const [library, setLibrary] = useState<LibraryExercise[]>([]);
   const [dpw, setDpw] = useState<number | null>(null);
   const [touched, setTouched] = useState(false);
@@ -62,7 +61,6 @@ export function ProgrammeEditScreen() {
       const versions = await programmes.listVersions(params.programmeId);
       const cur = versions[0];
       if (!cur) throw new Error("Missing saved split version");
-      setNextVersion(cur.version + 1);
       // Compare edits with this split’s latest version, even when editing an inactive split.
       const latest = await programmes.loadDraft(cur.versionId);
       setBaseline(latest);
@@ -123,7 +121,7 @@ export function ProgrammeEditScreen() {
   return (
     <Screen
       footer={
-        <BigButton label={params.programmeId && nextVersion ? t("prog.save", { v: nextVersion }) : t(params.saveToLibrary ? "prog.split.save" : "prog.saveNew")} onPress={() => void save()} />
+        <BigButton label={params.programmeId ? t("prog.saveChanges") : t(params.saveToLibrary ? "prog.split.save" : "prog.saveNew")} onPress={() => void save()} />
       }
     >
       <ProgrammeEditorView initialSettingsDay={params.settingsDay} initialReorderWorkouts={params.reorderWorkouts} draft={draft} onChange={setDraft} baseline={baseline} library={library} daysPerWeek={dpw} onCreateExercise={programmes.createExercise} onLibraryChanged={refreshLibrary} onSetMeasure={setMeasure} onSetMachineLoadKind={setMachineLoadKind} onOpenLoads={(exerciseId) => nav.navigate("ExerciseLoads", { exerciseId })} gymEquipment={gymEquipment} />

@@ -1,6 +1,6 @@
 # Build variants: sideload, pilot, Google Play (Step 25 / G4) (v0.20.0)
 
-Status: **the Play variant builds and its manifest was measured on a build box (2026-10-04); nothing was run on a phone and nothing was submitted to Play at that time.** The default sideload build is unchanged. A Play Console account now exists (identity still in review as of 16 Nov 2026). Listing copy, the `play` EAS profile, version 1.0.3 / versionCode 23, and the local AAB script are in [PLAY-STORE-LISTING.md](PLAY-STORE-LISTING.md).
+Status: **the Play variant builds and its manifest was measured on a build box (2026-10-04); nothing was run on a phone and nothing was submitted to Play at that time.** The default sideload build is unchanged. A Play Console account now exists (identity still in review as of 16 Nov 2026). Listing copy, the `play` EAS profile, version 1.0.5 / versionCode 24, and the local AAB script are in [PLAY-STORE-LISTING.md](PLAY-STORE-LISTING.md).
 
 
 ## 1. The switches (build time only)

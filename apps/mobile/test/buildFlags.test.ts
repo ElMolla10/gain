@@ -189,9 +189,9 @@ describe("eas.json play profile and Play version", () => {
     expect(production!.env?.GAIN_DISTRIBUTION).toBeUndefined();
     expect(production!.distribution).toBe("store");
   });
-  it("the first Play version is 1.0.3 / versionCode 23, higher than the 1.0.2 sideload APK", () => {
-    expect(appJson.expo.version).toBe("1.0.3");
-    expect(appJson.expo.android.versionCode).toBe(23);
+  it("the Play upload build is 1.0.5 / versionCode 24, higher than the 1.0.2 sideload APK", () => {
+    expect(appJson.expo.version).toBe("1.0.5");
+    expect(appJson.expo.android.versionCode).toBe(24);
     expect(appJson.expo.android.package).toBe("app.gain.mobile");
   });
 });

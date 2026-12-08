@@ -487,7 +487,7 @@ describe("accessible row deletion and invalid-input protection", () => {
   it("routes the screen-reader delete action through undoable delete, not a confirm dialog", () => {
     const p = props();
     const button = nodes(WorkoutSetRow(p)).find(n => n.props.accessibilityRole === "button")!;
-    expect(button.props.accessibilityActions).toEqual([{ name: "delete", label: "Delete set" }]);
+    expect(button.props.accessibilityActions).toEqual([{ name: "delete", label: "Delete Set" }]);
     button.props.onAccessibilityAction({ nativeEvent: { actionName: "delete" } });
     expect(p.onDelete).toHaveBeenCalledWith(p.row);
     expect(p.onAskDelete).not.toHaveBeenCalled();

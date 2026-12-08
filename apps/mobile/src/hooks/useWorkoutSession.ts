@@ -42,7 +42,7 @@ import { resolveCurrentSet } from "../logic/currentSet";
 import { dockModel } from "../logic/dockModel";
 import { dockExpandInfo } from "../logic/dockExpand";
 import { liveSummary } from "../logic/liveSummary";
-import { acceptGhost, addRow, backoffPrefill, editRow, effectiveOf, initialRows, insertRowAt, isDropRow, markSaved, loggableUnlogged, mergeRows, pendingCount, removeRow, rowCanLog, rowLabels, unloggedFilled, unlogRow, type SetRowDraft } from "../logic/workoutRows";
+import { acceptGhost, addRow, backoffPrefill, editRow, effectiveOf, initialRows, insertRowAt, isDropRow, kindOf, markSaved, loggableUnlogged, mergeRows, pendingCount, removeRow, rowCanLog, rowLabels, unloggedFilled, unlogRow, type SetRowDraft } from "../logic/workoutRows";
 import { takeLiveTarget, clearLiveTarget, liveCardCurrent, livePerformanceKey, reportedSymptomDecision, trustedWorkingSet } from "../logic/liveAdaptation";
 import { specWithJump, buildLoads, specValues, emptyLoadsForm } from "../logic/exerciseLoads";
 import { muscleGroupOf } from "../logic/muscleVolume";
@@ -54,7 +54,7 @@ import { REST_KEYS, REST_NOTIFY_ASKED_KEY, restOffFor, shouldOfferRestNotify, to
 import { pauseClock, resumeClock } from "../logic/workoutClock";
 import { attachLoads, resolveLoads } from "../db/exerciseGrid";
 import type { DayEx, Disp, ExInfo } from "../logic/workoutTypes";
-import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage } from "../logic/returnToTraining";
+import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible } from "../logic/returnToTraining";
 
 /** Settings key holding one exercise's own kg / lb choice. */
 const exerciseUnitKey = (exerciseId: string) => `exercise_unit:${exerciseId}`;
@@ -105,7 +105,7 @@ export function useWorkoutSession() {
   const saveLock = useRef(false);
   const lastActivePress = useRef(-Infinity);
   const [selectedRow, setSelectedRow] = useState<{ exId: string; key: string } | null>(null);
-  const [deletedToast, setDeletedToast] = useState<{ exId: string; row: SetRowDraft; index: number; label: string } | null>(null);
+  const [deletedToast, setDeletedToast] = useState<{ exId: string; row: SetRowDraft; index: number; label: string; /** Set count saved for this slot before the delete (undo puts it back). */ cap?: { slot: string; prev: number | null } } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
 
@@ -510,7 +510,7 @@ export function useWorkoutSession() {
     }
   }
 
-  function armDeletedToast(next: { exId: string; row: SetRowDraft; index: number; label: string }) {
+  function armDeletedToast(next: { exId: string; row: SetRowDraft; index: number; label: string; cap?: { slot: string; prev: number | null } }) {
     if (undoTimer.current) clearTimeout(undoTimer.current);
     setDeletedToast(next);
     undoTimer.current = setTimeout(() => {
@@ -546,7 +546,9 @@ export function useWorkoutSession() {
         setPreferredExercise(ex.exerciseId);
         setSelectedRow(nextKey ? { exId: ex.exerciseId, key: nextKey } : null);
       }
-      armDeletedToast({ exId: ex.exerciseId, row: snapshot, index, label });
+      const cap = await persistVisibleSetCount(ex, removeRow(list, row.key));
+      flushDraftRows(ex.exerciseId, removeRow(list, row.key));
+      armDeletedToast({ exId: ex.exerciseId, row: snapshot, index, label, cap });
     } catch (e) {
       diagnostics.record("error", "delete set", e);
       setSaveError(true);
@@ -554,6 +556,48 @@ export function useWorkoutSession() {
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Write the draft snapshot now with this exercise's new rows, so a deleted unlogged row is not brought back by an older snapshot. */
+  function flushDraftRows(exId: string, nextList: SetRowDraft[]) {
+    rowsRef.current = { ...rowsRef.current, [exId]: nextList };
+    saveDrafts();
+  }
+
+  const isWorkRow = (r: SetRowDraft) => { const k = kindOf(r); return k !== "warmup" && k !== "drop"; };
+
+  /**
+   * Keep today's visible working-set count in `session_exercise.set_cap` so a deleted (or added) set stays that way after the logger is
+   * reopened or the app restarts, and on another phone after sync. While Ease In is on, the stored count is the "normal" count whose eased
+   * value is the visible one (see storedSetCapForVisible). Returns the previous stored count for undo; undefined when nothing changed.
+   */
+  async function persistVisibleSetCount(ex: Disp, nextList: SetRowDraft[]): Promise<{ slot: string; prev: number | null } | undefined> {
+    if (!loaded || loaded === "nogym") return undefined;
+    const visible = nextList.filter(isWorkRow).length;
+    const stage = loaded.comebackStage ?? null;
+    const planSets = loaded.slots.find((sl) => sl.exerciseId === ex.slot)?.sets ?? ex.sets;
+    const shownNow = stage ? comebackSets(ex.sets, stage) : ex.sets;
+    const prev = exState[ex.slot]?.setCap ?? null;
+    // Only a changed count is written: an untouched Ease In or swap count keeps its own meaning.
+    if (visible === shownNow) return undefined;
+    const cap = storedSetCapForVisible(visible, stage, planSets);
+    if (cap === prev) return undefined;
+    await workout.patchExerciseState(loaded.sessionId, ex.slot, { setCap: cap });
+    setState(ex.slot, { setCap: cap });
+    return { slot: ex.slot, prev };
+  }
+
+  /** "Delete Set" under the set table: removes this exercise's last row. A logged last set asks first; an unlogged one goes right away. */
+  function deleteLastSet(ex: Disp) {
+    if (!loaded || loaded === "nogym" || busy) return;
+    const list = rows[ex.exerciseId] ?? [];
+    if (list.length <= 1) return;
+    const last = list[list.length - 1]!;
+    if (!last.saved) return void dropRow(ex, last);
+    Alert.alert(t("workout.deleteSet.title"), undefined, [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("common.delete"), style: "destructive", onPress: () => void dropRow(ex, last) },
+    ]);
   }
 
   async function undoDeletedSet() {
@@ -577,7 +621,15 @@ export function useWorkoutSession() {
       });
       setPreferredExercise(toast.exId);
       setSelectedRow({ exId: toast.exId, key: toast.row.key });
+      if (toast.cap) {
+        await workout.patchExerciseState(loaded.sessionId, toast.cap.slot, { setCap: toast.cap.prev });
+        setState(toast.cap.slot, { setCap: toast.cap.prev });
+      }
       if (toast.row.saved) await reload(loaded.sessionId);
+      {
+        const cur = rowsRef.current[toast.exId] ?? [];
+        flushDraftRows(toast.exId, cur.some((x) => x.key === toast.row.key) ? cur : insertRowAt(cur, toast.index, toast.row));
+      }
       setSavedAt(Date.now());
       setSaveError(false);
     } catch (e) {
@@ -1146,7 +1198,13 @@ export function useWorkoutSession() {
             setWarmDone(d => ({ ...d, [ex.exerciseId]: true }));
           } finally { setBusy(null); }
         },
-      onAddSet: () => setRows(r => ({ ...r, [ex.exerciseId]: addRow(r[ex.exerciseId] ?? [], info.prefill, () => Crypto.randomUUID()) }))
+      onAddSet: () => {
+        const next = addRow(rowsRef.current[ex.exerciseId] ?? [], info.prefill, () => Crypto.randomUUID());
+        setRows(r => ({ ...r, [ex.exerciseId]: next }));
+        // An added set stays after a reopen too (it also lifts a count lowered by Delete Set).
+        void persistVisibleSetCount(ex, next).catch(e => diagnostics.record("warn", "save set count", e));
+      },
+      onDeleteLastSet: () => deleteLastSet(ex),
     };
   };
 
@@ -1241,7 +1299,7 @@ export function useWorkoutSession() {
     programmes, libRef, setLibrary, pickFor, replacing, ranked, addRanked,
     reload, setLoadsOpen,
     dock, dockName, dockLog, dockExpand, setKeyboardUp, statusKind, statusShort,
-    deletedToast, undoDeletedSet,
+    deletedToast, undoDeletedSet, deleteLastSet,
   } as const;
 }
 

@@ -51,3 +51,19 @@ export function canProgressReturn(plan: ReturnPlan, now: number, finished: reado
   return plan.active && plan.stage === 1 && now - plan.startedAt >= 7 * 86_400_000 && finished.length > 0
     && finished.at(-1)?.feel !== "heavy";
 }
+
+/**
+ * Delete Set persistence: the visible working-set count is kept in `session_exercise.set_cap`, which the logger eases again with
+ * `comebackSets` while Ease In is on. Store the "normal" count whose eased value is the visible one, so the reduction is not applied twice.
+ * Picks the candidate closest to the plan's own count (ties: the smaller), so turning Ease In off gives back the planned sets.
+ */
+export function storedSetCapForVisible(visible: number, stage: ReturnStage | null | undefined, planSets: number): number {
+  const v = Math.max(0, Math.round(visible));
+  if (!stage || v < 1) return v;
+  let best: number | null = null;
+  for (let n = v; n <= Math.max(planSets, v) * 3 + 3; n++) {
+    if (comebackSets(n, stage) !== v) continue;
+    if (best === null || Math.abs(n - planSets) < Math.abs(best - planSets)) best = n;
+  }
+  return best ?? v;
+}

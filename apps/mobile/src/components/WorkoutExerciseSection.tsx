@@ -1,6 +1,5 @@
 import { useSheetAction } from "../hooks/useSheetAction";
 import { canEditLoadsFor } from "../logic/setRowState";
-import { loadTargetText } from "../logic/bidiText";
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Pressable, View, useWindowDimensions } from "react-native";
 import { allowsZero, findSpec, renderReason, type GymFingerprint, type OutlierResult, type Decision } from "@gain/engine";
@@ -10,7 +9,7 @@ import { useI18n } from "../i18n";
 import { exerciseLabels, formatLoad, isolateLtr } from "../i18n/format";
 import { localizeReason, unitLabel, type Unit } from "../logic/units";
 import { foldedSummary } from "../logic/foldedSummary";
-import { isTimed, quantityText, setQuantity } from "../logic/quantity";
+import { isTimed, quantityText } from "../logic/quantity";
 import { workingIndexes } from "../logic/liveSummary";
 import { focusedRowKey } from "../logic/workoutFocus";
 import { rowLabels, type SetRowDraft } from "../logic/workoutRows";
@@ -20,7 +19,7 @@ import { LIVE_MISSING_FEATURES, nextAdaptiveRow, suggestedNextLoad, trustedWorki
 import { nextSetState } from "../logic/nextSetCard";
 import { describeWhyWeight, sessionPosition } from "../logic/why";
 import { radius, space, type as ty, useLogPalette } from "../theme";
-import { AppText, BigButton, Chip, IconButton, InlineStatus, Notice, QuietAction, Sheet, useReducedMotion } from "../ui";
+import { AppText, Chip, IconButton, InlineStatus, QuietAction, Sheet, useReducedMotion } from "../ui";
 import { RACK_MOTION } from "../logic/rackMotion";
 import { CollapsingRows, TargetLine } from "./LogParts";
 import { Icon } from "./Icon";
@@ -59,6 +58,8 @@ export interface ExerciseSectionProps extends Pick<WorkoutSetRowProps, "onSelect
   onOutlierConfirm: (set: SetRow) => Promise<void>; onOutlierReject: (set: SetRow) => Promise<void>;
   onWarmConfirm: (steps: { load: number; reps: number }[]) => Promise<void>;
   onWarmOpen: () => void; onWarmClose: () => void; onAddSet: () => void;
+  /** "Delete Set" under the table: removes this exercise's last row (asks first when it is logged). Hidden when only one set remains. */
+  onDeleteLastSet?: () => void;
   onOpenTrend?: () => void;
   previousSource?: PreviousSource;
   strengthPrSetId?: string | null;
@@ -93,11 +94,10 @@ function ExerciseDemoButton({ seedKey, title, buttonLabel, buttonA11y, imageA11y
 }
 
 /** One exercise's presentation. Screen handlers own all database writes and draft changes. */
-export function WorkoutExerciseSection({ restGlobal = true, active = true, setContent, selectedRowKey, liveDetailsOpen = false, onLiveDetails, suggestionOpen = false, onToggleSuggestion, loadsOpen = false, onToggleLoads, ex, position, info, list, st, gym, exSets, outliers, candidate, card, expanded, supersetLabel, afterExercise, readiness, restDurationMs, busy, warmOpen, warmDone, onOpenProgress, onToggleRest, onMenu, onWhy, onWhyLong, onLiveApply, onLiveOwn, onLiveReport, onLiveKeep, onPickJump, listText, onListChange, onSaveList, focusRow, onOutlierConfirm, onOutlierReject, onWarmConfirm, onWarmOpen, onWarmClose, onAddSet, onOpenTrend, onSelect, onPatch, onKind, onAskDelete, onDelete, onLog, onUntick, previousSource = "any", strengthPrSetId, unitOverride, onToggleUnit, onMachineSteps, onPreviousWhy }: ExerciseSectionProps) {
+export function WorkoutExerciseSection({ restGlobal = true, active = true, setContent, selectedRowKey, liveDetailsOpen = false, onLiveDetails, suggestionOpen = false, onToggleSuggestion, loadsOpen = false, onToggleLoads, ex, position, info, list, st, gym, exSets, outliers, candidate, card, expanded, supersetLabel, afterExercise, readiness, restDurationMs, busy, warmOpen, warmDone, onOpenProgress, onToggleRest, onMenu, onWhy, onWhyLong, onLiveApply, onLiveOwn, onLiveReport, onLiveKeep, onPickJump, listText, onListChange, onSaveList, focusRow, onOutlierConfirm, onOutlierReject, onWarmConfirm, onWarmOpen, onWarmClose, onAddSet, onDeleteLastSet, onOpenTrend, onSelect, onPatch, onKind, onAskDelete, onDelete, onLog, onUntick, previousSource = "any", strengthPrSetId, unitOverride, onToggleUnit, onMachineSteps, onPreviousWhy }: ExerciseSectionProps) {
   const { t, lang, unit: appUnit } = useI18n();
   const unit = unitOverride ?? appUnit;
   const unitText = unitLabel(unit, lang);
-  const fmt = (kg: number) => formatLoad(kg, lang, unit);
   const p = useLogPalette();
   const { fontScale } = useWindowDimensions();
 
@@ -215,7 +215,7 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
 
       <CollapsingRows
         items={list}
-        renderItem={(row, i, visible) => (
+        renderItem={(row, i, visible) => (<>
           <MemoWorkoutSetRow key={row.key} ex={ex} unit={unit} row={row} label={rowLabels(visible)[i] ?? i + 1}
             workingIndex={workingIndexes(visible)[i] ?? null} lastSets={(info.previous ? info.previous[previousSource] : info.last)?.sets ?? null}
             strengthPr={strengthPrSetId === row.key} onWhy={hasReason ? onPreviousWhy : undefined}
@@ -223,46 +223,22 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
             autoFocus={focusRow?.key === row.key} focusNonce={focusRow?.nonce}
             onSelect={onSelect} onPatch={onPatch} onKind={onKind} onAskDelete={onAskDelete}
             onDelete={onDelete} onLog={onLog} onUntick={onUntick} />
-        )}
+          {pending.filter((x) => x.id === row.key).map((x) => <OutlierCheckRow key={`outlier:${x.id}`} onConfirm={() => onOutlierConfirm(x)} onReject={() => onOutlierReject(x)} />)}
+        </>)}
       />
 
       </>}
 
-      {pending.map((s) => {
-        const expected = outliers[s.id]?.expected;
-        return (
-          <View key={s.id} style={{ marginHorizontal: space.md }}>
-            <Notice kind="warn" title={t(expected ? "workout.outlier.title" : "workout.outlier.checkTitle")}>
-              <AppText>
-                {timed
-                  ? isolateLtr(quantityText(setQuantity(s, ex.measure), ex.measure, qUnits))
-                  : loadTargetText(s.load, s.reps, "reps", lang, unit, qUnits)} · {!expected ? t("workout.outlier.noBaseline") : timed ? t("workout.outlier.bodyTimed") : t("workout.outlier.body", { load: fmt(expected.medianLoad), reps: expected.medianReps })}
-              </AppText>
-              <AppText style={{ color: p.muted }}>{t("workout.outlier.note")}</AppText>
-              <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-                <View style={{ flexGrow: 1, flexBasis: 140 }}>
-                  <BigButton
-                    label={t("workout.outlier.confirm")}
-                    onPress={() => onOutlierConfirm(s)}
-                  />
-                </View>
-                <View style={{ flexGrow: 1, flexBasis: 140 }}>
-                  <BigButton
-                    variant="secondary"
-                    label={t("workout.outlier.reject")}
-                    onPress={() => onOutlierReject(s)}
-                  />
-                </View>
-              </View>
-            </Notice>
-          </View>
-        );
-      })}
+      {pending.filter((x) => setContent !== undefined || !list.some((row) => row.key === x.id)).map((x) => (
+        <OutlierCheckRow key={`outlier:${x.id}`} onConfirm={() => onOutlierConfirm(x)} onReject={() => onOutlierReject(x)} />
+      ))}
+
 
       {/* "+ Set" is a quiet 48 dp text action (logger spec §4); the dock carries the primary action. */}
       <View style={{ paddingHorizontal: space.md, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.sm }}>
         <QuietAction maxFontSizeMultiplier={1.3} icon="plus" label={t("workout.addSet")} accessibilityLabel={`${t("workout.addSet")}: ${labels.primary}`} onPress={() => onAddSet()} />
         {canEditLoads ? <QuietAction maxFontSizeMultiplier={1.3} icon="dumbbell" label={`${t("workout.loads")} · ${unitText}`} accessibilityLabel={`${t("workout.loads")}, ${unitText}: ${labels.primary}`} onPress={() => onToggleLoads?.()} /> : null}
+        {onDeleteLastSet && list.length > 1 ? <QuietAction maxFontSizeMultiplier={1.3} icon="trash" label={t("workout.deleteSet")} accessibilityLabel={`${t("workout.deleteSet")}: ${labels.primary}`} onPress={() => onDeleteLastSet()} /> : null}
       </View>
       <Sheet visible={detailsVisible} title={labels.primary} onClose={closeDetails} onDismiss={detailsAction.onDismiss}>
       {detailsVisible ? <>
@@ -318,6 +294,30 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
       </> : null}
       </Sheet>
 
+    </View>
+  );
+}
+
+/**
+ * The outlier check, as one compact line directly under the flagged set: a tiny warning dot, "Sure this is right?" and small ✓ / ✕ buttons
+ * (keep / remove). No box, border or fill. The buttons are 36 dp with 6 dp hit slop, so the tap area is still 48 dp. Logic is unchanged:
+ * ✓ confirms the set, ✕ marks it not right (removed).
+ */
+export function OutlierCheckRow({ onConfirm, onReject }: { onConfirm: () => void; onReject: () => void }) {
+  const { t } = useI18n();
+  const p = useLogPalette();
+  const smallButton = (icon: "check" | "close", label: string, onPress: () => void) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+      style={({ pressed }) => ({ width: 36, height: 36, borderRadius: radius.button, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? p.field : "transparent" })}>
+      <Icon name={icon} color={p.muted} size={18} />
+    </Pressable>
+  );
+  return (
+    <View testID="outlier-check" style={{ flexDirection: "row", alignItems: "center", gap: space.xs, paddingStart: space.lg, paddingEnd: space.md, minHeight: 36 }}>
+      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.warn }} />
+      <AppText maxFontSizeMultiplier={1.3} style={{ flex: 1, color: p.muted, fontSize: ty.label }}>{t("workout.outlier.sure")}</AppText>
+      {smallButton("check", t("workout.outlier.confirm"), onConfirm)}
+      {smallButton("close", t("workout.outlier.reject"), onReject)}
     </View>
   );
 }

@@ -108,3 +108,20 @@ describe("optional return plan", () => {
     c.db.close();
   });
 });
+
+describe("Delete Set: stored set count while Ease In is on", () => {
+  it("stores a normal count whose eased value is the visible count, closest to the plan", async () => {
+    const { storedSetCapForVisible } = await import("../src/logic/returnToTraining");
+    for (const stage of [1, 2] as const) {
+      for (let visible = 1; visible <= 12; visible++) {
+        const stored = storedSetCapForVisible(visible, stage, 4);
+        expect(comebackSets(stored, stage)).toBe(visible);
+      }
+    }
+    // No Ease In: the visible count is stored as is.
+    expect(storedSetCapForVisible(2, null, 4)).toBe(2);
+    // Stage 1 eases 4 -> 3 and 5 -> 3: plan 4 keeps 4 rather than 5.
+    expect(storedSetCapForVisible(3, 1, 4)).toBe(4);
+    expect(storedSetCapForVisible(0, 1, 4)).toBe(0);
+  });
+});

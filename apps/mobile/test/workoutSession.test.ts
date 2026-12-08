@@ -6,7 +6,7 @@ import { translate } from "../src/i18n/format";
 import { SET_DELETE_UNDO_MS, useWorkoutSession, type WorkoutSession } from "../src/hooks/useWorkoutSession";
 import { MemoWorkoutSetRow, sameRowProps, WorkoutSetRow, type WorkoutSetRowProps } from "../src/components/WorkoutSetRow";
 import { dockKey } from "../src/logic/dockModel";
-import { WorkoutExerciseSection } from "../src/components/WorkoutExerciseSection";
+import { OutlierCheckRow, WorkoutExerciseSection } from "../src/components/WorkoutExerciseSection";
 import { REST_KEYS } from "../src/logic/restAlert";
 import { elapsedMs } from "../src/logic/workoutClock";
 import { sessionMinutes } from "../src/logic/historyRows";
@@ -422,6 +422,122 @@ describe("delete set and undo", () => {
     expect(ready().deletedToast).toBeNull();
     expect(ready().rows[ex.exerciseId]!.some(r => r.key === row.key)).toBe(false);
     expect(await c.workout.listSessionSets(ready().loaded.sessionId, ex.exerciseId).then(rows => rows.some(r => r.id === row.key))).toBe(false);
+  });
+});
+
+describe("Delete Set button next to Loads", () => {
+  const sectionTree = (s: WorkoutSession, i = 0) => nodes(WorkoutExerciseSection(s.exerciseProps(s.shown[i]!, i)!));
+  const quiet = (tree: Node[], label: string) => tree.find(n => n.type as unknown === "QuietAction" && n.props.label === label);
+  const reopen = async () => {
+    host.values.forEach(v => v?.cleanup?.());
+    host.values = []; host.effects = [];
+    render();
+    await vi.waitFor(() => { ready(); });
+  };
+
+  it("sits right after Loads and is hidden when only one set remains", async () => {
+    await fixture();
+    const s = ready();
+    const labels = sectionTree(s).filter(n => n.type as unknown === "QuietAction").map(n => n.props.label as string);
+    const loads = labels.findIndex(l => l.startsWith("Loads"));
+    expect(labels.indexOf("Delete Set")).toBe(loads >= 0 ? loads + 1 : labels.indexOf("Add Set") + 1);
+    expect(s.rows[s.shown[0]!.exerciseId]!.length).toBeGreaterThan(1);
+  });
+
+  it("removes an unlogged last set right away (no confirm) and it stays gone after reopening", async () => {
+    const c = await fixture();
+    let s = ready(); const ex = s.shown[0]!;
+    const before = s.rows[ex.exerciseId]!;
+    expect(before.length).toBeGreaterThan(1);
+    expect(before.every(r => !r.saved)).toBe(true);
+    s.exerciseProps(ex, 0)!.onDeleteLastSet!();
+    await vi.waitFor(() => { expect(ready().rows[ex.exerciseId]!).toHaveLength(before.length - 1); });
+    expect(native.alert).not.toHaveBeenCalled();
+    s = ready();
+    expect(s.rows[ex.exerciseId]!.map(r => r.key)).toEqual(before.slice(0, -1).map(r => r.key));
+    await reopen();
+    expect(ready().rows[ex.exerciseId]!).toHaveLength(before.length - 1);
+    const st = (await c.workout.listExerciseState(ready().loaded.sessionId)).find(x => x.slot === ex.slot);
+    expect(st?.setCap).toBe(before.length - 1);
+  });
+
+  it("asks before removing a logged last set; confirming deletes it (soft delete), undo brings it and the count back", async () => {
+    const c = await fixture();
+    let s = ready(); const ex = s.shown[0]!;
+    // Log every row so the last one is logged.
+    for (let i = 0; i < s.rows[ex.exerciseId]!.length; i++) {
+      s = ready();
+      await s.logRow(ex, s.rows[ex.exerciseId]![i]!);
+    }
+    s = ready();
+    const list = s.rows[ex.exerciseId]!;
+    expect(list.every(r => r.saved)).toBe(true);
+    const last = list[list.length - 1]!;
+    s.exerciseProps(ex, 0)!.onDeleteLastSet!();
+    expect(native.alert).toHaveBeenCalledTimes(1);
+    expect(ready().rows[ex.exerciseId]!).toHaveLength(list.length);
+    const buttons = native.alert.mock.calls[0]![2] as { text: string; onPress?: () => void }[];
+    buttons.find(b => b.text === "Delete")!.onPress!();
+    await vi.waitFor(() => { expect(ready().rows[ex.exerciseId]!).toHaveLength(list.length - 1); });
+    expect(await c.workout.listSessionSets(ready().loaded.sessionId, ex.exerciseId).then(r => r.map(x => x.id))).not.toContain(last.key);
+    await reopen();
+    expect(ready().rows[ex.exerciseId]!).toHaveLength(list.length - 1);
+  });
+
+  it("undo restores the deleted last set and the saved count", async () => {
+    const c = await fixture();
+    const s = ready(); const ex = s.shown[0]!;
+    const before = s.rows[ex.exerciseId]!.length;
+    s.exerciseProps(ex, 0)!.onDeleteLastSet!();
+    await vi.waitFor(() => { expect(ready().rows[ex.exerciseId]!).toHaveLength(before - 1); });
+    await ready().undoDeletedSet();
+    await vi.waitFor(() => { expect(ready().rows[ex.exerciseId]!).toHaveLength(before); });
+    const st = (await c.workout.listExerciseState(ready().loaded.sessionId)).find(x => x.slot === ex.slot);
+    expect(st?.setCap ?? null).toBeNull();
+    await reopen();
+    expect(ready().rows[ex.exerciseId]!).toHaveLength(before);
+  });
+
+  it("hides the button when a single set remains", async () => {
+    await fixture();
+    const s = ready(); const ex = s.shown[0]!;
+    let guard = 0;
+    while (ready().rows[ex.exerciseId]!.length > 1 && guard++ < 10) {
+      const n = ready().rows[ex.exerciseId]!.length;
+      ready().exerciseProps(ex, 0)!.onDeleteLastSet!();
+      await vi.waitFor(() => { expect(ready().rows[ex.exerciseId]!.length).toBe(n - 1); });
+    }
+    expect(quiet(sectionTree(ready()), "Delete Set")).toBeUndefined();
+  });
+});
+
+describe("compact outlier check", () => {
+  it("shows one small inline row under the flagged set with ✓ / ✕ wired to confirm / reject, and no box", async () => {
+    const c = await fixture();
+    let s = ready(); const ex = s.shown[0]!;
+    await s.logRow(ex, s.rows[ex.exerciseId]![0]!);
+    s = ready();
+    const flagged = s.rows[ex.exerciseId]![0]!.key;
+    await c.workout.setOutlierStatus(flagged, "unconfirmed");
+    await s.reload(s.loaded.sessionId);
+    s = ready();
+    const tree = nodes(WorkoutExerciseSection(s.exerciseProps(ex, 0)!));
+    expect(tree.some(n => n.type as unknown === "Notice")).toBe(false);
+    const checks = tree.filter(n => n.type as unknown === OutlierCheckRow);
+    expect(checks).toHaveLength(1);
+    const rowIndex = tree.findIndex(n => (n.type as { name?: string }).name === "MemoWorkoutSetRow" && n.props.row.key === s.rows[ex.exerciseId]![0]!.key);
+    expect(tree.indexOf(checks[0]!)).toBeGreaterThan(rowIndex);
+    const inner = nodes(OutlierCheckRow(checks[0]!.props as { onConfirm: () => void; onReject: () => void }));
+    expect(inner.find(n => n.props.testID === "outlier-check")).toBeDefined();
+    const texts = inner.filter(n => n.type as unknown === "AppText").map(n => n.props.children);
+    expect(texts).toContain("Sure this is right?");
+    const buttons = inner.filter(n => n.props.accessibilityRole === "button");
+    expect(buttons.map(b => b.props.accessibilityLabel)).toEqual(["It is right", "Not right, remove it"]);
+    buttons[0]!.props.onPress();
+    await vi.waitFor(async () => {
+      const sets = await c.workout.listSessionSets(ready().loaded.sessionId, ex.exerciseId);
+      expect(sets[0]?.outlierStatus).toBe("confirmed");
+    });
   });
 });
 

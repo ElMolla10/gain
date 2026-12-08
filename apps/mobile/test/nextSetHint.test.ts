@@ -1,6 +1,6 @@
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WorkoutExerciseSection, type ExerciseSectionProps } from "../src/components/WorkoutExerciseSection";
+import { OutlierCheckRow, WorkoutExerciseSection, type ExerciseSectionProps } from "../src/components/WorkoutExerciseSection";
 import { translate } from "../src/i18n/format";
 import { nodes, flat } from "./achievementRender";
 
@@ -104,35 +104,50 @@ describe("immediate next-set hint from a saved working set", () => {
 });
 
 
-describe("unconfirmed set without a comparable baseline", () => {
-  it.each(["en", "ar"] as const)("%s asks to check the entry without inventing recent history", (lang) => {
+describe("unconfirmed set: compact inline check", () => {
+  const checks = (props: ExerciseSectionProps) => tree(props).filter(n => n.type as unknown === OutlierCheckRow);
+  // The tree walker also follows a function component's own `renderItem`-like props, so de-duplicate by element identity.
+  const inner = (props: ExerciseSectionProps) => [...new Set(nodes(OutlierCheckRow(checks(props)[0]!.props as { onConfirm: () => void; onReject: () => void })))];
+
+  it.each(["en", "ar"] as const)("%s shows one small 'Sure this is right?' row and no box, with or without a baseline", (lang) => {
     settings.lang = lang;
     const props = fixture();
     props.card = undefined;
     props.exSets[0]!.load = 0;
     props.exSets[0]!.outlierStatus = "unconfirmed";
     props.outliers.saved = { verdict: "unconfirmed", outlierStatus: "unconfirmed", reasons: ["invalid_value"], expected: null };
-    const notice = tree(props).find(n => n.type === "Notice")!;
-    expect(notice.props.title).toBe(lang === "en" ? "Check this set" : "راجع المجموعة دي");
-    expect(text(notice)).toContain(lang === "en" ? "Check the numbers you entered." : "راجع الأرقام اللي دخلتها.");
-    expect(text(notice)).not.toContain("?");
+    expect(tree(props).some(n => n.type === "Notice" || n.type === "BigButton")).toBe(false);
+    expect(checks(props)).toHaveLength(1);
+    const row = inner(props).find(n => n.props.testID === "outlier-check")!;
+    expect(row.props.style.borderWidth).toBeUndefined();
+    expect(row.props.style.backgroundColor).toBeUndefined();
+    const copy = inner(props).filter(n => n.type as unknown === "AppText").map(n => flat(n.props.children)).join(" ");
+    expect(copy).toBe(lang === "en" ? "Sure this is right?" : "متأكد إنها صح؟");
+    // No explanation copy (usual line, next target) any more.
+    expect(copy).not.toMatch(/usual|recent line|next target|المعتاد|هدفك/);
+    // Directly under the flagged set row.
+    const all = tree(props);
+    const setRow = all.findIndex(n => n.type as unknown === "WorkoutSetRow" && n.props.row?.key === "saved");
+    expect(setRow).toBeGreaterThanOrEqual(0);
+    expect(all.findIndex(n => n.type as unknown === OutlierCheckRow)).toBe(setRow + 1);
     // A restored unconfirmed row may not have its transient outlier result.
     props.outliers = {};
-    expect(tree(props).find(n => n.type === "Notice")!.props.title).toBe(notice.props.title);
+    expect(checks(props)).toHaveLength(1);
   });
 
-  it("retains a real comparison and the existing confirm/remove actions", () => {
+  it("keeps the existing confirm / remove actions on the ✓ / ✕ buttons", () => {
     const props = fixture();
     props.card = undefined;
+    props.onOutlierConfirm = vi.fn(async () => {});
+    props.onOutlierReject = vi.fn(async () => {});
     props.exSets[0]!.outlierStatus = "unconfirmed";
     props.outliers.saved = { verdict: "unconfirmed", outlierStatus: "unconfirmed", reasons: ["load_far_from_line"], expected: { medianLoad: 20, medianReps: 8, medianE1rm: null, sampleSize: 2 } };
-    const notice = tree(props).find(n => n.type === "Notice")!;
-    expect(notice.props.title).toBe("This looks far from your usual lifts");
-    expect(text(notice)).toContain("Your recent line is about");
-    expect(text(notice)).toContain("20");
-    expect(text(notice)).toContain("8");
-    const buttons = nodes(notice).filter(n => n.type === "BigButton");
-    expect(buttons.map(n => n.props.label)).toEqual(["It is right", "Not right, remove it"]);
+    const buttons = inner(props).filter(n => n.props.accessibilityRole === "button");
+    expect(buttons.map(n => n.props.accessibilityLabel)).toEqual(["It is right", "Not right, remove it"]);
+    buttons[0]!.props.onPress();
+    buttons[1]!.props.onPress();
+    expect(props.onOutlierConfirm).toHaveBeenCalledWith(props.exSets[0]);
+    expect(props.onOutlierReject).toHaveBeenCalledWith(props.exSets[0]);
   });
 });
 

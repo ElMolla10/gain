@@ -37,6 +37,6 @@ describe("set row controls (P19/P20)", () => {
     expect(translate("ar", "workout.setDeleted", { n: 3 })).toMatch(/3/);
     expect(en["workout.setDeleted.undo"]).toBe("Undo");
     expect(ar["workout.setDeleted.undo"]).toMatch(/[\u0600-\u06FF]/);
-    expect(en["workout.deleteSet"]).toBe("Delete set");
+    expect(en["workout.deleteSet"]).toBe("Delete Set");
   });
 });

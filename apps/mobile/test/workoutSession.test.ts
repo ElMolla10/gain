@@ -425,7 +425,7 @@ describe("delete set and undo", () => {
   });
 });
 
-describe("Delete Set button next to Loads", () => {
+describe("Delete Set button in the action row", () => {
   const sectionTree = (s: WorkoutSession, i = 0) => nodes(WorkoutExerciseSection(s.exerciseProps(s.shown[i]!, i)!));
   const quiet = (tree: Node[], label: string) => tree.find(n => n.type as unknown === "QuietAction" && n.props.label === label);
   const reopen = async () => {
@@ -439,8 +439,9 @@ describe("Delete Set button next to Loads", () => {
     await fixture();
     const s = ready();
     const labels = sectionTree(s).filter(n => n.type as unknown === "QuietAction").map(n => n.props.label as string);
-    const loads = labels.findIndex(l => l.startsWith("Loads"));
-    expect(labels.indexOf("Delete Set")).toBe(loads >= 0 ? loads + 1 : labels.indexOf("Add Set") + 1);
+    // Loads moved into the exercise ⋮ options menu: the row is + Add Set, Delete Set, (Add warm-ups).
+    expect(labels.some(l => l.startsWith("Loads"))).toBe(false);
+    expect(labels.indexOf("Delete Set")).toBe(labels.indexOf("Add Set") + 1);
     expect(s.rows[s.shown[0]!.exerciseId]!.length).toBeGreaterThan(1);
   });
 
@@ -874,5 +875,71 @@ describe("focused logger session navigation", () => {
     expect(s.shown.some(ex => ex.exerciseId === s.current?.exId)).toBe(true);
     expect(s.sets).toHaveLength(0);
 
+  });
+});
+
+describe("Feeling tired (same as the details panel's Unusually fatigued)", () => {
+  const reopen = async () => {
+    host.values.forEach(v => v?.cleanup?.());
+    host.values = []; host.effects = [];
+    render();
+    await vi.waitFor(() => { ready(); });
+  };
+  const work = (s: WorkoutSession, id: string) => s.rows[id]!.filter(r => !r.warmup && !(r.tags ?? []).includes("drop"));
+
+  it("turning it on eases unlogged sets (count and ghost load) like Ease In stage 1; off restores them", async () => {
+    const c = await fixture();
+    let s = ready(); const ex = s.shown[0]!;
+    const before = work(s, ex.exerciseId);
+    expect(before.length).toBeGreaterThanOrEqual(3);
+    await s.setTired(true);
+    await vi.waitFor(() => { expect(ready().loaded.tired).toBe(true); });
+    s = ready();
+    const eased = work(s, ex.exerciseId);
+    expect(eased.length).toBe(Math.max(1, Math.round(before.length * 0.67)));
+    expect(eased[0]!.ghostLoad!).toBeLessThan(before[0]!.ghostLoad!);
+    expect(s.readiness).toBe("fatigued");
+    const row = await c.workout.getSession(s.loaded.sessionId);
+    expect(row?.tired).toBe(1);
+    expect(row?.readiness).toBe("fatigued");
+    // The tired reduction is not written into set_cap.
+    const st = (await c.workout.listExerciseState(s.loaded.sessionId)).find(x => x.slot === ex.slot);
+    expect(st?.setCap ?? null).toBeNull();
+    await reopen();
+    expect(ready().loaded.tired).toBe(true);
+    expect(work(ready(), ex.exerciseId)).toHaveLength(eased.length);
+    await ready().setTired(false);
+    await vi.waitFor(() => { expect(ready().loaded.tired).toBe(false); });
+    s = ready();
+    expect(work(s, ex.exerciseId)).toHaveLength(before.length);
+    expect(work(s, ex.exerciseId)[0]!.ghostLoad).toBe(before[0]!.ghostLoad);
+    expect(s.readiness).toBeNull();
+  });
+
+  it("never changes a logged set", async () => {
+    await fixture();
+    let s = ready(); const ex = s.shown[0]!;
+    await s.logRow(ex, s.rows[ex.exerciseId]![0]!);
+    s = ready();
+    const logged = s.rows[ex.exerciseId]!.find(r => r.saved)!;
+    await s.setTired(true);
+    await vi.waitFor(() => { expect(ready().loaded.tired).toBe(true); });
+    const after = ready().rows[ex.exerciseId]!.find(r => r.key === logged.key)!;
+    expect(after.saved).toBe(true);
+    expect(after.load).toBe(logged.load);
+    expect(after.reps).toBe(logged.reps);
+  });
+
+  it("the details panel's Unusually fatigued chip and the toggle stay in sync", async () => {
+    const c = await fixture();
+    let s = ready();
+    await s.changeReadiness("fatigued");
+    await vi.waitFor(() => { expect(ready().loaded.tired).toBe(true); });
+    s = ready();
+    expect(s.readiness).toBe("fatigued");
+    expect((await c.workout.getSession(s.loaded.sessionId))?.tired).toBe(1);
+    await s.setTired(false);
+    await vi.waitFor(() => { expect(ready().readiness).toBeNull(); });
+    expect((await c.workout.getSession(ready().loaded.sessionId))?.tired).toBe(0);
   });
 });

@@ -20,6 +20,8 @@ export interface ExInfo {
   /** The target written when the previous workout was finished, if any. */
   stored: TargetRow | null;
   prefill: Prefill;
+  /** The same prefill before any Ease In / "Feeling tired" easing. Absent = same as `prefill`. */
+  basePrefill?: Prefill;
 }
 
 export interface LoadedWorkout {
@@ -32,6 +34,8 @@ export interface LoadedWorkout {
   slots: DayEx[];
   info: Record<string, ExInfo>;
   comebackStage?: ReturnStage | null;
+  /** "Feeling tired" for this workout only (session.tired). Same thing as the details panel's "Unusually fatigued". */
+  tired?: boolean;
   /** The day's name ("Upper A"), shown as the logger's title so a glance confirms which session is open. */
   dayName?: string;
 }

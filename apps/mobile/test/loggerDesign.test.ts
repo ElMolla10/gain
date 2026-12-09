@@ -91,9 +91,9 @@ describe("L-7, L-9, L-11..L-14", () => {
     expect(line1).toContain("<QuietAction label={props.whyLabel}");
     expect(line1).not.toContain("props.moreLabel");
   });
-  it("L-12: Loads left the ⋮ menu (it has four rows) and sit beside + Set, with the unit", () => {
-    expect(sheets).not.toContain('label: t("workout.loads")');
-    expect(section).toContain('label={`${t("workout.loads")} · ${unitText}`}');
+  it("L-12 (updated): Loads left the action row and sits in the exercise ⋮ options menu, with the unit", () => {
+    expect(sheets).toContain('t("workout.loads")');
+    expect(section).not.toContain('t("workout.loads")} · ${unitText}`} accessibilityLabel');
     expect(canEditLoadsFor({ measure: "reps", setup: "standard", equipment: "barbell" })).toBe(true);
     expect(canEditLoadsFor({ measure: "time", setup: "standard", equipment: "barbell" })).toBe(false);
     expect(canEditLoadsFor({ measure: "reps", setup: "assisted", equipment: "machine" })).toBe(false);

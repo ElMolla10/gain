@@ -31,7 +31,7 @@ describe("collection persistence and migration",()=>{
  it("migrates v20 repeatably without inferring old explicit targets",async()=>{
   const c=await setup();await c.train();await c.achievements.setPin({exerciseId:c.ex.exerciseId,equipment:c.ex.equipment,setup:c.ex.setup,load:65,reps:8});
   const old=await copyAtVersion(c.db,20);const sessions=await old.all("SELECT * FROM session");const pins=await old.all("SELECT id,created_at,load,reps FROM lift_pin");
-  expect(await migrate(old)).toMatchObject({from:20,to:LATEST_VERSION});expect(await old.all("SELECT * FROM session")).toEqual(sessions);expect(await old.all("SELECT id,created_at,load,reps FROM lift_pin")).toEqual(pins);
+  expect(await migrate(old)).toMatchObject({from:20,to:LATEST_VERSION});expect((await old.all<Record<string,unknown>>("SELECT * FROM session")).map(({tired:_t,...rest})=>rest)).toEqual(sessions); // migration 24 adds session.tired = 0expect(await old.all("SELECT id,created_at,load,reps FROM lift_pin")).toEqual(pins);
   expect(await old.get("SELECT explicit_target FROM lift_pin")).toEqual({explicit_target:0});expect(await migrate(old)).toMatchObject({from:LATEST_VERSION,to:LATEST_VERSION});
  });
  it("uses the target version active at workout start even after a mid-workout edit",async()=>{

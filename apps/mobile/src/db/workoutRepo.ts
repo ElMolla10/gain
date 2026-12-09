@@ -214,8 +214,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
   }
 
   async function getSession(sessionId: string) {
-    return db.get<{ id: string; programme_day_id: string; gym_id: string; status: string; started_at: number | null; finished_at: number | null; paused_ms: number; paused_at: number | null; readiness: string | null; feel: string | null }>(
-      "SELECT id, programme_day_id, gym_id, status, started_at, finished_at, paused_ms, paused_at, readiness, feel FROM session WHERE id = ? AND deleted_at IS NULL",
+    return db.get<{ id: string; programme_day_id: string; gym_id: string; status: string; started_at: number | null; finished_at: number | null; paused_ms: number; paused_at: number | null; readiness: string | null; feel: string | null; tired: number | null }>(
+      "SELECT id, programme_day_id, gym_id, status, started_at, finished_at, paused_ms, paused_at, readiness, feel, tired FROM session WHERE id = ? AND deleted_at IS NULL",
       [sessionId],
     );
   }
@@ -225,6 +225,11 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     const stored = flag === "fatigued" || flag === "returning" ? flag : null;
     const t = now();
     await db.run("UPDATE session SET readiness = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [stored, t, sessionId]);
+  }
+
+  /** "Feeling tired" for this workout only. Bumps updated_at so it syncs. */
+  async function setSessionTired(sessionId: string, tired: boolean): Promise<void> {
+    await db.run("UPDATE session SET tired = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [tired ? 1 : 0, now(), sessionId]);
   }
 
   /** How the session felt (Finish). Anything but smooth / target / heavy clears it. Bumps updated_at so it syncs (last write wins). */
@@ -341,7 +346,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     const rows = await db.all<RawSet & { sid: string; finished_at: number }>(
       `SELECT ws.*, s.id AS sid, s.finished_at AS finished_at FROM workout_set ws JOIN session s ON s.id = ws.session_id
        WHERE ws.line_id = ? AND s.status = 'finished' AND ws.deleted_at IS NULL AND s.deleted_at IS NULL
-         ${forProgression ? "AND (s.readiness IS NULL OR s.readiness <> 'returning')" : ""}
+         ${forProgression ? "AND (s.readiness IS NULL OR s.readiness NOT IN ('returning', 'fatigued')) AND COALESCE(s.tired, 0) = 0" : ""}
        ORDER BY s.finished_at, ws.position`,
       [lineId],
     );
@@ -795,6 +800,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     getOpenSession,
     getSession,
     setSessionReadiness,
+    setSessionTired,
     setSessionFeel,
     getHealthExport,
     setHealthUuid,

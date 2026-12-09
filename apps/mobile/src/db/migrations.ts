@@ -548,6 +548,16 @@ ALTER TABLE session_exercise ADD COLUMN set_cap INTEGER;
 `,
 });
 
+MIGRATIONS.push({
+  version: 24,
+  name: "feeling tired for one session",
+  sql: `
+-- tired: the lifter tapped "Feeling tired" in this workout. This session only (never carried to the next one): today's unlogged sets are
+-- eased like Ease In stage 1, and the session is left out of progression like an Ease In session. 0 = not tired.
+ALTER TABLE session ADD COLUMN tired INTEGER NOT NULL DEFAULT 0;
+`,
+});
+
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 /** The schema version the database is at and the one this app needs. `from` 0 = a brand-new database (nothing to protect). */

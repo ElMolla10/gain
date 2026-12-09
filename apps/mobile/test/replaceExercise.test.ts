@@ -133,14 +133,22 @@ describe("swapping an exercise part-way through today's workout", () => {
 
 describe("the exercise options sheet and its neighbours", () => {
   const read = (p: string) => readFileSync(join(__dirname, "../src", p), "utf8");
-  it("has exactly four rows (Replace, Rest timer, Notes, Remove in red) and the rest are quiet links", () => {
+  it("has four everyday rows (Replace, Rest timer, Notes, Remove in red) plus Loads · kg, and the rest are quiet links", () => {
     const sheet = read("components/ExerciseOptionsSheet.tsx");
     expect(sheet.match(/\{row\("/g)).toHaveLength(4);
+    expect(sheet).toContain('props.loads ? row("dumbbell", props.loads.label, props.loads.onPress');
     expect(sheet).toContain('danger: true');
     const use = read("components/WorkoutSessionSheets.tsx");
     expect(use).toContain("<ExerciseOptionsSheet");
     expect(use).toContain('t("rack.menu.pain")'); // the safety path stays one tap away
-    for (const gone of ['t("workout.whyShort")', "workout.unitToggle.a11y", 't("workout.loads")']) expect(use).not.toContain(gone);
+    for (const gone of ['t("workout.whyShort")', "workout.unitToggle.a11y"]) expect(use).not.toContain(gone);
+    // Loads moved behind the exercise ⋮ options (Mohamed, Dec 2026).
+    expect(use).toContain('label: `${t("workout.loads")} · ${unitLabel(');
+    // Only for exercises with editable loads, and it opens the same loads sheet (loadsOpen) as the old row action.
+    expect(use).toContain("menuProps && canEditLoadsFor(menuEx)");
+    expect(use).toContain("onPress: () => setLoadsOpen(o => ({ ...o, [id]: true }))");
+    // and it is gone from the action row under the sets.
+    expect(read("components/WorkoutExerciseSection.tsx")).not.toContain('icon="dumbbell"');
   });
   it("Why lives on the Previous value, not on the KG or REPS inputs", () => {
     const row = read("components/WorkoutSetRow.tsx");

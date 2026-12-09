@@ -17,7 +17,7 @@ jobs:
       - run: npm ci
       # Engine + mobile (the mobile DB-layer tests use Node's built-in SQLite, no device needed).
       - run: python3 -m unittest discover -s scripts -p test_verify_testflight_ipa.py
-      - run: node --test scripts/reserve-ios-build.test.cjs
+      - run: node --test scripts/reserve-ios-build.test.cjs scripts/testflight-verify.test.cjs
       - run: node --check scripts/testflight-verify.cjs
       - run: npm run typecheck
       - run: npm test

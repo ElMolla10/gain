@@ -10,6 +10,7 @@ import { exerciseLabels, formatLoad, isolateLtr } from "../i18n/format";
 import { localizeReason, unitLabel, type Unit } from "../logic/units";
 import { foldedSummary } from "../logic/foldedSummary";
 import { isTimed, quantityText } from "../logic/quantity";
+import { isIsolationPattern, warmupOffer, warmupsUsuallySkipped } from "../logic/warmups";
 import { workingIndexes } from "../logic/liveSummary";
 import { focusedRowKey } from "../logic/workoutFocus";
 import { rowLabels, type SetRowDraft } from "../logic/workoutRows";
@@ -167,6 +168,8 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
   // Only a stop warning opens on its own; any other suggestion is one tap away ("Next set details").
   const showCard = !!card && (card.decision.action === "stop" || suggestionOpen || expanded);
   const canEditLoads = !!onPickJump && canEditLoadsFor(ex);
+  const warmWorkingLoad = info.stored ? (info.stored.status === "rejected" ? null : info.stored.effectiveLoad) : info.proposal.status === "proposed" ? info.proposal.load : null;
+  const warmOffer = isTimed(ex.measure) ? null : warmupOffer({ workingLoad: warmWorkingLoad, spec, setup: ex.setup, loggedToday: exSets.length, isolation: isIsolationPattern(ex.pattern) });
   const detailsVisible = expanded || suggestionOpen || loadsOpen;
   const closeDetails = () => {
     if (expanded) onWhyLong();
@@ -237,9 +240,23 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
       {/* "+ Set" is a quiet 48 dp text action (logger spec §4); the dock carries the primary action. */}
       <View style={{ paddingHorizontal: space.md, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.sm }}>
         <QuietAction maxFontSizeMultiplier={1.3} icon="plus" label={t("workout.addSet")} accessibilityLabel={`${t("workout.addSet")}: ${labels.primary}`} onPress={() => onAddSet()} />
-        {canEditLoads ? <QuietAction maxFontSizeMultiplier={1.3} icon="dumbbell" label={`${t("workout.loads")} · ${unitText}`} accessibilityLabel={`${t("workout.loads")}, ${unitText}: ${labels.primary}`} onPress={() => onToggleLoads?.()} /> : null}
         {onDeleteLastSet && list.length > 1 ? <QuietAction maxFontSizeMultiplier={1.3} icon="trash" label={t("workout.deleteSet")} accessibilityLabel={`${t("workout.deleteSet")}: ${labels.primary}`} onPress={() => onDeleteLastSet()} /> : null}
+        {warmOffer?.kind === "offer" && !warmOpen ? <QuietAction maxFontSizeMultiplier={1.3} icon="plus" label={warmupsUsuallySkipped(position, ex.pattern) ? t("warm.addAnyway") : t("warm.add")} accessibilityLabel={`${t("warm.add")}: ${labels.primary}`} onPress={() => onWarmOpen()} /> : null}
       </View>
+      {warmOffer?.kind === "offer" && warmOpen ? (
+        <View style={{ paddingHorizontal: space.lg, paddingBottom: space.xs, gap: 2 }}>
+          <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("warm.title", { load: formatLoad(warmOffer.workingLoad, lang, unit) })}</AppText>
+          {warmOffer.sets.map((w, i) => (
+            <AppText key={i} style={{ fontSize: ty.label, fontVariant: ["tabular-nums"] }}>{`${formatLoad(w.load, lang, unit)} × ${isolateLtr(String(w.reps))}`}</AppText>
+          ))}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space.sm }}>
+            <QuietAction maxFontSizeMultiplier={1.3} icon="check" label={t("warm.confirm")} onPress={() => { if (!busy) void onWarmConfirm(warmOffer.sets); }} />
+            <QuietAction maxFontSizeMultiplier={1.3} label={t("warm.cancel")} onPress={() => onWarmClose()} />
+          </View>
+        </View>
+      ) : null}
+      {warmDone ? <InlineStatus kind="success" text={t("warm.added")} /> : null}
+
       <Sheet visible={detailsVisible} title={labels.primary} onClose={closeDetails} onDismiss={detailsAction.onDismiss}>
       {detailsVisible ? <>
 

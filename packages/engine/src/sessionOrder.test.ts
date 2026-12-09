@@ -80,22 +80,22 @@ describe("orderAdjustedReps", () => {
 });
 
 describe("readiness flag", () => {
-  it("normal has no penalty; fatigued is 1; returning is 2", () => {
+  it("normal has no penalty; fatigued is 0 (it is Feeling tired: easier loads instead); returning is 2", () => {
     expect(parseReadiness(null)).toBeNull();
     expect(parseReadiness("normal")).toBe("normal");
     expect(readinessPenaltyReps(null)).toBe(0);
     expect(readinessPenaltyReps("normal")).toBe(0);
-    expect(readinessPenaltyReps("fatigued")).toBe(1);
+    expect(readinessPenaltyReps("fatigued")).toBe(0);
     expect(readinessPenaltyReps("returning")).toBe(2);
     expect(orderAdjustedReps(8, readinessPenaltyReps("normal"))).toBe(8);
-    expect(orderAdjustedReps(8, readinessPenaltyReps("fatigued"))).toBe(7);
+    expect(orderAdjustedReps(8, readinessPenaltyReps("fatigued"))).toBe(8);
     expect(orderAdjustedReps(8, readinessPenaltyReps("returning"))).toBe(6);
   });
   it("combines with session-order and still caps at 2; clearing restores the full expectation", () => {
     expect(expectationPenaltyReps(1, 1)).toBe(2);
     expect(expectationPenaltyReps(2, 2)).toBe(2);
     expect(expectationPenaltyReps(0, 0)).toBe(0);
-    expect(orderAdjustedReps(8, expectationPenaltyReps(1, readinessPenaltyReps("fatigued")))).toBe(6);
+    expect(orderAdjustedReps(8, expectationPenaltyReps(1, readinessPenaltyReps("fatigued")))).toBe(7);
     expect(orderAdjustedReps(8, expectationPenaltyReps(1, readinessPenaltyReps(null)))).toBe(7);
   });
 });

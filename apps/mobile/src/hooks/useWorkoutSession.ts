@@ -54,7 +54,7 @@ import { REST_KEYS, REST_NOTIFY_ASKED_KEY, restOffFor, shouldOfferRestNotify, to
 import { pauseClock, resumeClock } from "../logic/workoutClock";
 import { attachLoads, resolveLoads } from "../db/exerciseGrid";
 import type { DayEx, Disp, ExInfo } from "../logic/workoutTypes";
-import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible } from "../logic/returnToTraining";
+import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible, easeStageOf, reeaseRows, baseCountOf, type ReturnStage } from "../logic/returnToTraining";
 
 /** Settings key holding one exercise's own kg / lb choice. */
 const exerciseUnitKey = (exerciseId: string) => `exercise_unit:${exerciseId}`;
@@ -162,7 +162,8 @@ export function useWorkoutSession() {
       );
       const personalHistory = await workout.getHistory(line, lineId);
       const progressionHistory = await workout.getHistory(line, lineId, true);
-      const returnMode = returnStage(await repos.getSetting(returnSessionKey(sessionId)));
+      const sessionForEase = await workout.getSession(sessionId);
+      const returnMode = returnStage(await repos.getSetting(returnSessionKey(sessionId))) ?? (sessionForEase?.tired === 1 || parseReadiness(sessionForEase?.readiness) === "fatigued" ? 1 : null);
       const adjust = (prefill: ExInfo["prefill"]) => returnMode ? comebackPrefill(prefill, ex.loadSpec ?? findSpec(gym, ex.equipment), ex.setup, ex.measure, returnMode) : prefill;
       const previous = await workout.previousPerformances(ex.exerciseId, dayId, { setup: ex.setup, gymId: gym.gymId });
       const latest = progressionHistory.at(-1);
@@ -180,7 +181,7 @@ export function useWorkoutSession() {
         last: lastTop ? { load: lastTop.load, reps: setQuantity(lastTop, m) } : null,
       });
       const history = personalHistory.map((h) => ({ performedAt: h.performedAt, sets: h.sets }));
-      if (d.load !== null || isTimed(m)) return { proposal, line, lineId, last, previous, stored, personalHistory: history, prefill: adjust({ load: d.load, reps: d.reps }) };
+      if (d.load !== null || isTimed(m)) return { proposal, line, lineId, last, previous, stored, personalHistory: history, basePrefill: { load: d.load, reps: d.reps }, prefill: adjust({ load: d.load, reps: d.reps }) };
       const bwRaw = await repos.getSetting("bodyweight_kg");
       const bw = bwRaw ? Number(bwRaw) : NaN;
       const est = estimateStartingLoad({
@@ -190,7 +191,7 @@ export function useWorkoutSession() {
         bodyweightKg: Number.isFinite(bw) ? bw : null,
         spec: ex.loadSpec ?? findSpec(gym, ex.equipment),
       });
-      return { proposal, line, lineId, last, previous, stored, personalHistory: history, prefill: adjust(est ? { load: est.load, reps: ex.repMin, estimated: true } : { load: d.load, reps: d.reps }) };
+      return { proposal, line, lineId, last, previous, stored, personalHistory: history, basePrefill: est ? { load: est.load, reps: ex.repMin, estimated: true } : { load: d.load, reps: d.reps }, prefill: adjust(est ? { load: est.load, reps: ex.repMin, estimated: true } : { load: d.load, reps: d.reps }) };
     },
     [workout, finish, repos, dayId],
   );
@@ -216,6 +217,8 @@ export function useWorkoutSession() {
       }
       const { id, resumed } = await workout.startOrResumeSession(dayId, gymId);
       sessionRef.current = id;
+      const sessionRow = await workout.getSession(id);
+      const tired = sessionRow?.tired === 1;
       let stage = returnStage(await repos.getSetting(returnSessionKey(id)));
       if (!resumed && !stage) {
         const active = parseReturnPlan(await repos.getSetting(RETURN_PLAN_KEY));
@@ -226,6 +229,7 @@ export function useWorkoutSession() {
           await workout.setSessionReadiness(id, "returning");
         }
       }
+      const easeStage: ReturnStage | null = stage ?? (tired || parseReadiness(sessionRow?.readiness) === "fatigued" ? 1 : null);
       const programmeSlots = await repos.listDayExercises(dayId);
       libRef.current = await programmes.listExercises();
       setLibrary(libRef.current);
@@ -248,18 +252,19 @@ export function useWorkoutSession() {
         const ex = makeDisp(slotEx, st);
         info[ex.exerciseId] = await buildInfo(ex, id, gym);
         const prefill = info[ex.exerciseId]!.prefill;
-        const count = stage ? comebackSets(ex.sets, stage) : ex.sets;
+        const count = easeStage ? comebackSets(ex.sets, easeStage) : ex.sets;
         const backoff = isTimed(ex.measure) ? null : backoffPrefill(ex.topSets, info[ex.exerciseId]!.last?.sets);
-        const adjustedBackoff = stage && backoff ? { ...backoff, last: backoff.last.map(p => comebackPrefill(p, ex.loadSpec ?? findSpec(gym, ex.equipment), ex.setup, ex.measure, stage)) } : backoff;
+        const adjustedBackoff = easeStage && backoff ? { ...backoff, last: backoff.last.map(p => comebackPrefill(p, ex.loadSpec ?? findSpec(gym, ex.equipment), ex.setup, ex.measure, easeStage)) } : backoff;
         initial[ex.exerciseId] = initialRows(all.filter((s) => s.exerciseId === ex.exerciseId).map(toSaved), count, prefill, () => Crypto.randomUUID(), adjustedBackoff);
         const pendingId = await mlEvaluation.pendingTarget(id, ex.exerciseId, LIVE_MODEL_VERSION)
           .catch(e => { diagnostics.record("warn", "ML evaluation resume", e); return null; });
         initial[ex.exerciseId] = resumeEvaluationTarget(initial[ex.exerciseId]!, pendingId);
       }
-      const session = await workout.getSession(id);
+      const session = sessionRow;
       setPreviousSource(parsePreviousSource(await repos.getSetting(PREVIOUS_SOURCE_KEY)));
       const flag = parseReadiness(session?.readiness);
-      setReadiness(flag === "fatigued" || (flag === "returning" && stage) ? flag : null);
+      // "Unusually fatigued" is "Feeling tired": show it selected when either is stored.
+      setReadiness(flag === "returning" && stage ? flag : flag === "fatigued" || tired ? "fatigued" : null);
       setExState(states);
       setSets(all);
       // Typed-but-unticked numbers kept when the app went to the background (iOS may have terminated it since).
@@ -270,7 +275,7 @@ export function useWorkoutSession() {
         if (restored.cursor.key) setSelectedRow({ exId: restored.cursor.exId, key: restored.cursor.key });
       }
       const dayRow = await db.get<{ name: string }>("SELECT name FROM programme_day WHERE id = ?", [dayId]).catch(() => null);
-      setLoaded({ sessionId: id, resumed, startedAt: session?.started_at ?? Date.now(), pausedMs: session?.paused_ms ?? 0, pausedAt: session?.paused_at ?? null, gym, slots, info, comebackStage: stage, dayName: dayRow?.name ?? undefined });
+      setLoaded({ sessionId: id, resumed, startedAt: session?.started_at ?? Date.now(), pausedMs: session?.paused_ms ?? 0, pausedAt: session?.paused_at ?? null, gym, slots, info, comebackStage: stage, tired: tired || parseReadiness(sessionRow?.readiness) === "fatigued", dayName: dayRow?.name ?? undefined });
       if (resumed) setResumeNote(true);
     })().catch((e) => {
       diagnostics.record("error", "open workout", e);
@@ -574,7 +579,7 @@ export function useWorkoutSession() {
   async function persistVisibleSetCount(ex: Disp, nextList: SetRowDraft[]): Promise<{ slot: string; prev: number | null } | undefined> {
     if (!loaded || loaded === "nogym") return undefined;
     const visible = nextList.filter(isWorkRow).length;
-    const stage = loaded.comebackStage ?? null;
+    const stage = easeStageOf(loaded);
     const planSets = loaded.slots.find((sl) => sl.exerciseId === ex.slot)?.sets ?? ex.sets;
     const shownNow = stage ? comebackSets(ex.sets, stage) : ex.sets;
     const prev = exState[ex.slot]?.setCap ?? null;
@@ -743,8 +748,9 @@ export function useWorkoutSession() {
     const saved = (await workout.listSessionSets(lo.sessionId, ex.exerciseId)).map(toSaved);
     setLoaded((cur) => (cur && cur !== "nogym" ? { ...cur, info: { ...cur.info, [ex.exerciseId]: info } } : cur));
     const backoff = isTimed(ex.measure) ? null : backoffPrefill(ex.topSets, info.last?.sets);
-    const adjustedBackoff = lo.comebackStage && backoff ? { ...backoff, last: backoff.last.map(p => comebackPrefill(p, ex.loadSpec ?? findSpec(lo.gym, ex.equipment), ex.setup, ex.measure, lo.comebackStage!)) } : backoff;
-    setRows((r) => ({ ...r, [ex.exerciseId]: initialRows(saved, lo.comebackStage ? comebackSets(ex.sets, lo.comebackStage) : ex.sets, info.prefill, () => Crypto.randomUUID(), adjustedBackoff) }));
+    const ease = easeStageOf(lo);
+    const adjustedBackoff = ease && backoff ? { ...backoff, last: backoff.last.map(p => comebackPrefill(p, ex.loadSpec ?? findSpec(lo.gym, ex.equipment), ex.setup, ex.measure, ease)) } : backoff;
+    setRows((r) => ({ ...r, [ex.exerciseId]: initialRows(saved, ease ? comebackSets(ex.sets, ease) : ex.sets, info.prefill, () => Crypto.randomUUID(), adjustedBackoff) }));
   }
 
   async function applyReplace(lo: Loaded, slot: string, cur: Disp, withId: string | null, permanent: boolean) {
@@ -1253,6 +1259,9 @@ export function useWorkoutSession() {
   }
   async function changeReadiness(next: ReadinessFlag | null) {
     if (!loaded || loaded === "nogym") return;
+    // "Unusually fatigued" is the same thing as "Feeling tired": one flag (session.tired), stage 1 easing, left out of progression.
+    if (next === "fatigued") return void setTired(true);
+    if (loaded.tired) await setTired(false);
     const sessionId = loaded.sessionId;
     // Keep the returning provenance on the finished session for normal progression,
     // even when the lifter switches back to normal targets mid-workout.
@@ -1280,10 +1289,48 @@ export function useWorkoutSession() {
     });
     setLoaded(prev => prev && prev !== "nogym" && prev.sessionId === sessionId ? { ...prev, info, comebackStage: null } : prev);
   }
+  /** "Feeling tired" (and the details panel's "Unusually fatigued", the same thing): this workout only, eased like Ease In stage 1. */
+  async function setTired(next: boolean) {
+    if (!loaded || loaded === "nogym") return;
+    const sessionId = loaded.sessionId;
+    if (!!loaded.tired === next) return;
+    const from = easeStageOf(loaded);
+    await workout.setSessionTired(sessionId, next);
+    if (readiness !== "returning" && !loaded.comebackStage) {
+      await workout.setSessionReadiness(sessionId, next ? "fatigued" : null);
+      setReadiness(next ? "fatigued" : null);
+    }
+    const lo = { ...loaded, tired: next };
+    const to = easeStageOf(lo);
+    const info = { ...loaded.info };
+    const updates: Record<string, SetRowDraft[]> = {};
+    for (const slot of loaded.slots) {
+      const st = exState[slot.exerciseId];
+      if (st?.removed) continue;
+      const ex = makeDisp(slot, st);
+      info[ex.exerciseId] = await buildInfo(ex, sessionId, loaded.gym);
+      const base = info[ex.exerciseId]!;
+      const spec = ex.loadSpec ?? findSpec(loaded.gym, ex.equipment);
+      const ease = (prefill: ExInfo["prefill"], stage: ReturnStage | null) => (stage ? comebackPrefill(prefill, spec, ex.setup, ex.measure, stage) : prefill);
+      const rawPrefill: ExInfo["prefill"] = base.basePrefill ?? base.prefill;
+      const backoff = isTimed(ex.measure) ? null : backoffPrefill(ex.topSets, base.last?.sets);
+      const list = rowsRef.current[ex.exerciseId];
+      if (!list) continue;
+      const visibleNow = list.filter(isWorkRow).length;
+      const baseCount = baseCountOf(visibleNow, st?.setCap ?? null, from, slot.sets);
+      if (from === to) continue;
+      updates[ex.exerciseId] = reeaseRows(list, { from, to, baseCount, ease, basePrefill: rawPrefill, backoff, newKey: () => Crypto.randomUUID() });
+    }
+    setRows((prev) => ({ ...prev, ...updates }));
+    rowsRef.current = { ...rowsRef.current, ...updates };
+    saveDrafts();
+    setLoaded((prev) => (prev && prev !== "nogym" && prev.sessionId === sessionId ? { ...prev, info, tired: next } : prev));
+  }
+
   return { phase: "ready", current, activeRow, activeCanLog, activeLog, jumpExercise, saveNote,
     timerOpen, timerRunning, restOver, restPermDenied, navigation, setHelpOpen,
     setRestOver, setTimerOpen, timer, finishing, askFinish,
-    loaded, status, toggleDurationPause, summary, sets,
+    loaded, status, toggleDurationPause, setTired, summary, sets,
     summaryOpen, setSummaryOpen, readiness, setReadiness, changeReadiness, workout,
     previousSource, choosePreviousSource, finishFailed, doFinish,
     shown, setReorderOpen, exerciseProps, setAddOpen, removedSlots,

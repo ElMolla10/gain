@@ -328,6 +328,17 @@ export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: Work
    * Existing live targets are kept, so accepted / edited / rejected choices are never overwritten.
    * Reads first (the engine may create lines), then writes; call it inside or outside a transaction.
    */
+  /** Whether the latest finished session that logged this line was marked "Feeling tired". */
+  async function latestFinishedTired(lineId: string): Promise<boolean> {
+    const r = await db.get<{ tired: number | null }>(
+      `SELECT CASE WHEN COALESCE(s.tired, 0) = 1 OR s.readiness = 'fatigued' THEN 1 ELSE 0 END AS tired FROM session s WHERE s.status = 'finished' AND s.deleted_at IS NULL
+         AND EXISTS (SELECT 1 FROM workout_set ws WHERE ws.session_id = s.id AND ws.line_id = ? AND ws.deleted_at IS NULL)
+       ORDER BY s.finished_at DESC LIMIT 1`,
+      [lineId],
+    );
+    return r?.tired === 1;
+  }
+
   async function fillTargets(sessionId: string, dayId: string, gymId: string): Promise<number> {
     const gym: GymFingerprint = await repos.loadGymFingerprint(gymId);
     const exercises = await repos.listDayExercises(dayId);
@@ -368,7 +379,8 @@ export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: Work
             targetRir: proposal.targetRir,
             quality: proposal.quality,
           },
-          inputs: proposal.inputs,
+          // "Feeling tired" on the latest finished session of this lift: it was left out of the history behind this target (like Ease In).
+          inputs: (await latestFinishedTired(lineId)) ? { ...proposal.inputs, tired: true } : proposal.inputs,
         };
         await db.run(
           "INSERT INTO decision_log (id, target_id, rule_version, path, inputs_json, created_at, updated_at) VALUES (?, ?, ?, 'rule', ?, ?, ?)",

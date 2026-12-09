@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { RETURN_PLAN_KEY, canProgressReturn, comebackLoad, comebackPrefill, comebackSets, effectiveWorkoutSetCount, parseReturnPlan, returnSessionKey, returnStage } from "../src/logic/returnToTraining";
+import { RETURN_PLAN_KEY, canProgressReturn, comebackLoad, comebackPrefill, comebackSets, effectiveWorkoutSetCount, parseReturnPlan, returnSessionKey, returnStage, easeStageOf, reeaseRows, baseCountOf } from "../src/logic/returnToTraining";
 import { estimateDayMinutes } from "../src/logic/duration";
 import { freshDb } from "./helpers";
-import { initialRows, editRow } from "../src/logic/workoutRows";
+import { initialRows, editRow, type SetRowDraft, type Prefill } from "../src/logic/workoutRows";
 import { applyLiveTarget } from "../src/logic/liveAdaptation";
 
 const barbell = { equipment: "barbell" as const, loads: [20, 40, 50, 60, 70, 80] };
@@ -123,5 +123,77 @@ describe("Delete Set: stored set count while Ease In is on", () => {
     // Stage 1 eases 4 -> 3 and 5 -> 3: plan 4 keeps 4 rather than 5.
     expect(storedSetCapForVisible(3, 1, 4)).toBe(4);
     expect(storedSetCapForVisible(0, 1, 4)).toBe(0);
+  });
+});
+
+describe("Feeling tired: easing stage and mid-workout re-easing", () => {
+  it("tired eases like Ease In stage 1 and never stacks on Ease In", () => {
+    expect(easeStageOf({ comebackStage: null, tired: true })).toBe(1);
+    expect(easeStageOf({ comebackStage: 2, tired: true })).toBe(2);
+    expect(easeStageOf({ comebackStage: null, tired: false })).toBeNull();
+    expect(easeStageOf(null)).toBeNull();
+  });
+
+  const row = (key: string, o: Partial<SetRowDraft> = {}): SetRowDraft => ({ key, load: null, reps: null, rir: null, warmup: false, tags: [], saved: false, dirty: false, ghostLoad: 60, ghostReps: 8, ...o });
+  let n = 0;
+  const opts = (from: 1 | 2 | null, to: 1 | 2 | null, baseCount = 3) => ({ from, to, baseCount, ease: (p: Prefill, s: 1 | 2 | null) => (s ? { ...p, load: p.load === null ? null : p.load * (s === 1 ? 0.85 : 0.95) } : p), basePrefill: { load: 60, reps: 8 }, backoff: null, newKey: () => `new${n++}` });
+
+  it("on: trims trailing blank rows to the eased count and eases automatic ghosts", () => {
+    const out = reeaseRows([row("a"), row("b"), row("c")], opts(null, 1));
+    expect(out.map(r => r.key)).toEqual(["a", "b"]);
+    expect(out.map(r => r.ghostLoad)).toEqual([51, 51]);
+  });
+
+  it("on: never removes a logged or typed row", () => {
+    const out = reeaseRows([row("a", { saved: true, load: 60, reps: 8 }), row("b", { load: 55 }), row("c")], opts(null, 1));
+    expect(out.map(r => r.key)).toEqual(["a", "b"]);
+    expect(out[1]!.load).toBe(55);
+    const all = reeaseRows([row("a", { saved: true }), row("b", { saved: true }), row("c", { saved: true })], opts(null, 1));
+    expect(all).toHaveLength(3);
+  });
+
+  it("off: adds blank rows back up to the normal count with the normal ghost", () => {
+    const out = reeaseRows([row("a", { ghostLoad: 51 }), row("b", { ghostLoad: 51 })], opts(1, null));
+    expect(out).toHaveLength(3);
+    expect(out.map(r => r.ghostLoad)).toEqual([60, 60, 60]);
+  });
+
+  it("leaves a ghost the lifter's own target replaced alone", () => {
+    const out = reeaseRows([row("a", { ghostLoad: 70 }), row("b", { ghostLoad: 70 })], opts(null, 1));
+    expect(out.map(r => r.ghostLoad)).toEqual([70, 70]);
+  });
+
+  it("baseCountOf: a stored set_cap is normal; otherwise the visible count is un-eased", () => {
+    expect(baseCountOf(2, 4, 1, 3)).toBe(4);
+    expect(baseCountOf(2, null, 1, 3)).toBe(3);
+    expect(baseCountOf(3, null, null, 3)).toBe(3);
+  });
+});
+
+describe("Feeling tired: left out of progression", () => {
+  it("a tired session (and a legacy 'Unusually fatigued' one) stays in the display history but not in progression history", async () => {
+    const c = await freshDb();
+    await c.repos.seedIfNeeded();
+    const next = (await c.repos.getNextDay())!;
+    const gymId = (await c.repos.getActiveGymId())!;
+    const gym = await c.repos.loadGymFingerprint(gymId);
+    const ex = (await c.repos.listDayExercises(next.day.id))[0]!;
+    const line = { exerciseId: ex.exerciseId, gymId, setup: ex.setup };
+    const log = async (load: number, mark: "tired" | "fatigued" | null) => {
+      const s = await c.workout.startOrResumeSession(next.day.id, gymId);
+      if (mark === "tired") await c.workout.setSessionTired(s.id, true);
+      if (mark === "fatigued") await c.workout.setSessionReadiness(s.id, "fatigued");
+      await c.workout.logSet({ sessionId: s.id, exerciseId: ex.exerciseId, load, reps: 8 }, { gym, equipment: ex.equipment, setup: ex.setup });
+      await c.workout.finishSession(s.id);
+      c.deps.tick();
+      return s.id;
+    };
+    await log(80, null);
+    const tiredId = await log(60, "tired");
+    await log(70, "fatigued");
+    const lineId = (await c.db.get<{ line_id: string }>("SELECT line_id FROM workout_set WHERE session_id = ?", [tiredId]))!.line_id;
+    expect(await c.workout.getHistory(line, lineId)).toHaveLength(3);
+    expect((await c.workout.getHistory(line, lineId, true)).map(h => h.sets[0]!.load)).toEqual([80]);
+    c.db.close();
   });
 });

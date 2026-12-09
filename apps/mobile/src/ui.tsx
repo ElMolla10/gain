@@ -193,14 +193,14 @@ export function IconButton(props: { icon: IconName; label: string; onPress: () =
  * A quiet text action ("Why", "Change workout"): accent label with an optional icon, no fill and no outline, so it never competes with the
  * primary button. The touch area is always at least 48 x 48 dp whatever the text size; a long label wraps and is never cut off.
  */
-export function QuietAction(props: { label: string; onPress: () => void; onLongPress?: () => void; icon?: IconName; maxFontSizeMultiplier?: number; /** danger = a destructive text action (e.g. "Remove this day"); it still asks before it deletes. */ tone?: "danger"; /** Spoken label when it must say more than the visible one (e.g. "Why: Bench Press"). */ accessibilityLabel?: string; /** For a control that opens or closes something in place. */ expanded?: boolean }) {
+export function QuietAction(props: { label: string; onPress: () => void; onLongPress?: () => void; icon?: IconName; maxFontSizeMultiplier?: number; /** danger = a destructive text action (e.g. "Remove this day"); it still asks before it deletes. */ tone?: "danger"; /** Spoken label when it must say more than the visible one (e.g. "Why: Bench Press"). */ accessibilityLabel?: string; /** For a control that opens or closes something in place. */ expanded?: boolean; /** For an on/off toggle (e.g. "Feeling tired"). */ selected?: boolean }) {
   const p = usePalette();
   const color = props.tone === "danger" ? p.danger : p.accent;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      accessibilityState={props.expanded === undefined ? undefined : { expanded: props.expanded }}
+      accessibilityState={props.expanded === undefined && props.selected === undefined ? undefined : { ...(props.expanded === undefined ? {} : { expanded: props.expanded }), ...(props.selected === undefined ? {} : { selected: props.selected }) }}
       onPress={props.onPress}
       onLongPress={props.onLongPress}
       style={({ pressed }) => ({ minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.xs, paddingHorizontal: space.sm, borderRadius: radius.button, backgroundColor: pressed ? p.raised : "transparent" })}

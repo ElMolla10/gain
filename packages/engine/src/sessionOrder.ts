@@ -30,7 +30,8 @@ export function parseReadiness(raw: string | null | undefined): ReadinessFlag | 
 
 /** Fatigued = 1, returning = 2: the same 1–2 rep band as same-muscle session order. */
 export function readinessPenaltyReps(flag: ReadinessFlag | null | undefined): number {
-  if (flag === "fatigued") return 1;
+  // "Unusually fatigued" is "Feeling tired": it eases the loads like Ease In stage 1 instead of taking off an expected rep.
+  if (flag === "fatigued") return 0;
   if (flag === "returning") return 2;
   return 0;
 }

@@ -11,6 +11,8 @@ import { ExercisePicker } from "../components/ExercisePicker";
 import { ExerciseReorderModal } from "../components/ExerciseReorderModal";
 import { WorkoutHelp } from "../components/WorkoutHelp";
 import { exerciseLabels } from "../i18n/format";
+import { unitLabel } from "../logic/units";
+import { canEditLoadsFor } from "../logic/setRowState";
 import { joinSuperset, leaveSuperset } from "../logic/superset";
 import { kindOf, kindPatch, SET_KINDS, type SetKind } from "../logic/workoutRows";
 import type { WorkoutSession } from "../hooks/useWorkoutSession";
@@ -20,7 +22,7 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
   const {
     reorderOpen, t, busy, reorderSaving, reorderGroups,
     namesBySlot, setReorderOpen, commitReorder, helpOpen, setHelpOpen,
-    lang, patch, menuEx, setMenuFor,
+    lang, unit, patch, menuEx, setMenuFor,
     focus, setMachineFor, exState, startReplace, shown,
     setSsFor, ssLabel, applySuperset, askRemove, machineEx,
     machineChoice, chooseMachineStep, kindFor, setKindFor, rows,
@@ -68,6 +70,7 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
         onRest={() => menuProps?.onToggleRest()}
         onNotes={() => menuEx && setTimeout(() => setNoteSlot(menuEx.slot), 150)}
         onRemove={() => menuEx && askRemove(menuEx, exerciseLabels(menuEx, lang).primary)}
+        loads={menuEx && menuProps && canEditLoadsFor(menuEx) ? (() => { const id = menuEx.exerciseId; return { label: `${t("workout.loads")} · ${unitLabel(menuProps.unitOverride ?? unit, lang)}`, onPress: () => setLoadsOpen(o => ({ ...o, [id]: true })) }; })() : undefined}
         links={menuEx ? [
           ...(shown.length > 1 && !ssLabel[menuEx.slot] ? [{ label: t("workout.menu.superset"), onPress: () => setSsFor(menuEx.slot) }] : []),
           ...(ssLabel[menuEx.slot] ? [{ label: t("workout.menu.supersetLeave"), onPress: () => void applySuperset(leaveSuperset(menuEx.slot)) }] : []),

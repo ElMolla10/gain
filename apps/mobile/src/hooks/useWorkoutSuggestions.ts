@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { allowsZero, expectationPenaltyReps, findSpec, orderAdjustedReps, readinessPenaltyReps, sessionOrderFatigue, type Decision, type ReadinessFlag } from "@gain/engine";
+import { easeStageOf } from "../logic/returnToTraining";
 import { useServices } from "../AppContext";
 import { useI18n } from "../i18n";
 import { exerciseLabels } from "../i18n/format";
@@ -72,7 +73,7 @@ export function useWorkoutSuggestions({ loaded, rows, setRows, sets, exState, ma
         if (liveDismissed[ex.exerciseId] === performance) continue;
         const fatigue = sessionOrderFatigue(fatigueSlots, ex.exerciseId);
         // Comeback prefills already account for the initial rep adjustment.
-        const readyPen = loaded.comebackStage ? 0 : readinessPenaltyReps(readiness);
+        const readyPen = easeStageOf(loaded) ? 0 : readinessPenaltyReps(readiness);
         const combinedPen = expectationPenaltyReps(fatigue?.penaltyReps ?? 0, readyPen);
         const fatigueKey = `${fatigue ? `${fatigue.earlierName}:${fatigue.penaltyReps}` : ""}:${readiness ?? ""}`;
         const reported = reportedSymptoms[ex.exerciseId];
@@ -104,7 +105,7 @@ export function useWorkoutSuggestions({ loaded, rows, setRows, sets, exState, ma
         const hasBackoffHistory = (info?.last?.sets?.length ?? 0) > (ex.topSets ?? 0);
         // Back-off slots have their own position-specific comeback ghosts; a top-set
         // live card must never replace them with the heavier top-set load.
-        if (loaded.comebackStage && isBackoff) continue;
+        if (!!easeStageOf(loaded) && isBackoff) continue;
         if (isBackoff && !hasBackoffHistory) {
           continue;
         }
@@ -117,7 +118,7 @@ export function useWorkoutSuggestions({ loaded, rows, setRows, sets, exState, ma
         const context = liveContext({ exerciseId: ex.exerciseId, equipment: ex.equipment, setup: ex.setup, measure: ex.measure, sets, supportedExerciseIds, rows: logged, last: info?.last, targetReps: info?.prefill.reps ?? ex.repMax, sessionFatigueReps: combinedPen });
 
         let decision: Decision | null = null;
-        if (context && !loaded.comebackStage) {
+        if (context && !easeStageOf(loaded)) {
           decision = tryLiveRecommendation(context, ex.repMin, ex.repMax, spec, undefined, e => diagnostics.record("warn", "live adaptation", e));
         }
 
@@ -138,7 +139,7 @@ export function useWorkoutSuggestions({ loaded, rows, setRows, sets, exState, ma
           }
         }
 
-        if (decision && loaded.comebackStage && decision.action !== "stop") {
+        if (decision && !!easeStageOf(loaded) && decision.action !== "stop") {
           const limit = info?.prefill.load;
           // Never let a normal progression recommendation undo the easier starting load.
           const weight = limit === null || limit === undefined ? decision.suggestedWeightKg

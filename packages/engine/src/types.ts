@@ -280,6 +280,8 @@ export interface SessionSummary {
 }
 
 export interface DecisionInputs {
+  /** The latest finished session of this lift was marked "Feeling tired" and left out of the history behind this target. Absent = no. */
+  tired?: boolean;
   /** Omitted = reps. For time / distance exercises `repRange` is the seconds / metres range and `SessionSummary.repsAtTop` is the weakest set's seconds / metres. */
   measure?: Measure;
   lineKey: string;

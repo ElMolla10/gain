@@ -196,11 +196,11 @@ async function sectionProps(): Promise<Parameters<typeof WorkoutExerciseSection>
     info: { proposal, line, lineId, last: null, stored: null, prefill: { load: 60, reps: 8 } },
     st: { slot: ex.exerciseId, removed: false, replacedBy: null, note: "", restOff: false, added: false, position: null, superset: null, setCap: null },
     exSets: [], outliers: {}, expanded: false, supersetLabel: "A", restDurationMs: 90000,
-    busy: false, warmOpen: false, warmDone: false,
+    busy: false,
     onOpenProgress: vi.fn(), onPatch: vi.fn(), onKind: vi.fn(), onAskDelete: vi.fn(), onDelete: vi.fn(), onLog: vi.fn(), onUntick: vi.fn(),
     onToggleRest: vi.fn(), onMenu: vi.fn(), onWhy: vi.fn(), onWhyLong: vi.fn(),
     onLiveApply: vi.fn(), onLiveOwn: vi.fn(), onLiveReport: vi.fn(), onLiveKeep: vi.fn(), onOutlierConfirm: vi.fn(), onOutlierReject: vi.fn(),
-    onWarmConfirm: vi.fn(), onWarmOpen: vi.fn(), onWarmClose: vi.fn(), onAddSet: vi.fn(),
+    onAddSet: vi.fn(),
   };
 }
 describe("extracted exercise section wiring", () => {

@@ -55,6 +55,7 @@ import { pauseClock, resumeClock } from "../logic/workoutClock";
 import { attachLoads, resolveLoads } from "../db/exerciseGrid";
 import type { DayEx, Disp, ExInfo } from "../logic/workoutTypes";
 import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible, easeStageOf, reeaseRows, baseCountOf, type ReturnStage } from "../logic/returnToTraining";
+import { autoWarmupsFirst, isAutoWarmupKey, isAutoWarmupPlaceholder, syncAutoWarmups, warmupOffer, warmupsUsuallySkipped, isIsolationPattern } from "../logic/warmups";
 
 /** Settings key holding one exercise's own kg / lb choice. */
 const exerciseUnitKey = (exerciseId: string) => `exercise_unit:${exerciseId}`;
@@ -99,8 +100,6 @@ export function useWorkoutSession() {
   const [saveError, setSaveError] = useState(false);
   /** "Resumed your open workout": a confirmation that goes away by itself. */
   const [resumeNote, setResumeNote] = useState(false);
-  const [warmOpen, setWarmOpen] = useState<string | null>(null);
-  const [warmDone, setWarmDone] = useState<Record<string, boolean>>({});
   const [preferredExercise, setPreferredExercise] = useState<string | null>(null);
   const saveLock = useRef(false);
   const lastActivePress = useRef(-Infinity);
@@ -403,7 +402,7 @@ export function useWorkoutSession() {
       setSets(all);
       setRows((prev) => {
         const next: Record<string, SetRowDraft[]> = {};
-        for (const [exId, list] of Object.entries(prev)) next[exId] = mergeRows(list, all.filter((s) => s.exerciseId === exId).map(toSaved));
+        for (const [exId, list] of Object.entries(prev)) next[exId] = autoWarmupsFirst(mergeRows(list, all.filter((s) => s.exerciseId === exId).map(toSaved)));
         return next;
       });
     },
@@ -526,6 +525,8 @@ export function useWorkoutSession() {
 
   async function dropRow(ex: Disp, row: SetRowDraft) {
     if (!loaded || loaded === "nogym" || busy) return;
+    // A removed placeholder warm-up stays removed for this session (it is recomputed on the next open only while nothing is logged).
+    if (isAutoWarmupPlaceholder(row)) dismissedWarmups.current[ex.exerciseId] = true;
     const list = rows[ex.exerciseId] ?? [];
     const index = list.findIndex((r) => r.key === row.key);
     if (index < 0) return;
@@ -596,8 +597,10 @@ export function useWorkoutSession() {
   function deleteLastSet(ex: Disp) {
     if (!loaded || loaded === "nogym" || busy) return;
     const list = rows[ex.exerciseId] ?? [];
-    if (list.length <= 1) return;
-    const last = list[list.length - 1]!;
+    const work = list.filter(isWorkRow);
+    if (work.length <= 1) return;
+    // "Delete Set" removes the last working set, never a warm-up row above or below it.
+    const last = work[work.length - 1]!;
     if (!last.saved) return void dropRow(ex, last);
     Alert.alert(t("workout.deleteSet.title"), undefined, [
       { text: t("common.cancel"), style: "cancel" },
@@ -895,6 +898,44 @@ export function useWorkoutSession() {
   }, [loaded, restRestored, exState, makeDisp, rows, selectedRow, preferredExercise, timer, lang, unit, t]);
   useWorkoutLiveActivity(activityProps, () => workout.getOpenSession().then(Boolean));
 
+  // Placeholder warm-up rows: shown automatically above the working sets while nothing is logged for the exercise, never saved until logged.
+  const dismissedWarmups = useRef<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!loaded || loaded === "nogym") return;
+    const sessionId = loaded.sessionId;
+    const shown = shownExercises(loaded.slots, stateRef.current, makeDisp).shown;
+    const plan = new Map<string, { load: number; reps: number }[] | null>();
+    shown.forEach((ex, position) => {
+      const list = rows[ex.exerciseId];
+      if (!list) return;
+      const info = loaded.info[ex.exerciseId];
+      const loggedAny = list.some((r) => r.saved) || sets.some((x) => x.exerciseId === ex.exerciseId);
+      // Something logged (a working set or a warm-up): leave the placeholder warm-ups exactly as they are. They never block anything.
+      if (loggedAny) return;
+      let wanted: { load: number; reps: number }[] | null = null;
+      if (!loggedAny && !dismissedWarmups.current[ex.exerciseId] && !isTimed(ex.measure) && !warmupsUsuallySkipped(position, ex.pattern) && info) {
+        const firstWork = list.find((r) => !isAutoWarmupPlaceholder(r) && kindOf(r) !== "warmup" && kindOf(r) !== "drop");
+        const workingLoad = firstWork ? (firstWork.load ?? firstWork.ghostLoad) : info.prefill.load;
+        const offer = warmupOffer({ workingLoad, spec: ex.loadSpec ?? findSpec(loaded.gym, ex.equipment), setup: ex.setup, loggedToday: 0, isolation: isIsolationPattern(ex.pattern) });
+        if (offer.kind === "offer") wanted = offer.sets;
+      }
+      plan.set(ex.exerciseId, wanted);
+    });
+    if (plan.size === 0) return;
+    setRows((prev) => {
+      let changed = false;
+      const out = { ...prev };
+      for (const [id, wanted] of plan) {
+        const list = prev[id];
+        if (!list) continue;
+        const next = syncAutoWarmups(list, wanted, sessionId, id);
+        if (next !== list) { out[id] = next; changed = true; }
+      }
+      return changed ? out : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, sets, loaded, exState, makeDisp]);
+
   if (loaded === null && loadError) return { phase: "error", retry: () => { setLoadError(false); setAttempt(n => n + 1); }, navigation } as const;
   if (loaded === null) return { phase: "loading", navigation } as const;
   if (loaded === "nogym") return { phase: "nogym", navigation } as const;
@@ -914,6 +955,7 @@ export function useWorkoutSession() {
   const statusShort = statusKind === "saved" && savedAt ? t("rack.savedShort", { time: clock(savedAt) }) : status.text;
   const { order, shown } = shownExercises(loaded.slots, exState, makeDisp);
   const ssLabel = supersetLabels(order, exState);
+
   const fatigueSlots = shown.map((ex) => ({
     exerciseId: ex.exerciseId,
     name: exerciseLabels(ex, lang).primary,
@@ -1040,7 +1082,8 @@ export function useWorkoutSession() {
   const jumpExercise = (exId: string) => {
     if (!shown.some(ex => ex.exerciseId === exId)) return;
     const list = rowsRef.current[exId] ?? [];
-    const key = focusedRowKey(list) ?? list[0]?.key;
+    // Unlogged placeholder warm-ups are never where a jump lands once the exercise's working sets are done.
+    const key = focusedRowKey(list) ?? list.find(r => !isAutoWarmupPlaceholder(r))?.key ?? list[0]?.key;
     setPreferredExercise(exId);
     setSelectedRow(key ? { exId, key } : null);
   };
@@ -1128,8 +1171,6 @@ export function useWorkoutSession() {
       restDurationMs: timer.durationMs,
       restGlobal: rest.auto,
       busy: busy !== null,
-      warmOpen: warmOpen === ex.exerciseId,
-      warmDone: !!warmDone[ex.exerciseId],
       onOpenProgress: () => navigation.dispatch(StackActions.push("LiftTrend", { lineId: info.lineId })),
       onToggleRest: () => void toggleRest(ex.slot),
       onMenu: () => setMenuFor(ex.slot),
@@ -1192,17 +1233,6 @@ export function useWorkoutSession() {
           await workout.setOutlierStatus(set.id, "rejected");
           setRows(r => ({ ...r, [ex.exerciseId]: removeRow(r[ex.exerciseId] ?? [], set.id) }));
           await reload(loaded.sessionId);
-        },
-      onWarmOpen: () => setWarmOpen(ex.exerciseId),
-      onWarmClose: () => setWarmOpen(null),
-      onWarmConfirm: async steps => {
-          setBusy("warm");
-          try {
-            await workout.addWarmups(loaded.sessionId, ex.exerciseId, steps, { gym: loaded.gym, equipment: ex.equipment, setup: ex.setup });
-            await reload(loaded.sessionId);
-            setWarmOpen(null);
-            setWarmDone(d => ({ ...d, [ex.exerciseId]: true }));
-          } finally { setBusy(null); }
         },
       onAddSet: () => {
         const next = addRow(rowsRef.current[ex.exerciseId] ?? [], info.prefill, () => Crypto.randomUUID());

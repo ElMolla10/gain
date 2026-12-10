@@ -191,7 +191,7 @@ export function WorkoutScreen() {
 
           </View>
           {/* "Feeling tired": eases today's unlogged sets like Ease In stage 1, this workout only. Same flag as the details panel's "Unusually fatigued". */}
-          <QuietAction maxFontSizeMultiplier={1.3} icon={loaded.tired ? "check" : undefined} label={t("workout.tired")} selected={!!loaded.tired} onPress={() => void setTired(!loaded.tired)} />
+          <QuietAction maxFontSizeMultiplier={1.3} icon={loaded.tired ? "check" : undefined} label={t("workout.tired")} selected={!!loaded.tired} selectedFill onPress={() => void setTired(!loaded.tired)} />
 
         </View>
       {showStatusWarning ? <InlineStatus kind="warn" text={statusShort} maxFontSizeMultiplier={1.3} /> : null}

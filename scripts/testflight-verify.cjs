@@ -19,6 +19,13 @@ async function list(path) {
   do { const page = await request(path); items.push(...page.data); path = page.links?.next; } while (path);
   return items;
 }
+/** Apple's 422 "Builds cannot be assigned to this internal group" for an internal group that already gets every build. */
+function isAutoInternalGroupRefusal(error, group) {
+  const message = String(error && error.message || '');
+  return /: 422 /.test(message) && /cannot be assigned to this internal group|Cannot add internal group to a build/i.test(message)
+    && group.attributes.isInternalGroup === true && group.attributes.hasAccessToAllBuilds === true;
+}
+
 async function main() {
   const mode = process.argv[2];
   const directory = 'apps/mobile/build';
@@ -46,7 +53,14 @@ async function main() {
       if (state !== 'VALID') continue;
       let memberships = await list(`/v1/betaGroups/${group.id}/relationships/builds?limit=200`);
       if (!memberships.some(b => b.id === build.id)) {
-        await request(`/v1/builds/${build.id}/relationships/betaGroups`, 'POST', { data: [{ type: 'betaGroups', id: group.id }] });
+        try {
+          await request(`/v1/builds/${build.id}/relationships/betaGroups`, 'POST', { data: [{ type: 'betaGroups', id: group.id }] });
+        } catch (error) {
+          // An internal group with access to all builds already contains every processed build; Apple rejects adding one by hand (422).
+          // That is not a failure: confirm the build is in the group below instead.
+          if (!isAutoInternalGroupRefusal(error, group)) throw error;
+          console.log(`Internal group ${group.attributes.name} has access to all builds; skipped adding build ${ipa.build} by hand`);
+        }
         memberships = await list(`/v1/betaGroups/${group.id}/relationships/builds?limit=200`);
       }
       const detail = await request(`/v1/builds/${build.id}/buildBetaDetail`);
@@ -64,4 +78,5 @@ async function main() {
   }
   throw Error('Timed out waiting for Apple processing and internal group availability');
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1; });
+if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
+module.exports = { isAutoInternalGroupRefusal };

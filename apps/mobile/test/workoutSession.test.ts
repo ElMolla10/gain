@@ -148,7 +148,7 @@ describe("one tap on the real session checkmark", () => {
     expect(next.list[0]!.saved).toBe(true);
     expect(next.card?.key).toBe(next.list[1]!.key);
     expect(native.alert).not.toHaveBeenCalled();
-    expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ setLine: "Warm-up", rest: expect.objectContaining({ endsAt: ready().timer.endsAt }) }));
+    expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ setLine: "Set ⁦2⁩ of ⁦3⁩", rest: expect.objectContaining({ endsAt: ready().timer.endsAt }) }));
   });
 
   it("preserves an explicit rest-off choice", async () => {
@@ -763,9 +763,10 @@ describe("compact logger direct entry", () => {
     await vi.waitFor(async () => expect((await c.workout.listSessionSets(s.loaded.sessionId)).map(x => [x.id, x.load, x.reps])).toEqual([[key, 67.5, 8]]));
     s = ready();
     expect(s.rows[ex.exerciseId]!.find(row => row.key === firstKey)!.saved).toBe(false);
-    // Automatic placeholder warm-ups come first, so the dock's Log set goes to them first (they are ready to log, never marked done).
+    // A later working set is logged, so the unlogged placeholders are skipped: the dock goes to set 1, the next working set.
     const real = ready(false).rows[ex.exerciseId]!;
-    expect(real.find(row => row.key === s.dock.rowKey && isPlaceholder(row))).toBeDefined();
+    expect(real.some(isPlaceholder)).toBe(true);
+    expect(s.dock.rowKey).toBe(firstKey);
   });
   it("logs exactly the displayed effective values while the keyboard is open", async () => {
     const c = await fixture();
@@ -1016,5 +1017,52 @@ describe("automatic warm-up rows in the logger", () => {
     s.askFinish(s.loaded);
     const calls = native.alert.mock.calls.map(c => String(c[1] ?? ""));
     expect(calls.join(" ")).not.toMatch(/unlogged|not logged/i);
+  });
+
+  const isWorkRow = (r: { warmup: boolean; tags?: readonly string[] }) => !r.warmup && !(r.tags ?? []).includes("drop");
+
+  it("focus: with no working set logged, Log set and the dock land on the first unlogged warm-up; after a working set, they skip them", async () => {
+    await fixture();
+    let s = ready(false); const ex = s.shown[0]!;
+    const wu = placeholders(s, ex.exerciseId);
+    expect(wu.length).toBeGreaterThan(0);
+    expect(s.current?.key).toBe(wu[0]!.key);
+    expect(s.dock.rowKey).toBe(wu[0]!.key);
+    const work = s.rows[ex.exerciseId]!.filter(isWorkRow);
+    await s.logRow(ex, work[0]!);
+    await vi.waitFor(() => { expect(ready(false).rows[ex.exerciseId]!.some(r => r.key === work[0]!.key && r.saved)).toBe(true); });
+    s = ready(false);
+    expect(placeholders(s, ex.exerciseId).length).toBeGreaterThan(0);
+    expect(s.current?.key).toBe(work[1]!.key);
+    expect(s.dock.rowKey).toBe(work[1]!.key);
+  });
+
+  it("focus: unlogged placeholder warm-ups never make the exercise unfinished", async () => {
+    await fixture();
+    const s = ready(false);
+    expect(s.shown.length).toBeGreaterThan(1);
+    const [a, b] = [s.shown[0]!, s.shown[1]!];
+    expect(placeholders(s, a.exerciseId).length).toBeGreaterThan(0);
+    const workA = s.rows[a.exerciseId]!.filter(x => !x.saved && isWorkRow(x));
+    for (const r of workA) await ready(false).logRow(a, r);
+    await vi.waitFor(() => { expect(ready(false).current?.exId).toBe(b.exerciseId); });
+    expect(ready(false).rows[a.exerciseId]!.filter(x => isWorkRow(x)).every(x => x.saved)).toBe(true);
+    expect(placeholders(ready(false), a.exerciseId).length).toBeGreaterThan(0);
+  });
+
+  it("Feeling tired toggled re-computes the placeholder warm-ups from the eased working load", async () => {
+    await fixture();
+    let s = ready(false); const ex = s.shown[0]!;
+    const wuBefore = placeholders(s, ex.exerciseId).map(r => [r.ghostLoad, r.ghostReps]);
+    const workBefore = s.rows[ex.exerciseId]!.filter(isWorkRow)[0]!.ghostLoad!;
+    expect(wuBefore.length).toBeGreaterThan(0);
+    await s.setTired(true);
+    await vi.waitFor(() => { expect(ready(false).loaded.tired).toBe(true); });
+    s = ready(false);
+    const workAfter = s.rows[ex.exerciseId]!.filter(isWorkRow)[0]!.ghostLoad!;
+    expect(workAfter).toBeLessThan(workBefore);
+    const wuAfter = placeholders(s, ex.exerciseId);
+    expect(wuAfter.every(r => r.ghostLoad! < workAfter)).toBe(true);
+    expect(wuAfter.map(r => [r.ghostLoad, r.ghostReps])).not.toEqual(wuBefore);
   });
 });

@@ -1082,7 +1082,8 @@ export function useWorkoutSession() {
   const jumpExercise = (exId: string) => {
     if (!shown.some(ex => ex.exerciseId === exId)) return;
     const list = rowsRef.current[exId] ?? [];
-    const key = focusedRowKey(list) ?? list[0]?.key;
+    // Unlogged placeholder warm-ups are never where a jump lands once the exercise's working sets are done.
+    const key = focusedRowKey(list) ?? list.find(r => !isAutoWarmupPlaceholder(r))?.key ?? list[0]?.key;
     setPreferredExercise(exId);
     setSelectedRow(key ? { exId, key } : null);
   };

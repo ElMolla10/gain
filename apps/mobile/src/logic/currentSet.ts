@@ -1,11 +1,15 @@
+import { isAutoWarmupPlaceholder } from "./warmups";
 import type { Measure } from "@gain/engine";
 import { focusedExercise, focusedRowKey } from "./workoutFocus";
 import type { SetRowDraft } from "./workoutRows";
 
 export interface SetCursor { exId: string; key: string | null }
 /** Explicit navigation wins, including clean completed rows. Automatic advancement keeps superset turn-taking. */
+const workingLogged = (rows: readonly { saved: boolean; warmup: boolean; tags?: readonly string[] }[]) => rows.some(r => r.saved && !r.warmup && !(r.tags ?? []).includes("drop"));
+
 export function resolveCurrentSet(ids: readonly string[], rows: Record<string, SetRowDraft[]>, selected: SetCursor | null, preferred: string | null, groups?: Record<string, string | null | undefined>): SetCursor | null {
-  if (selected && ids.includes(selected.exId) && selected.key && rows[selected.exId]?.some(r => r.key === selected.key)) return selected;
+  const selectedRow = selected?.key ? rows[selected.exId]?.find(r => r.key === selected.key) : undefined;
+  if (selected && ids.includes(selected.exId) && selectedRow && !(isAutoWarmupPlaceholder(selectedRow) && workingLogged(rows[selected.exId] ?? []))) return selected;
   const unfinished = focusedExercise([...ids], rows, preferred, groups);
   const exId = unfinished ?? (preferred && ids.includes(preferred) ? preferred : ids[0]);
   return exId ? { exId, key: unfinished ? focusedRowKey(rows[exId] ?? []) : null } : null;

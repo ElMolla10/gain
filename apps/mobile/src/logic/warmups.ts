@@ -1,4 +1,5 @@
 import { generateWarmups, type GymLoadSpec, type SetupType, type WarmupSet } from "@gain/engine";
+import type { SetRowDraft } from "./workoutRows";
 
 export type WarmupNone = "no_target" | "already_started" | "assisted" | "too_light" | "no_loads";
 export type WarmupOffer = { kind: "offer"; sets: WarmupSet[]; workingLoad: number } | { kind: "none"; reason: WarmupNone };
@@ -28,4 +29,38 @@ export const isIsolationPattern = (pattern: string | undefined): boolean => patt
  */
 export function warmupsUsuallySkipped(position: number, pattern: string | undefined): boolean {
   return position >= 2 && pattern !== undefined && ISOLATION.has(pattern);
+}
+
+
+/** Placeholder warm-up rows are never saved until logged. Their key marks them, so reloads and reorders keep them on top. */
+export const autoWarmupKey = (sessionId: string, exerciseId: string, i: number) => `${sessionId}:${exerciseId}:awu${i}`;
+export const isAutoWarmupKey = (key: string) => /:awu\d+$/.test(key);
+export const isAutoWarmupPlaceholder = (r: { key: string; saved: boolean }) => !r.saved && isAutoWarmupKey(r.key);
+
+/** Auto warm-up rows (placeholders and logged ones) first, everything else in its own order. */
+export function autoWarmupsFirst<T extends { key: string }>(list: readonly T[]): T[] {
+  const top = list.filter((r) => isAutoWarmupKey(r.key));
+  return top.length === 0 ? [...list] : [...top, ...list.filter((r) => !isAutoWarmupKey(r.key))];
+}
+
+/**
+ * Bring one exercise's placeholder warm-up rows in line with the warm-ups computed for today's working load.
+ * - `sets === null`: no auto warm-ups for this exercise now (something logged, later isolation exercise, no offer, dismissed): drop the unlogged placeholders.
+ * - Otherwise: the unlogged placeholders become exactly these sets (ghost load and reps). A placeholder the lifter typed into keeps the typed numbers.
+ *   Logged warm-ups (already saved) are left alone. Placeholders sit above the working rows.
+ * Returns the same array when nothing changed.
+ */
+export function syncAutoWarmups(list: SetRowDraft[], sets: readonly { load: number; reps: number }[] | null, sessionId: string, exerciseId: string): SetRowDraft[] {
+  const placeholders = list.filter(isAutoWarmupPlaceholder);
+  const rest = list.filter((r) => !isAutoWarmupPlaceholder(r));
+  const wanted = sets ?? [];
+  const next: SetRowDraft[] = wanted.map((w, i) => {
+    const old = placeholders[i];
+    if (old) return old.ghostLoad === w.load && old.ghostReps === w.reps ? old : { ...old, ghostLoad: w.load, ghostReps: w.reps };
+    return { key: autoWarmupKey(sessionId, exerciseId, i), load: null, reps: null, rir: null, warmup: true, tags: [], saved: false, dirty: false, ghostLoad: w.load, ghostReps: w.reps };
+  });
+  // Keep a typed placeholder even if the ladder got shorter: typed numbers are never thrown away.
+  for (const old of placeholders.slice(wanted.length)) if (old.load !== null || old.reps !== null) next.push(old);
+  const out = [...next, ...rest];
+  return out.length === list.length && out.every((r, i) => r === list[i]) ? list : out;
 }

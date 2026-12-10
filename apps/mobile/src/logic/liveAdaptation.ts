@@ -1,3 +1,4 @@
+import { isAutoWarmupPlaceholder } from "./warmups";
 import { recommendLiveSet, predictNextReps, nextLoadAbove, nextLoadBelow, type Decision, type FeatureMap, type SetContext, type GymLoadSpec, type EquipmentType, type Measure, type SetupType, type XGBoostJSON, type ModelSchema, type LoggedSet } from "@gain/engine";
 import type { SetRow } from "../db/workoutRepo";
 import { effectiveOf, kindOf, type SetRowDraft } from "./workoutRows";
@@ -5,7 +6,8 @@ import { effectiveOf, kindOf, type SetRowDraft } from "./workoutRows";
 export const LIVE_MISSING_FEATURES = ["rest", "rir", "sleep", "readiness", "rpe", "equipment", "days"];
 export const trustedWorkingSet = (s: SetRow, allowsZero = false): boolean => !s.warmup && !s.tags.includes("drop") && (s.outlierStatus === "none" || s.outlierStatus === "confirmed") && s.durationS === null && s.distanceM === null && (allowsZero ? s.load >= 0 : s.load > 0) && s.reps > 0;
 export function nextAdaptiveRow(rows: SetRowDraft[]): SetRowDraft | undefined {
-  const next = rows.find(r => !r.saved);
+  // Placeholder warm-up rows sit above the working sets: skip them and look at the next working row.
+  const next = rows.find(r => !r.saved && !isAutoWarmupPlaceholder(r));
   return next && kindOf(next) !== "warmup" && kindOf(next) !== "drop" ? next : undefined;
 }
 /** The database does not record historic equipment or load convention. Missing inputs stay missing; RIR is never converted to RPE. */

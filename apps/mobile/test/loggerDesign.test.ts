@@ -38,7 +38,7 @@ describe("L-2 tick states", () => {
   it("not ready is hollow with no glyph; done has no border", () => {
     expect(row).toContain('state === "notReady" ? "transparent"');
     expect(row).toContain('state === "done" ? 0');
-    expect(row).toMatch(/state === "ready" \? <Icon name="check" color=\{p\.muted\} size=\{22\} \/> : null/);
+    expect(row).toMatch(/state === "ready" (\|\| \(placeholderWarmup && state === "notReady"\) )?\? <Icon name="check" color=\{p\.muted\} size=\{22\} \/> : null/);
   });
 });
 

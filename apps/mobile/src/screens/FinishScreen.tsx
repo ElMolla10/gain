@@ -14,7 +14,7 @@ import { useI18n } from "../i18n";
 import { buildCardModel, cardHtml, cardPaceLine, toCoachPayload } from "../logic/coachCard";
 import { sessionMilestones, type Milestone } from "../logic/sessionMilestones";
 import { pickHero, type SurfaceBadge } from "../logic/achievementSurface";
-import { formatWorkoutShareText, improvementLines, personalBestLines, workoutRecapStats } from "../logic/workoutRecap";
+import { formatWorkoutShareText, improvementLines, personalBestEntries, workoutRecapStats } from "../logic/workoutRecap";
 import { volumeText } from "../logic/liveSummary";
 import type { StringKey } from "../i18n/strings";
 import { space, type as ty, usePalette } from "../theme";
@@ -336,7 +336,7 @@ export function FinishScreen() {
   const afterSheet = (run: () => void) => setTimeout(run, SHEET_CLOSE_MS);
   const noSets = summary.totals.counted === 0 && summary.totals.warmups === 0 && summary.totals.unconfirmed === 0;
   const improvements = improvementLines(summary, lang, unit);
-  const pbLines = personalBestLines(summary, lang, unit);
+  const pbLines = personalBestEntries(summary, lang, unit);
   const stats = detail ? workoutRecapStats(detail, summary) : null;
   const statCells = finishStatCells({
     sets: summary.totals.counted, exercises: summary.totals.exercises,
@@ -389,7 +389,8 @@ export function FinishScreen() {
           </View>
           <View style={{ gap: space.xs }}>
             {pbLines.map((line, i) => (
-              <AppText key={i} style={{ fontSize: ty.body, fontWeight: i === 0 ? "600" : "400" }}>{line}</AppText>
+              // One line per exercise: the name emphasised, the value in plain weight.
+              <AppText key={i} style={{ fontSize: ty.body, fontWeight: "400" }}><AppText style={{ fontSize: ty.body, fontWeight: "600" }}>{line.name}</AppText>{": " + line.value}</AppText>
             ))}
             {milestones.map((line, i) => (
               <AppText key={`m${i}`} style={{ color: p.muted, fontSize: ty.label }}>{line}</AppText>

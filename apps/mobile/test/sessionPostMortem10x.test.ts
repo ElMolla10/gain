@@ -163,8 +163,8 @@ describe("Page 7: Workout Post-Mortem & Heavy Chronicle 10x Components", () => {
       expect(allTexts).toContain("4");
       expect(allTexts).toContain("+1 warmups");
 
-      // PRs: 2
-      expect(allTexts).toContain("⭐ 2");
+      // PRs: 1 exercise with a personal best (it hit 2 kinds of record)
+      expect(allTexts).toContain("⭐ 1");
 
       // Apex Lift: 100 kg x 5 on Barbell Bench Press
       expect(allTexts).toContain("APEX LIFT OF SESSION");

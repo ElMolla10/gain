@@ -18,7 +18,7 @@ export function workoutRecapStats(detail: SessionDetail, summary: SessionSummary
     sets: summary.totals.counted,
     volumeKg,
     durationMinutes: sessionMinutes(detail.startedAt, detail.finishedAt, detail.imported, detail.pausedMs),
-    personalBests: summary.totals.records,
+    personalBests: personalBestExercises(summary).length,
   };
 }
 
@@ -27,29 +27,44 @@ export function estimateKg(kg: number, unit: Unit): number {
   return unit === "kg" ? Math.round(kg * 2) / 2 : unitToKg(Math.round(kgToUnit(kg, "lb")), "lb");
 }
 
+/** Exercises of this session that set at least one personal best (one per exercise, however many kinds of record it hit). */
+export function personalBestExercises(summary: SessionSummary): SessionSummary["exercises"] {
+  return summary.exercises.filter(ex => !ex.firstTime && !!ex.top && ex.records.length > 0);
+}
+
+/** One personal best per exercise, split so the name can be emphasised and the value stays plain. */
+export interface PersonalBestLine { name: string; value: string }
+
 /**
- * Personal-best lines. On screen (default) loads keep their isolates and no-break spaces (S-1); `plain` strips the isolates for the
- * plain-text share message.
+ * Personal-best lines, one per exercise. On screen (default) loads keep their isolates and no-break spaces (S-1); plain strips the
+ * isolates for the plain-text share message.
+ * - heaviest load and estimated max: "16 kg (est. max 20.5 kg)"; only the heaviest load: "16 kg"; only the estimated max: "est. max 20.5 kg".
+ * - Other kinds of record (most reps at a load, heaviest N-rep set, longest hold) keep their own wording, joined on the same line.
  */
-export function personalBestLines(summary: SessionSummary, lang: Lang, unit: Unit, opts: { plain?: boolean } = {}): string[] {
-  const strip = (s: string) => (opts.plain ? s.replace(/[\u2066-\u2069]/g, "") : s);
+export function personalBestEntries(summary: SessionSummary, lang: Lang, unit: Unit, opts: { plain?: boolean } = {}): PersonalBestLine[] {
+  const strip = (s: string) => (opts.plain ? s.replace(/[⁦-⁩]/g, "") : s);
   const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => strip(translate(lang, key, params));
   const fmt = (kg: number) => strip(formatLoad(kg, lang, unit));
-  return summary.exercises.flatMap(ex => {
-    if (ex.firstTime || !ex.top) return [];
+  return personalBestExercises(summary).flatMap(ex => {
     const name = lang === "ar" ? ex.nameAr : ex.nameEn;
-    return ex.records.map(record => {
-      if (record === "load") return `${name} — ${t("finish.record.load", { load: fmt(ex.top!.load) })}`;
-      if (record === "reps_at_load") return `${name} — ${t("finish.record.reps", { load: fmt(ex.top!.load), reps: ex.top!.reps })}`;
-      if (record === "rep" && ex.repPr) return `${name} — ${t("finish.record.rep", { load: fmt(ex.repPr.load), reps: ex.repPr.reps })}`;
-      if (record === "e1rm" && ex.estimated1rm != null) return `${name} — ${t("finish.record.e1rm", { load: fmt(estimateKg(ex.estimated1rm, unit)) })}`;
-      if (record === "quantity_at_load" && ex.top?.quantity !== undefined && ex.measure) {
-        const q = quantityText(ex.top.quantity, ex.measure, { s: t("qty.s"), m: t("qty.m") });
-        return `${name} — ${ex.top.load > 0 ? t("finish.record.quantity", { load: fmt(ex.top.load), q }) : t("finish.record.quantityBare", { q })}`;
-      }
-      return "";
-    }).filter(Boolean);
+    const has = (k: string) => (ex.records as string[]).includes(k);
+    const est = has("e1rm") && ex.estimated1rm != null ? t("finish.pb.estMax", { load: fmt(estimateKg(ex.estimated1rm, unit)) }) : null;
+    const parts: string[] = [];
+    if (has("load")) parts.push(est ? t("finish.pb.loadWithEst", { load: fmt(ex.top!.load), est }) : fmt(ex.top!.load));
+    else if (est) parts.push(est);
+    if (has("reps_at_load")) parts.push(t("finish.record.reps", { load: fmt(ex.top!.load), reps: ex.top!.reps }));
+    if (has("rep") && ex.repPr) parts.push(t("finish.record.rep", { load: fmt(ex.repPr.load), reps: ex.repPr.reps }));
+    if (has("quantity_at_load") && ex.top?.quantity !== undefined && ex.measure) {
+      const q = quantityText(ex.top.quantity, ex.measure, { s: t("qty.s"), m: t("qty.m") });
+      parts.push(ex.top.load > 0 ? t("finish.record.quantity", { load: fmt(ex.top.load), q }) : t("finish.record.quantityBare", { q }));
+    }
+    return parts.length ? [{ name, value: parts.join(" · ") }] : [];
   });
+}
+
+/** Personal-best lines as plain strings, "Name: value", one per exercise. */
+export function personalBestLines(summary: SessionSummary, lang: Lang, unit: Unit, opts: { plain?: boolean } = {}): string[] {
+  return personalBestEntries(summary, lang, unit, opts).map(({ name, value }) => name + ": " + value);
 }
 
 /** Human-readable, plain-text workout sharing. All data stays on-device until the user opens the system share sheet. */

@@ -11,6 +11,7 @@ import { beatLast } from "../logic/beatLast";
 import { previousCellText } from "../logic/bidiText";
 import { parseLoadInput, parseRepsInput } from "../logic/setInput";
 import { effectiveOf, kindOf, rowCanLog, type SetRowDraft, type editRow } from "../logic/workoutRows";
+import { isAutoWarmupPlaceholder } from "../logic/warmups";
 import { pendingInputs, tickState } from "../logic/setRowState";
 import { radius, space, type as ty, useLogPalette } from "../theme";
 import { AppText } from "../ui";
@@ -60,6 +61,8 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
   const loadMode = loadInputMode(ex, effectiveOf(row).load);
   const loadLabel = t(loadMode === "assistance" ? "workout.current.assistance" : ex.setup === "bodyweight_plus_added" ? "workout.current.addedWeight" : "workout.load");
   const done = row.saved && !row.dirty;
+  // Auto warm-up rows: gray and faded until logged, so they read as a hint, not as done. A logged warm-up stays slightly muted.
+  const placeholderWarmup = isAutoWarmupPlaceholder(row);
   const canTick = rowCanLog(row);
   const state = tickState(row, canTick);
   const pending = pendingInputs(row);
@@ -154,7 +157,7 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
   // Tick states (L-2): hollow = not ready, field = ready, SOLID = done (inverted check), accent ring + pencil = edited after save.
   const tickFill = state === "done" ? p.doneSolid : state === "notReady" ? "transparent" : p.field;
   const tickBorderWidth = state === "done" ? 0 : state === "edited" || (state === "ready" && current) ? 2 : 1.5;
-  const tickBorderColor = state === "edited" || (state === "ready" && current) ? p.accent : p.edge;
+  const tickBorderColor = placeholderWarmup ? p.muted : state === "edited" || (state === "ready" && current) ? p.accent : p.edge;
   const tick = (
     <View style={colTick}>
       <Pressable
@@ -167,12 +170,12 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
         onPress={() => { if (done) { haptics.untick(); onUntick(row); } else { haptics.tick(); onLog(row); } }}
         style={({ pressed }) => ({ width: 48, height: 48, borderRadius: radius.button, alignItems: "center", justifyContent: "center", backgroundColor: tickFill, borderWidth: tickBorderWidth, borderColor: tickBorderColor, opacity: busy ? 0.6 : pressed ? 0.7 : 1 })}
       >
-        {state === "edited" ? <Icon name="edit" color={p.accent} size={20} /> : state === "done" ? <Icon name="check" color={p.onDoneSolid} size={22} /> : state === "ready" ? <Icon name="check" color={p.muted} size={22} /> : null}
+        {state === "edited" ? <Icon name="edit" color={p.accent} size={20} /> : state === "done" ? <Icon name="check" color={p.onDoneSolid} size={22} /> : state === "ready" || (placeholderWarmup && state === "notReady") ? <Icon name="check" color={p.muted} size={22} /> : null}
       </Pressable>
     </View>
   );
   return (
-    <View key={row.key} style={{ backgroundColor: bg }}>
+    <View key={row.key} testID={placeholderWarmup ? "warmup-placeholder" : undefined} style={{ backgroundColor: bg, opacity: placeholderWarmup ? 0.48 : row.saved && row.warmup ? 0.78 : 1 }}>
       {stacked ? (
         // Large text (L-8): set | kg | reps | tick stay on ONE line (the tick beside the values it confirms); Previous is a caption above
         // the kg box. Column heads are shown once per exercise, not per row.

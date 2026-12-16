@@ -162,6 +162,8 @@ export interface ExerciseState {
   superset: string | null;
   /** Working sets shown for this slot today when it differs from the program (a swap part-way through the exercise). Null = as programmed. */
   setCap: number | null;
+  /** The lifter added the warm-up rows for this exercise in this workout (menu "Add warm-ups"). */
+  warmupsAdded: boolean;
 }
 
 export class ExerciseAlreadyInWorkout extends Error {
@@ -594,11 +596,11 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
 
   // ---- per-workout changes to a program slot (remove / replace / note / rest timer) ----------------------
   async function listExerciseState(sessionId: string): Promise<ExerciseState[]> {
-    const rows = await db.all<{ slot_exercise_id: string; removed: number; replaced_by: string | null; note: string | null; rest_off: number; added: number; position: number | null; superset_group: string | null; set_cap: number | null }>(
-      "SELECT slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL ORDER BY position, created_at",
+    const rows = await db.all<{ slot_exercise_id: string; removed: number; replaced_by: string | null; note: string | null; rest_off: number; added: number; position: number | null; superset_group: string | null; set_cap: number | null; warmups_added: number }>(
+      "SELECT slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap, warmups_added FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL ORDER BY position, created_at",
       [sessionId],
     );
-    return rows.map((r) => ({ slot: r.slot_exercise_id, removed: r.removed === 1, replacedBy: r.replaced_by, note: r.note ?? "", restOff: r.rest_off === 1, added: r.added === 1, position: r.position, superset: r.superset_group, setCap: r.set_cap }));
+    return rows.map((r) => ({ slot: r.slot_exercise_id, removed: r.removed === 1, replacedBy: r.replaced_by, note: r.note ?? "", restOff: r.rest_off === 1, added: r.added === 1, position: r.position, superset: r.superset_group, setCap: r.set_cap, warmupsAdded: r.warmups_added === 1 }));
   }
 
   async function patchExerciseState(sessionId: string, slot: string, patch: Partial<Omit<ExerciseState, "slot">>): Promise<void> {
@@ -606,8 +608,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     const cur = await db.get<{ id: string }>("SELECT id FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL", [sessionId, slot]);
     if (!cur) {
       await db.run(
-        "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [newId(), sessionId, slot, patch.removed ? 1 : 0, patch.replacedBy ?? null, patch.note ?? null, (patch.restOff ?? DEFAULT_EXERCISE_REST_OFF) ? 1 : 0, patch.added ? 1 : 0, patch.position ?? null, patch.superset ?? null, patch.setCap ?? null, t, t],
+        "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap, warmups_added, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [newId(), sessionId, slot, patch.removed ? 1 : 0, patch.replacedBy ?? null, patch.note ?? null, (patch.restOff ?? DEFAULT_EXERCISE_REST_OFF) ? 1 : 0, patch.added ? 1 : 0, patch.position ?? null, patch.superset ?? null, patch.setCap ?? null, patch.warmupsAdded ? 1 : 0, t, t],
       );
       return;
     }
@@ -621,6 +623,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     if (patch.position !== undefined) (sets.push("position = ?"), args.push(patch.position));
     if (patch.superset !== undefined) (sets.push("superset_group = ?"), args.push(patch.superset));
     if (patch.setCap !== undefined) (sets.push("set_cap = ?"), args.push(patch.setCap));
+    if (patch.warmupsAdded !== undefined) (sets.push("warmups_added = ?"), args.push(patch.warmupsAdded ? 1 : 0));
     if (sets.length === 0) return;
     await db.run(`UPDATE session_exercise SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`, [...args, t, cur.id]);
   }
@@ -654,7 +657,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     if (logged.length > 0) throw new ExerciseHasSets();
     if (withExerciseId && (await listExerciseState(sessionId)).some((s) => s.added && s.slot === withExerciseId)) throw new ExerciseAlreadyInWorkout();
     if (!permanent || withExerciseId === null) {
-      await patchExerciseState(sessionId, slot, { replacedBy: withExerciseId, removed: false });
+      // A different exercise: warm-ups the lifter added for the old one do not carry over.
+      await patchExerciseState(sessionId, slot, { replacedBy: withExerciseId, removed: false, warmupsAdded: false });
       return;
     }
     await db.transaction(async () => {
@@ -681,7 +685,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
         [sessionId, slot],
       );
       if (row) {
-        await db.run("UPDATE session_exercise SET slot_exercise_id = ?, replaced_by = NULL, removed = 0, updated_at = ? WHERE id = ?", [
+        await db.run("UPDATE session_exercise SET slot_exercise_id = ?, replaced_by = NULL, removed = 0, warmups_added = 0, updated_at = ? WHERE id = ?", [
           withExerciseId,
           t,
           row.id,
@@ -744,9 +748,10 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
       const stateMap = Object.fromEntries(states.map((st) => [st.slot, st]));
       const before = orderSlots(programme, stateMap);
       const original = stateMap[slot];
-      if (logged.length === 0) await patchExerciseState(sessionId, slot, { removed: true });
-      else await patchExerciseState(sessionId, slot, { setCap: kept });
-      await patchExerciseState(sessionId, withExerciseId, { added: true, removed: false, setCap: remaining, superset: original?.superset ?? null, ...(mine ? {} : { position: before.length + 1 }) });
+      // Warm-ups added for the original do not carry over to the replacement (and the original starts clean if it is restored).
+      if (logged.length === 0) await patchExerciseState(sessionId, slot, { removed: true, warmupsAdded: false });
+      else await patchExerciseState(sessionId, slot, { setCap: kept, warmupsAdded: false });
+      await patchExerciseState(sessionId, withExerciseId, { added: true, removed: false, warmupsAdded: false, setCap: remaining, superset: original?.superset ?? null, ...(mine ? {} : { position: before.length + 1 }) });
       const order = before.filter((x) => x !== withExerciseId);
       order.splice(Math.max(0, order.indexOf(slot)) + 1, 0, withExerciseId);
       const visible = logged.length === 0 ? order.filter((x) => x !== slot) : order;

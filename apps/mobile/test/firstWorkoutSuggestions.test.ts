@@ -81,12 +81,21 @@ function render() {
   host.effects.splice(0).forEach(effect => effect());
   return result;
 }
+// Automatic placeholder warm-up rows now sit above the working sets; these tests index the working sets.
+const isPlaceholder = (r: { key: string; saved: boolean }) => !r.saved && /:awu\d+$/.test(r.key);
 function ready(): WorkoutSession {
   const result = render();
   expect(result.phase).toBe("ready");
   if (result.phase !== "ready") throw new Error("session is not ready");
-  return result;
-}
+  return {
+    ...result,
+    rows: Object.fromEntries(Object.entries(result.rows).map(([id, list]) => [id, list.filter(r => !isPlaceholder(r))])),
+    exerciseProps: ((...args: Parameters<WorkoutSession["exerciseProps"]>) => {
+      const props = result.exerciseProps(...args);
+      return props ? { ...props, list: props.list.filter(r => !isPlaceholder(r)) } : props;
+    }) as WorkoutSession["exerciseProps"],
+  };
+};
 
 const settleAll = async () => {
   for (let n = 0; n < 3; n++) {

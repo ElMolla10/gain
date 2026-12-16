@@ -3,7 +3,7 @@ import { RETURN_PLAN_KEY, canProgressReturn, comebackLoad, comebackPrefill, come
 import { estimateDayMinutes } from "../src/logic/duration";
 import { freshDb } from "./helpers";
 import { initialRows, editRow, rowLabels, type SetRowDraft, type Prefill } from "../src/logic/workoutRows";
-import { syncAutoWarmups, autoWarmupKey, autoWarmupsFirst } from "../src/logic/warmups";
+import { restoreAutoWarmups, refreshAutoWarmups, autoWarmupKey, autoWarmupsFirst } from "../src/logic/warmups";
 import { applyLiveTarget } from "../src/logic/liveAdaptation";
 
 const barbell = { equipment: "barbell" as const, loads: [20, 40, 50, 60, 70, 80] };
@@ -199,33 +199,42 @@ describe("Feeling tired: left out of progression", () => {
   });
 });
 
-describe("automatic placeholder warm-up rows", () => {
+describe("menu-added placeholder warm-up rows", () => {
   const sid = "s1", ex = "bench";
   const blank = (key: string, ghost = 60): SetRowDraft => ({ key, load: null, reps: null, rir: null, warmup: false, tags: [], saved: false, dirty: false, ghostLoad: ghost, ghostReps: 8 });
 
   it("puts the computed warm-ups above the working rows as unsaved warm-up placeholders with ghost values", () => {
-    const out = syncAutoWarmups([blank("a"), blank("b")], [{ load: 20, reps: 10 }, { load: 30, reps: 5 }], sid, ex);
+    const out = restoreAutoWarmups([blank("a"), blank("b")], [{ load: 20, reps: 10 }, { load: 30, reps: 5 }], sid, ex);
     expect(out.map(r => r.key)).toEqual([autoWarmupKey(sid, ex, 0), autoWarmupKey(sid, ex, 1), "a", "b"]);
     expect(out.slice(0, 2).every(r => r.warmup && !r.saved)).toBe(true);
     expect(out.slice(0, 2).map(r => [r.ghostLoad, r.ghostReps])).toEqual([[20, 10], [30, 5]]);
     expect(rowLabels(out)).toEqual(["W", "W", "1", "2"]);
   });
 
-  it("recomputes ghosts when the working load changes, and returns the same list when nothing changed", () => {
-    const first = syncAutoWarmups([blank("a")], [{ load: 30, reps: 5 }], sid, ex);
-    expect(syncAutoWarmups(first, [{ load: 30, reps: 5 }], sid, ex)).toBe(first);
-    const eased = syncAutoWarmups(first, [{ load: 25, reps: 5 }], sid, ex);
-    expect(eased[0]!.ghostLoad).toBe(25);
+  it("on reopen, skips the steps already logged as warm-ups and never adds a step twice", () => {
+    const logged = { ...blank(autoWarmupKey(sid, ex, 0)), saved: true, warmup: true, load: 20, reps: 10 };
+    const out = restoreAutoWarmups([logged, blank("a")], [{ load: 20, reps: 10 }, { load: 30, reps: 5 }], sid, ex);
+    expect(out.map(r => r.key)).toEqual([logged.key, autoWarmupKey(sid, ex, 1), "a"]);
+    expect(restoreAutoWarmups(out, [{ load: 20, reps: 10 }, { load: 30, reps: 5 }], sid, ex)).toBe(out);
   });
 
-  it("removes unlogged placeholders when there is no offer, but keeps one the lifter typed into", () => {
-    const first = syncAutoWarmups([blank("a")], [{ load: 20, reps: 10 }, { load: 30, reps: 5 }], sid, ex);
-    expect(syncAutoWarmups(first, null, sid, ex).map(r => r.key)).toEqual(["a"]);
+  it("refreshes ghosts of the placeholders on screen when the working load changes, returns the same list when nothing changed, and never puts back a deleted one", () => {
+    const first = restoreAutoWarmups([blank("a")], [{ load: 20, reps: 10 }, { load: 30, reps: 5 }], sid, ex);
+    expect(refreshAutoWarmups(first, [{ load: 20, reps: 10 }, { load: 30, reps: 5 }], sid, ex)).toBe(first);
+    const eased = refreshAutoWarmups(first, [{ load: 20, reps: 10 }, { load: 25, reps: 5 }], sid, ex);
+    expect(eased.slice(0, 2).map(r => r.ghostLoad)).toEqual([20, 25]);
+    const oneDeleted = eased.filter((_, i) => i !== 0);
+    expect(refreshAutoWarmups(oneDeleted, [{ load: 20, reps: 10 }, { load: 25, reps: 5 }], sid, ex).map(r => r.key)).toEqual([autoWarmupKey(sid, ex, 1), "a"]);
+  });
+
+  it("removes unlogged placeholders when warm-ups are not added (or removed)", () => {
+    const first = restoreAutoWarmups([blank("a")], [{ load: 20, reps: 10 }, { load: 30, reps: 5 }], sid, ex);
+    expect(refreshAutoWarmups(first, null, sid, ex).map(r => r.key)).toEqual(["a"]);
     const typed = first.map((r, i) => (i === 1 ? { ...r, load: 32 } : r));
-    expect(syncAutoWarmups(typed, null, sid, ex).map(r => r.key)).toEqual([autoWarmupKey(sid, ex, 1), "a"]);
+    expect(refreshAutoWarmups(typed, null, sid, ex).map(r => r.key)).toEqual(["a"]);
   });
 
-  it("keeps logged auto warm-ups on top after a reload", () => {
+  it("keeps logged warm-ups on top after a reload", () => {
     const logged = { ...blank(autoWarmupKey(sid, ex, 0)), saved: true, warmup: true, load: 20, reps: 10 };
     const out = autoWarmupsFirst([blank("a"), logged]);
     expect(out.map(r => r.key)).toEqual([logged.key, "a"]);

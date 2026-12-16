@@ -763,9 +763,6 @@ describe("compact logger direct entry", () => {
     await vi.waitFor(async () => expect((await c.workout.listSessionSets(s.loaded.sessionId)).map(x => [x.id, x.load, x.reps])).toEqual([[key, 67.5, 8]]));
     s = ready();
     expect(s.rows[ex.exerciseId]!.find(row => row.key === firstKey)!.saved).toBe(false);
-    // A later working set is logged, so the unlogged placeholders are skipped: the dock goes to set 1, the next working set.
-    const real = ready(false).rows[ex.exerciseId]!;
-    expect(real.some(isPlaceholder)).toBe(true);
     expect(s.dock.rowKey).toBe(firstKey);
   });
   it("logs exactly the displayed effective values while the keyboard is open", async () => {
@@ -958,50 +955,114 @@ describe("Feeling tired (same as the details panel's Unusually fatigued)", () =>
   });
 });
 
-describe("automatic warm-up rows in the logger", () => {
+describe("warm-up rows added from the exercise menu", () => {
   const placeholders = (s: WorkoutSession, id: string) => s.rows[id]!.filter(r => !r.saved && /:awu\d+$/.test(r.key));
+  const isWorkRow = (r: { warmup: boolean; tags?: readonly string[] }) => !r.warmup && !(r.tags ?? []).includes("drop");
+  const reopen = async () => {
+    host.values.forEach(v => v?.cleanup?.());
+    host.values = []; host.effects = [];
+    render();
+    await vi.waitFor(() => { ready(); });
+    await settle();
+  };
+  const settle = async () => { for (let n = 0; n < 4; n++) { await vi.advanceTimersByTimeAsync(1); render(); } };
+  /** Tap "Add warm-ups" in the exercise menu and wait for the gray rows. */
+  const addWarmups = async (i = 0) => {
+    const s = ready(false); const ex = s.shown[i]!;
+    const item = s.warmupMenuFor(ex);
+    expect(item?.mode).toBe("add");
+    item!.onPress();
+    await vi.waitFor(async () => { await settle(); expect(placeholders(ready(false), ex.exerciseId).length).toBeGreaterThan(0); });
+    return ex;
+  };
 
-  it("appear on their own above the working sets, are not saved, and don't count in planned sets", async () => {
+  it("no warm-up rows by default; the menu offers Add warm-ups, and tapping it puts the gray placeholders above the working sets at once, unsaved", async () => {
     const c = await fixture();
-    const s = ready(false); const ex = s.shown[0]!;
-    const list = s.rows[ex.exerciseId]!;
+    await settle();
+    let s = ready(false);
+    for (const ex of s.shown) expect(placeholders(s, ex.exerciseId)).toHaveLength(0);
+    const ex = s.shown[0]!;
+    expect(s.warmupMenuFor(ex)?.mode).toBe("add");
+    const before = s.rows[ex.exerciseId]!.length;
+    await addWarmups();
+    s = ready(false);
     const wu = placeholders(s, ex.exerciseId);
-    expect(wu.length).toBeGreaterThan(0);
+    const list = s.rows[ex.exerciseId]!;
     expect(list.slice(0, wu.length)).toEqual(wu);
-    expect(wu.every(r => r.warmup && r.load === null && r.ghostLoad !== null)).toBe(true);
+    expect(list.length).toBe(before + wu.length);
+    expect(wu.every(r => r.warmup && r.load === null && r.reps === null && r.ghostLoad !== null)).toBe(true);
     expect(await c.workout.listSessionSets(s.loaded.sessionId, ex.exerciseId)).toHaveLength(0);
     expect(plannedWorkRows(s.rows, [ex.exerciseId])).toBe(list.length - wu.length);
+    expect(s.warmupMenuFor(ex)?.mode).toBe("remove");
+    // Other exercises are untouched.
+    for (const other of s.shown.slice(1)) expect(placeholders(s, other.exerciseId)).toHaveLength(0);
   });
 
-  it("logging a warm-up saves it with warmup=true and keeps it on top; the rest stay unlogged", async () => {
+  it("the choice survives a reopen of the in-progress workout; Remove warm-ups clears the rows and the choice", async () => {
     const c = await fixture();
-    let s = ready(false); const ex = s.shown[0]!;
+    const ex = await addWarmups();
+    const wu = placeholders(ready(false), ex.exerciseId).map(r => r.key);
+    const sid = ready(false).loaded.sessionId;
+    await reopen();
+    expect(ready(false).loaded.sessionId).toBe(sid);
+    expect(placeholders(ready(false), ex.exerciseId).map(r => r.key)).toEqual(wu);
+    const item = ready(false).warmupMenuFor(ready(false).shown[0]!);
+    expect(item?.mode).toBe("remove");
+    item!.onPress();
+    await vi.waitFor(async () => { await settle(); expect(placeholders(ready(false), ex.exerciseId)).toHaveLength(0); });
+    expect(ready(false).warmupMenuFor(ready(false).shown[0]!)?.mode).toBe("add");
+    await reopen();
+    expect(placeholders(ready(false), ex.exerciseId)).toHaveLength(0);
+    expect((await c.workout.listExerciseState(sid)).find(x => x.slot === ex.slot)?.warmupsAdded ?? false).toBe(false);
+  });
+
+  it("logging a warm-up saves it with warmup=true and keeps it on top; the rest stay unlogged; it is left out of the set counter", async () => {
+    const c = await fixture();
+    const ex = await addWarmups();
+    let s = ready(false);
     const wu = placeholders(s, ex.exerciseId);
+    const planned = plannedWorkRows(s.rows, [ex.exerciseId]);
     await s.logRow(ex, wu[0]!);
     await vi.waitFor(() => { expect(ready(false).rows[ex.exerciseId]![0]!.saved).toBe(true); });
+    await settle();
     s = ready(false);
     const first = s.rows[ex.exerciseId]![0]!;
     expect(first.key).toBe(wu[0]!.key);
     expect(first.warmup).toBe(true);
+    expect(placeholders(s, ex.exerciseId).map(r => r.key)).toEqual(wu.slice(1).map(r => r.key));
     const saved = await c.workout.listSessionSets(s.loaded.sessionId, ex.exerciseId);
     expect(saved.map(x => [x.id, x.warmup])).toEqual([[wu[0]!.key, true]]);
+    expect(plannedWorkRows(s.rows, [ex.exerciseId])).toBe(planned);
+    // Reopen: the logged warm-up stays on top and the unlogged steps come back, none twice.
+    await reopen();
+    const after = ready(false).rows[ex.exerciseId]!;
+    expect(after[0]!.key).toBe(wu[0]!.key);
+    expect(placeholders(ready(false), ex.exerciseId).map(r => r.key)).toEqual(wu.slice(1).map(r => r.key));
   });
 
-  it("a logged working set leaves the unlogged warm-up rows in place", async () => {
+  it("a logged working set leaves the unlogged warm-up rows in place; after it, Add warm-ups is no longer offered", async () => {
     await fixture();
-    let s = ready(false); const ex = s.shown[0]!;
+    const ex = await addWarmups();
+    let s = ready(false);
     const wu = placeholders(s, ex.exerciseId);
     const work = s.rows[ex.exerciseId]!.find(r => !r.warmup)!;
     await s.logRow(ex, work);
     await vi.waitFor(() => { expect(ready(false).rows[ex.exerciseId]!.some(r => r.key === work.key && r.saved)).toBe(true); });
+    await settle();
     s = ready(false);
     expect(placeholders(s, ex.exerciseId).map(r => r.key)).toEqual(wu.map(r => r.key));
     expect(s.rows[ex.exerciseId]!.slice(0, wu.length).map(r => r.key)).toEqual(wu.map(r => r.key));
+    const other = s.shown[1]!;
+    const otherWork = s.rows[other.exerciseId]!.find(isWorkRow)!;
+    await s.logRow(other, otherWork);
+    await vi.waitFor(() => { expect(ready(false).rows[other.exerciseId]!.some(r => r.key === otherWork.key && r.saved)).toBe(true); });
+    expect(ready(false).warmupMenuFor(ready(false).shown[1]!)).toBeNull();
   });
 
   it("Delete Set removes the last working set, never a warm-up", async () => {
     await fixture();
-    const s = ready(false); const ex = s.shown[0]!;
+    const ex = await addWarmups();
+    const s = ready(false);
     const before = s.rows[ex.exerciseId]!;
     const wuCount = placeholders(s, ex.exerciseId).length;
     s.exerciseProps(ex, 0)!.onDeleteLastSet!();
@@ -1013,24 +1074,24 @@ describe("automatic warm-up rows in the logger", () => {
 
   it("Finish does not warn about unlogged placeholder warm-ups", async () => {
     await fixture();
+    await addWarmups();
     const s = ready(false);
     s.askFinish(s.loaded);
     const calls = native.alert.mock.calls.map(c => String(c[1] ?? ""));
     expect(calls.join(" ")).not.toMatch(/unlogged|not logged/i);
   });
 
-  const isWorkRow = (r: { warmup: boolean; tags?: readonly string[] }) => !r.warmup && !(r.tags ?? []).includes("drop");
-
   it("focus: with no working set logged, Log set and the dock land on the first unlogged warm-up; after a working set, they skip them", async () => {
     await fixture();
-    let s = ready(false); const ex = s.shown[0]!;
+    const ex = await addWarmups();
+    let s = ready(false);
     const wu = placeholders(s, ex.exerciseId);
-    expect(wu.length).toBeGreaterThan(0);
     expect(s.current?.key).toBe(wu[0]!.key);
     expect(s.dock.rowKey).toBe(wu[0]!.key);
     const work = s.rows[ex.exerciseId]!.filter(isWorkRow);
     await s.logRow(ex, work[0]!);
     await vi.waitFor(() => { expect(ready(false).rows[ex.exerciseId]!.some(r => r.key === work[0]!.key && r.saved)).toBe(true); });
+    await settle();
     s = ready(false);
     expect(placeholders(s, ex.exerciseId).length).toBeGreaterThan(0);
     expect(s.current?.key).toBe(work[1]!.key);
@@ -1039,10 +1100,10 @@ describe("automatic warm-up rows in the logger", () => {
 
   it("focus: unlogged placeholder warm-ups never make the exercise unfinished", async () => {
     await fixture();
+    const a = await addWarmups();
     const s = ready(false);
     expect(s.shown.length).toBeGreaterThan(1);
-    const [a, b] = [s.shown[0]!, s.shown[1]!];
-    expect(placeholders(s, a.exerciseId).length).toBeGreaterThan(0);
+    const b = s.shown[1]!;
     const workA = s.rows[a.exerciseId]!.filter(x => !x.saved && isWorkRow(x));
     for (const r of workA) await ready(false).logRow(a, r);
     await vi.waitFor(() => { expect(ready(false).current?.exId).toBe(b.exerciseId); });
@@ -1052,17 +1113,48 @@ describe("automatic warm-up rows in the logger", () => {
 
   it("Feeling tired toggled re-computes the placeholder warm-ups from the eased working load", async () => {
     await fixture();
-    let s = ready(false); const ex = s.shown[0]!;
+    const ex = await addWarmups();
+    let s = ready(false);
     const wuBefore = placeholders(s, ex.exerciseId).map(r => [r.ghostLoad, r.ghostReps]);
     const workBefore = s.rows[ex.exerciseId]!.filter(isWorkRow)[0]!.ghostLoad!;
-    expect(wuBefore.length).toBeGreaterThan(0);
     await s.setTired(true);
     await vi.waitFor(() => { expect(ready(false).loaded.tired).toBe(true); });
+    await settle();
     s = ready(false);
     const workAfter = s.rows[ex.exerciseId]!.filter(isWorkRow)[0]!.ghostLoad!;
     expect(workAfter).toBeLessThan(workBefore);
     const wuAfter = placeholders(s, ex.exerciseId);
     expect(wuAfter.every(r => r.ghostLoad! < workAfter)).toBe(true);
     expect(wuAfter.map(r => [r.ghostLoad, r.ghostReps])).not.toEqual(wuBefore);
+  });
+
+  it("replacing the exercise clears its added warm-ups", async () => {
+    const c = await fixture();
+    const ex = await addWarmups();
+    const s = ready(false);
+    const sid = s.loaded.sessionId;
+    const lib = await c.programmes.listExercises();
+    const inDay = new Set(s.loaded.slots.map(x => x.exerciseId));
+    const other = lib.find(e => !inDay.has(e.id) && e.measure === "reps")!;
+    await c.workout.replaceExercise(sid, ex.slot, ex.exerciseId, other.id, false);
+    expect((await c.workout.listExerciseState(sid)).find(x => x.slot === ex.slot)?.warmupsAdded).toBe(false);
+    await reopen();
+    const now = ready(false);
+    expect(now.shown[0]!.exerciseId).toBe(other.id);
+    expect(placeholders(now, other.id)).toHaveLength(0);
+  });
+
+  it("swapping the remaining sets to another exercise clears the added warm-ups", async () => {
+    const c = await fixture();
+    const ex = await addWarmups();
+    const s = ready(false);
+    const sid = s.loaded.sessionId;
+    const lib = await c.programmes.listExercises();
+    const inDay = new Set(s.loaded.slots.map(x => x.exerciseId));
+    const other = lib.find(e => !inDay.has(e.id) && e.measure === "reps")!;
+    await c.workout.swapRemainingSets(sid, ex.slot, ex.exerciseId, other.id, ex.sets);
+    const st = await c.workout.listExerciseState(sid);
+    expect(st.find(x => x.slot === ex.slot)?.warmupsAdded).toBe(false);
+    expect(st.find(x => x.slot === other.id)?.warmupsAdded).toBe(false);
   });
 });

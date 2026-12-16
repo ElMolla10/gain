@@ -55,7 +55,7 @@ import { pauseClock, resumeClock } from "../logic/workoutClock";
 import { attachLoads, resolveLoads } from "../db/exerciseGrid";
 import type { DayEx, Disp, ExInfo } from "../logic/workoutTypes";
 import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible, easeStageOf, reeaseRows, baseCountOf, type ReturnStage } from "../logic/returnToTraining";
-import { autoWarmupsFirst, isAutoWarmupKey, isAutoWarmupPlaceholder, syncAutoWarmups, warmupOffer, warmupsUsuallySkipped, isIsolationPattern } from "../logic/warmups";
+import { autoWarmupsFirst, isAutoWarmupKey, isAutoWarmupPlaceholder, refreshAutoWarmups, restoreAutoWarmups, warmupOffer, isIsolationPattern } from "../logic/warmups";
 
 /** Settings key holding one exercise's own kg / lb choice. */
 const exerciseUnitKey = (exerciseId: string) => `exercise_unit:${exerciseId}`;
@@ -67,7 +67,7 @@ const clock = (ms: number) => {
 
 // For a timed exercise the row's "reps" box holds seconds or metres (the database stores reps = 1 plus duration_s / distance_m).
 const toSaved = (s: SetRow) => ({ id: s.id, load: s.load, reps: s.durationS ?? s.distanceM ?? s.reps, rir: s.rir, warmup: s.warmup, tags: s.tags });
-const NO_STATE = (slot: string): ExerciseState => ({ slot, removed: false, replacedBy: null, note: "", restOff: DEFAULT_EXERCISE_REST_OFF, added: false, position: null, superset: null, setCap: null });
+const NO_STATE = (slot: string): ExerciseState => ({ slot, removed: false, replacedBy: null, note: "", restOff: DEFAULT_EXERCISE_REST_OFF, added: false, position: null, superset: null, setCap: null, warmupsAdded: false });
 
 /** Owns the active session, persistence, and exercise actions. */
 export const SET_DELETE_UNDO_MS = 5000;
@@ -525,8 +525,11 @@ export function useWorkoutSession() {
 
   async function dropRow(ex: Disp, row: SetRowDraft) {
     if (!loaded || loaded === "nogym" || busy) return;
-    // A removed placeholder warm-up stays removed for this session (it is recomputed on the next open only while nothing is logged).
-    if (isAutoWarmupPlaceholder(row)) dismissedWarmups.current[ex.exerciseId] = true;
+    // A placeholder warm-up deleted on its own stays deleted for this logger visit; the last one also clears "warm-ups added".
+    if (isAutoWarmupPlaceholder(row)) {
+      const left = (rows[ex.exerciseId] ?? []).filter((r) => isAutoWarmupPlaceholder(r) && r.key !== row.key).length;
+      if (left === 0) { removedWarmups.current[ex.exerciseId] = true; void setWarmupsAdded(ex, false).catch(() => undefined); }
+    }
     const list = rows[ex.exerciseId] ?? [];
     const index = list.findIndex((r) => r.key === row.key);
     if (index < 0) return;
@@ -634,6 +637,12 @@ export function useWorkoutSession() {
         setState(toast.cap.slot, { setCap: toast.cap.prev });
       }
       if (toast.row.saved) await reload(loaded.sessionId);
+      // Undo of the last placeholder warm-up brings the exercise's warm-ups back (the delete had cleared "warm-ups added").
+      const undoEx = shown.find((x) => x.exerciseId === toast.exId);
+      if (undoEx && isAutoWarmupPlaceholder(toast.row)) {
+        delete removedWarmups.current[undoEx.exerciseId];
+        await setWarmupsAdded(undoEx, true).catch((e) => diagnostics.record("warn", "undo warm-up", e));
+      }
       {
         const cur = rowsRef.current[toast.exId] ?? [];
         flushDraftRows(toast.exId, cur.some((x) => x.key === toast.row.key) ? cur : insertRowAt(cur, toast.index, toast.row));
@@ -898,29 +907,38 @@ export function useWorkoutSession() {
   }, [loaded, restRestored, exState, makeDisp, rows, selectedRow, preferredExercise, timer, lang, unit, t]);
   useWorkoutLiveActivity(activityProps, () => workout.getOpenSession().then(Boolean));
 
-  // Placeholder warm-up rows: shown automatically above the working sets while nothing is logged for the exercise, never saved until logged.
-  const dismissedWarmups = useRef<Record<string, boolean>>({});
+  // Placeholder warm-up rows: never shown on their own. They appear above the working sets only for an exercise whose menu item
+  // "Add warm-ups" was tapped (session_exercise.warmups_added), and are never saved until logged.
+  /** Warm-up placeholders the lifter deleted one by one in this logger visit: not put back until the logger is reopened. */
+  const removedWarmups = useRef<Record<string, boolean>>({});
+  /** The warm-ups `warmupOffer` gives this exercise now, from its first working row's load (typed, ghost or target). */
+  const warmupSetsFor = (ex: Disp, list: SetRowDraft[]): { load: number; reps: number }[] | null => {
+    if (!loaded || loaded === "nogym" || isTimed(ex.measure)) return null;
+    const info = loaded.info[ex.exerciseId];
+    if (!info) return null;
+    const firstWork = list.find((r) => !isAutoWarmupPlaceholder(r) && kindOf(r) !== "warmup" && kindOf(r) !== "drop");
+    const workingLoad = firstWork ? (firstWork.load ?? firstWork.ghostLoad) : info.prefill.load;
+    const offer = warmupOffer({ workingLoad, spec: ex.loadSpec ?? findSpec(loaded.gym, ex.equipment), setup: ex.setup, loggedToday: 0, isolation: isIsolationPattern(ex.pattern) });
+    return offer.kind === "offer" ? offer.sets : null;
+  };
+  /** Logged working sets of this exercise today (warm-ups and drop sets don't count): once one is logged, warm-ups are no longer offered. */
+  const loggedWorkingSets = (ex: Disp, list: SetRowDraft[]) => {
+    const isWork = (warmup: boolean, tags: readonly string[] | undefined) => !warmup && !(tags ?? []).includes("drop");
+    const fromRows = list.filter((r) => r.saved && isWork(r.warmup, r.tags)).length;
+    return fromRows || sets.filter((x) => x.exerciseId === ex.exerciseId && isWork(x.warmup, x.tags)).length;
+  };
+  const warmupsAddedFor = (ex: Disp) => !!stateRef.current[ex.slot]?.warmupsAdded;
   useEffect(() => {
     if (!loaded || loaded === "nogym") return;
     const sessionId = loaded.sessionId;
     const shown = shownExercises(loaded.slots, stateRef.current, makeDisp).shown;
     const plan = new Map<string, { load: number; reps: number }[] | null>();
-    shown.forEach((ex, position) => {
+    for (const ex of shown) {
       const list = rows[ex.exerciseId];
-      if (!list) return;
-      const info = loaded.info[ex.exerciseId];
-      const loggedAny = list.some((r) => r.saved) || sets.some((x) => x.exerciseId === ex.exerciseId);
-      // Something logged (a working set or a warm-up): leave the placeholder warm-ups exactly as they are. They never block anything.
-      if (loggedAny) return;
-      let wanted: { load: number; reps: number }[] | null = null;
-      if (!loggedAny && !dismissedWarmups.current[ex.exerciseId] && !isTimed(ex.measure) && !warmupsUsuallySkipped(position, ex.pattern) && info) {
-        const firstWork = list.find((r) => !isAutoWarmupPlaceholder(r) && kindOf(r) !== "warmup" && kindOf(r) !== "drop");
-        const workingLoad = firstWork ? (firstWork.load ?? firstWork.ghostLoad) : info.prefill.load;
-        const offer = warmupOffer({ workingLoad, spec: ex.loadSpec ?? findSpec(loaded.gym, ex.equipment), setup: ex.setup, loggedToday: 0, isolation: isIsolationPattern(ex.pattern) });
-        if (offer.kind === "offer") wanted = offer.sets;
-      }
-      plan.set(ex.exerciseId, wanted);
-    });
+      if (!list) continue;
+      if (!warmupsAddedFor(ex) || removedWarmups.current[ex.exerciseId]) { plan.set(ex.exerciseId, null); continue; }
+      plan.set(ex.exerciseId, warmupSetsFor(ex, list));
+    }
     if (plan.size === 0) return;
     setRows((prev) => {
       let changed = false;
@@ -928,13 +946,53 @@ export function useWorkoutSession() {
       for (const [id, wanted] of plan) {
         const list = prev[id];
         if (!list) continue;
-        const next = syncAutoWarmups(list, wanted, sessionId, id);
+        // Placeholders already on screen are only refreshed (a deleted one is not put back); none on screen means the logger was
+        // just opened, or "Add warm-ups" was just tapped: put the whole ladder there.
+        const onScreen = list.some(isAutoWarmupPlaceholder);
+        const loggedAny = list.some((r) => r.saved) || sets.some((x) => x.exerciseId === id);
+        // Something logged (a working set or a warm-up): placeholder warm-ups on screen stay exactly as they are.
+        const next = wanted === null || onScreen ? (onScreen && loggedAny && wanted !== null ? list : refreshAutoWarmups(list, wanted, sessionId, id))
+          : restoreAutoWarmups(list, wanted, sessionId, id);
         if (next !== list) { out[id] = next; changed = true; }
       }
       return changed ? out : prev;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, sets, loaded, exState, makeDisp]);
+
+  const setWarmupsAdded = async (ex: Disp, on: boolean) => {
+    if (!loaded || loaded === "nogym") return;
+    await workout.patchExerciseState(loaded.sessionId, ex.slot, { warmupsAdded: on });
+    stateRef.current = { ...stateRef.current, [ex.slot]: { ...(stateRef.current[ex.slot] ?? NO_STATE(ex.slot)), warmupsAdded: on } };
+    setState(ex.slot, { warmupsAdded: on });
+  };
+
+  /**
+   * The exercise menu's warm-up item. "remove" while the gray warm-up rows show; "add" when they don't and `warmupOffer` gives at
+   * least one warm-up for this exercise; null otherwise (nothing to offer).
+   */
+  const warmupMenuFor = (ex: Disp): { mode: "add" | "remove"; onPress: () => void } | null => {
+    if (!loaded || loaded === "nogym") return null;
+    const list = rows[ex.exerciseId] ?? [];
+    if (list.some(isAutoWarmupPlaceholder)) {
+      return { mode: "remove", onPress: () => {
+        removedWarmups.current[ex.exerciseId] = true;
+        const next = list.filter((r) => !isAutoWarmupPlaceholder(r));
+        setRows((r) => ({ ...r, [ex.exerciseId]: next }));
+        rowsRef.current = { ...rowsRef.current, [ex.exerciseId]: next };
+        saveDrafts();
+        if (selectedRow?.exId === ex.exerciseId && selectedRow.key && !next.some((r) => r.key === selectedRow.key)) setSelectedRow(null);
+        void setWarmupsAdded(ex, false).catch((e) => diagnostics.record("warn", "remove warm-ups", e));
+      } };
+    }
+    if (loggedWorkingSets(ex, list) > 0) return null;
+    const sets = warmupSetsFor(ex, list);
+    if (!sets || sets.length === 0) return null;
+    return { mode: "add", onPress: () => {
+      delete removedWarmups.current[ex.exerciseId];
+      void setWarmupsAdded(ex, true).catch((e) => diagnostics.record("warn", "add warm-ups", e));
+    } };
+  };
 
   if (loaded === null && loadError) return { phase: "error", retry: () => { setLoadError(false); setAttempt(n => n + 1); }, navigation } as const;
   if (loaded === null) return { phase: "loading", navigation } as const;
@@ -1367,7 +1425,7 @@ export function useWorkoutSession() {
     restore, unlogged, restFor, setTimer, reorderOpen,
     t, busy, reorderSaving, reorderGroups, namesBySlot,
     commitReorder, helpOpen, lang, unit, dockUnit: dockEx ? unitFor(dockEx.exerciseId) : unit,
-    logRow, patch, menuEx,
+    logRow, patch, menuEx, warmupMenuFor,
     setMenuFor, noteInputs, focus, setMachineFor, exState,
     startReplace, setSsFor, ssLabel, applySuperset, askRemove,
     machineEx, machineChoice, chooseMachineStep, kindFor, setKindFor,

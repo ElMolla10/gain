@@ -4,6 +4,7 @@
  */
 export const enWarmup = {
   "warm.add": "Add warm-ups",
+  "warm.remove": "Remove warm-ups",
   "warm.addAnyway": "Usually no warm-up needed here. Add anyway",
   "warm.title": "Warm-ups for {load}",
   "warm.note": "Built from today's target on standard loads. They are logged as warm-ups and never change your next target.",
@@ -19,6 +20,7 @@ export const enWarmup = {
 
 export const arWarmup: Record<keyof typeof enWarmup, string> = {
   "warm.add": "ضيف تسخين",
+  "warm.remove": "شيل التسخين",
   "warm.addAnyway": "غالباً مش محتاج تسخين هنا. ضيف برضو",
   "warm.title": "تسخين لـ {load}",
   "warm.note": "متحسوب من هدف النهارده على أوزان موجودة. بيتسجل كتسخين ومبيغيّرش هدفك الجاي.",

@@ -558,6 +558,16 @@ ALTER TABLE session ADD COLUMN tired INTEGER NOT NULL DEFAULT 0;
 `,
 });
 
+MIGRATIONS.push({
+  version: 25,
+  name: "warm-ups added by the lifter for one exercise in one session",
+  sql: `
+-- warmups_added: the lifter tapped "Add warm-ups" in this exercise's menu in this workout. Warm-up rows are never added on their own;
+-- while this is 1, the gray placeholder warm-ups show above the working sets, also after the logger is reopened. 0 = not added (or removed).
+ALTER TABLE session_exercise ADD COLUMN warmups_added INTEGER NOT NULL DEFAULT 0;
+`,
+});
+
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 /** The schema version the database is at and the one this app needs. `from` 0 = a brand-new database (nothing to protect). */

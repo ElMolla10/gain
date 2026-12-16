@@ -194,7 +194,7 @@ async function sectionProps(): Promise<Parameters<typeof WorkoutExerciseSection>
   return {
     ex: { ...ex, slot: ex.exerciseId }, position: 0, gym, list,
     info: { proposal, line, lineId, last: null, stored: null, prefill: { load: 60, reps: 8 } },
-    st: { slot: ex.exerciseId, removed: false, replacedBy: null, note: "", restOff: false, added: false, position: null, superset: null, setCap: null },
+    st: { slot: ex.exerciseId, removed: false, replacedBy: null, note: "", restOff: false, added: false, position: null, superset: null, setCap: null, warmupsAdded: false },
     exSets: [], outliers: {}, expanded: false, supersetLabel: "A", restDurationMs: 90000,
     busy: false,
     onOpenProgress: vi.fn(), onPatch: vi.fn(), onKind: vi.fn(), onAskDelete: vi.fn(), onDelete: vi.fn(), onLog: vi.fn(), onUntick: vi.fn(),

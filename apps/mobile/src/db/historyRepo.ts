@@ -3,6 +3,9 @@ import { loadAchievementSessions } from "./achievementRepo";
 import { consistencyProgress, personalMilestone } from "../logic/personalProgress";
 import { findSpec, weekStartOf, isTimedMeasure, liftTrend, MAX_METRES, MAX_PLAUSIBLE_REPS, MAX_SECONDS, timedTrend, type HistorySession, type Measure, type LiftTrend, type LoggedSet, type OutlierStatus, type SetupType } from "@gain/engine";
 import { syncAchievements } from "./achievementRepo";
+import { checkOutlier, checkTimedOutlier, type GymLoadSpec, type LineIdentity } from "@gain/engine";
+import { gridFor } from "./exerciseGrid";
+import { kindPatch } from "../logic/workoutRows";
 import type { Db, Deps } from "./driver";
 import { asSessionFeel, type SessionFeel } from "./sessionFeel";
 import { hasLoggedSets } from "./sessionSql";
@@ -11,7 +14,7 @@ import type { FinishRepo } from "./finishRepo";
 import type { Repos } from "./repos";
 
 export class HistoryInvalid extends Error {
-  constructor(public readonly code: "reps" | "load" | "rir" | "missing" | "duration" | "distance") {
+  constructor(public readonly code: "reps" | "load" | "rir" | "missing" | "duration" | "distance" | "exercise" | "duplicate") {
     super(`Cannot save that set: ${code}`);
   }
 }
@@ -45,6 +48,30 @@ export interface HistorySetRow {
   tags: string[];
   outlierStatus: OutlierStatus;
 }
+/**
+ * An exercise added to a finished workout that has no set yet. It is kept as a session_exercise row marked with this note, so it
+ * survives leaving the screen and syncs like any other row. The first set logged on it clears the marker.
+ */
+export const HISTORY_PENDING_NOTE = "history_pending";
+/**
+ * Marks a session_exercise row whose position was set by reordering a FINISHED workout. Only then does the session detail
+ * follow those positions: positions written while the workout was live keep today's behaviour (order of first logged set).
+ * It is stored as a NEGATIVE position (-1, -2, ...): positions written while the workout was live are always positive, and the
+ * superset group is left alone.
+ */
+export const isHistoryOrder = (position: number | null): boolean => position !== null && position < 0;
+
+export interface HistoryExercise {
+  exerciseId: string;
+  nameEn: string;
+  nameAr: string;
+  setup: SetupType;
+  measure: Measure;
+  sets: HistorySetRow[];
+  /** The note written for this exercise during the workout (never the internal pending marker). */
+  note?: string;
+}
+
 export interface SessionDetail {
   id: string;
   dayName: string;
@@ -58,7 +85,7 @@ export interface SessionDetail {
   empty?: boolean;
   /** The Finish "Session Perception" answer, if one was given. */
   feel?: SessionFeel | null;
-  exercises: { exerciseId: string; nameEn: string; nameAr: string; setup: SetupType; measure: Measure; sets: HistorySetRow[] }[];
+  exercises: HistoryExercise[];
 }
 export interface LiftItem {
   lineId: string;
@@ -197,6 +224,34 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
         exercises.push(ex);
       }
       ex.sets.push({ id: r.id, load: r.load, reps: r.reps, durationS: r.duration_s, distanceM: r.distance_m, rir: r.rir, warmup: r.is_warmup === 1, tags: JSON.parse(r.tags_json) as string[], outlierStatus: r.outlier_status });
+    }
+    // Exercises added after the workout was finished, before their first set is logged (in the order they were added).
+    const pending = await db.all<{ exercise_id: string; name_en: string; name_ar: string; setup: SetupType; measure: Measure }>(
+      `SELECT se.slot_exercise_id AS exercise_id, e.name_en, e.name_ar, e.setup, e.measure
+         FROM session_exercise se JOIN exercise e ON e.id = se.slot_exercise_id
+        WHERE se.session_id = ? AND se.deleted_at IS NULL AND (se.note = ? OR substr(se.note, 1, ?) = ?) AND e.deleted_at IS NULL
+        ORDER BY se.updated_at, se.rowid`,
+      [id, HISTORY_PENDING_NOTE, HISTORY_PENDING_NOTE.length + 1, HISTORY_PENDING_NOTE + "\n"],
+    );
+    for (const r of pending) {
+      if (!exercises.some((e) => e.exerciseId === r.exercise_id)) {
+        exercises.push({ exerciseId: r.exercise_id, nameEn: r.name_en, nameAr: r.name_ar, setup: r.setup, measure: r.measure, sets: [] });
+      }
+    }
+    const state = await db.all<{ slot: string; replaced_by: string | null; note: string | null; position: number | null; superset_group: string | null }>(
+      "SELECT slot_exercise_id AS slot, replaced_by, note, position, superset_group FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL",
+      [id],
+    );
+    const shownId = (r: { slot: string; replaced_by: string | null }) => r.replaced_by ?? r.slot;
+    if (state.some((r) => isHistoryOrder(r.position))) {
+      const pos = new Map<string, number>();
+      for (const r of state) if (isHistoryOrder(r.position)) pos.set(shownId(r), -r.position!);
+      const rank = (e: HistoryExercise) => pos.get(e.exerciseId) ?? Number.MAX_SAFE_INTEGER;
+      exercises.splice(0, exercises.length, ...exercises.map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i).map((x) => x.e));
+    }
+    for (const e of exercises) {
+      const row = state.find((r) => shownId(r) === e.exerciseId) ?? state.find((r) => r.slot === e.exerciseId);
+      e.note = row ? (withoutMarker(row.note) ?? "") : "";
     }
     return { id: s.id, dayName: s.day_name, gymName: s.gym_name, finishedAt: s.finished_at, startedAt: s.started_at, pausedMs: s.paused_ms ?? 0, imported: s.imported === 1, empty: Number(s.empty_workout) === 1, feel: asSessionFeel(s.feel), exercises };
   }
@@ -430,6 +485,338 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
     await afterHistoryChange();
   }
 
+  /** The exercise + gym + setup line, created on first use (same rule as the logger). */
+  async function ensureLine(exerciseId: string, gymId: string, setup: SetupType): Promise<string> {
+    const existing = await db.get<{ id: string }>(
+      "SELECT id FROM exercise_line WHERE exercise_id = ? AND gym_id = ? AND setup = ? AND deleted_at IS NULL",
+      [exerciseId, gymId, setup],
+    );
+    if (existing) return existing.id;
+    const id = deps.newId();
+    const t = now();
+    await db.run("INSERT INTO exercise_line (id, exercise_id, gym_id, setup, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [id, exerciseId, gymId, setup, t, t]);
+    return id;
+  }
+
+  /** The session_exercise row that holds this exercise's note / order in the session (slot, or the slot it was swapped in for). */
+  async function stateRowFor(sessionId: string, exerciseId: string): Promise<{ id: string; note: string | null } | null> {
+    return db.get<{ id: string; note: string | null }>(
+      "SELECT id, note FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL AND COALESCE(replaced_by, slot_exercise_id) = ? ORDER BY replaced_by IS NULL LIMIT 1",
+      [sessionId, exerciseId],
+    );
+  }
+
+  /** Change a logged set's type after the workout: working, warm-up, drop or failure. Load, reps and RIR are untouched. */
+  async function setFinishedSetKind(setId: string, kind: "normal" | "warmup" | "drop" | "failure"): Promise<void> {
+    const row = await db.get<{ tags_json: string }>(
+      "SELECT ws.tags_json FROM workout_set ws JOIN session s ON s.id = ws.session_id WHERE ws.id = ? AND ws.deleted_at IS NULL AND s.status = 'finished' AND s.deleted_at IS NULL",
+      [setId],
+    );
+    if (!row) throw new HistoryInvalid("missing");
+    const patch = kindPatch(kind, JSON.parse(row.tags_json) as string[]);
+    await db.run("UPDATE workout_set SET is_warmup = ?, tags_json = ?, updated_at = ? WHERE id = ?", [patch.warmup ? 1 : 0, JSON.stringify(patch.tags), now(), setId]);
+    await afterHistoryChange();
+  }
+
+  /**
+   * Swap an exercise of a finished workout for another one: its logged sets move to the new exercise (and its line in this
+   * gym), keeping load, reps, RIR, type and order. The program is not changed. Refused if the new exercise is already shown.
+   */
+  async function swapExerciseInFinished(sessionId: string, exerciseId: string, withExerciseId: string): Promise<void> {
+    await db.transaction(async () => {
+      const session = await finishedSession(sessionId);
+      if (withExerciseId === exerciseId) return;
+      const ex = await db.get<{ setup: SetupType }>("SELECT setup FROM exercise WHERE id = ? AND deleted_at IS NULL", [withExerciseId]);
+      if (!ex) throw new HistoryInvalid("exercise");
+      const taken = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM workout_set WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL", [sessionId, withExerciseId]);
+      const pendingThere = await db.get<{ note: string | null }>(
+        "SELECT note FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL",
+        [sessionId, withExerciseId],
+      );
+      if ((taken?.n ?? 0) > 0 || pendingThere?.note === HISTORY_PENDING_NOTE || pendingThere?.note?.startsWith(pendingPrefix)) throw new HistoryInvalid("duplicate");
+      const t = now();
+      const sets = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM workout_set WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL", [sessionId, exerciseId]);
+      if ((sets?.n ?? 0) > 0) {
+        const lineId = await ensureLine(withExerciseId, session.gym_id, ex.setup);
+        await db.run(
+          "UPDATE workout_set SET exercise_id = ?, line_id = ?, updated_at = ? WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL",
+          [withExerciseId, lineId, t, sessionId, exerciseId],
+        );
+      }
+      // Pending marker moves with the exercise; the old exercise's row loses it.
+      const oldRow = await db.get<{ id: string; note: string | null }>(
+        "SELECT id, note FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL",
+        [sessionId, exerciseId],
+      );
+      const wasPending = !!oldRow && (oldRow.note === HISTORY_PENDING_NOTE || !!oldRow.note?.startsWith(pendingPrefix));
+      if (wasPending) await clearPending(sessionId, exerciseId, t);
+      if ((sets?.n ?? 0) === 0) {
+        const target = await db.get<{ id: string; note: string | null }>(
+          "SELECT id, note FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL",
+          [sessionId, withExerciseId],
+        );
+        if (target) {
+          const own = withoutMarker(target.note);
+          await db.run("UPDATE session_exercise SET note = ?, removed = 0, updated_at = ? WHERE id = ?", [own ? pendingPrefix + own : HISTORY_PENDING_NOTE, t, target.id]);
+        } else {
+          const pos = await db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM session_exercise WHERE session_id = ?", [sessionId]);
+          await db.run(
+            "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, added, position, note, created_at, updated_at) VALUES (?, ?, ?, 0, 1, ?, ?, ?, ?)",
+            [deps.newId(), sessionId, withExerciseId, (pos?.p ?? 0) + 1, HISTORY_PENDING_NOTE, t, t],
+          );
+        }
+      }
+      // Keep a reordered position with the exercise that is now shown.
+      if (oldRow && (sets?.n ?? 0) > 0) {
+        const ordered = await db.get<{ superset_group: string | null; position: number | null }>("SELECT superset_group, position FROM session_exercise WHERE id = ?", [oldRow.id]);
+        if (isHistoryOrder(ordered?.position ?? null)) {
+          const target = await db.get<{ id: string }>("SELECT id FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL", [sessionId, withExerciseId]);
+          if (target) await db.run("UPDATE session_exercise SET position = ?, updated_at = ? WHERE id = ?", [ordered!.position, t, target.id]);
+          else await db.run(
+            "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, added, position, created_at, updated_at) VALUES (?, ?, ?, 0, 1, ?, ?, ?)",
+            [deps.newId(), sessionId, withExerciseId, ordered!.position, t, t],
+          );
+        }
+      }
+    });
+    await afterHistoryChange();
+  }
+
+  /** Reorder the exercises of a finished workout (display order only). Every shown exercise gets a position. */
+  async function reorderFinishedExercises(sessionId: string, orderedExerciseIds: readonly string[]): Promise<void> {
+    const detail = await getSession(sessionId);
+    if (!detail) throw new HistoryInvalid("missing");
+    const shown = detail.exercises.map((e) => e.exerciseId);
+    if (orderedExerciseIds.length !== shown.length || new Set(orderedExerciseIds).size !== shown.length || !orderedExerciseIds.every((x) => shown.includes(x))) {
+      throw new HistoryInvalid("exercise");
+    }
+    const t = now();
+    await db.transaction(async () => {
+      for (const [i, exerciseId] of orderedExerciseIds.entries()) {
+        const row = await stateRowFor(sessionId, exerciseId);
+        if (row) {
+          await db.run("UPDATE session_exercise SET position = ?, updated_at = ? WHERE id = ?", [-(i + 1), t, row.id]);
+        } else {
+          await db.run(
+            "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, added, position, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?, ?)",
+            [deps.newId(), sessionId, exerciseId, -(i + 1), t, t],
+          );
+        }
+      }
+    });
+  }
+
+  /** Write (or clear, with empty text) the note of an exercise in a finished workout. A pending marker is kept. */
+  async function setFinishedExerciseNote(sessionId: string, exerciseId: string, text: string): Promise<void> {
+    await db.transaction(async () => {
+      await finishedSession(sessionId);
+      const clean = text.trim();
+      const t = now();
+      const row = await stateRowFor(sessionId, exerciseId);
+      if (row) {
+        const pending = row.note === HISTORY_PENDING_NOTE || !!row.note?.startsWith(pendingPrefix);
+        const note = pending ? (clean ? pendingPrefix + clean : HISTORY_PENDING_NOTE) : clean || null;
+        await db.run("UPDATE session_exercise SET note = ?, updated_at = ? WHERE id = ?", [note, t, row.id]);
+      } else {
+        await db.run(
+          "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, added, note, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?, ?)",
+          [deps.newId(), sessionId, exerciseId, clean || null, t, t],
+        );
+      }
+    });
+  }
+
+  /** Change the Finish "Session Perception" answer of a finished workout (null clears it). Times are never touched. */
+  async function setFinishedSessionFeel(sessionId: string, feel: SessionFeel | null): Promise<void> {
+    const r = await db.run(
+      "UPDATE session SET feel = ?, updated_at = ? WHERE id = ? AND status = 'finished' AND deleted_at IS NULL",
+      [asSessionFeel(feel), now(), sessionId],
+    );
+    if (r.changes === 0) throw new HistoryInvalid("missing");
+  }
+
+  /** A finished, not deleted session, or HistoryInvalid("missing"). */
+  async function finishedSession(sessionId: string): Promise<{ id: string; gym_id: string }> {
+    const s = await db.get<{ id: string; gym_id: string }>(
+      "SELECT id, gym_id FROM session WHERE id = ? AND status = 'finished' AND deleted_at IS NULL",
+      [sessionId],
+    );
+    if (!s) throw new HistoryInvalid("missing");
+    return s;
+  }
+
+  const pendingPrefix = HISTORY_PENDING_NOTE + "\n";
+  /** The lifter's own note without the pending marker (the marker is never shown anywhere). */
+  const withoutMarker = (note: string | null): string | null =>
+    note === HISTORY_PENDING_NOTE ? null : note?.startsWith(pendingPrefix) ? note.slice(pendingPrefix.length) : note;
+
+  async function clearPending(sessionId: string, exerciseId: string, t: number): Promise<void> {
+    const row = await db.get<{ id: string; note: string | null }>(
+      "SELECT id, note FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL",
+      [sessionId, exerciseId],
+    );
+    if (!row || (row.note !== HISTORY_PENDING_NOTE && !row.note?.startsWith(pendingPrefix))) return;
+    await db.run("UPDATE session_exercise SET note = ?, updated_at = ? WHERE id = ?", [withoutMarker(row.note), t, row.id]);
+  }
+
+  /**
+   * Add an exercise to a finished workout (program day, empty workout or imported), before logging its sets.
+   * Stored as an added session_exercise marked pending; nothing changes in the program. Adding one that is already shown
+   * changes nothing. An exercise whose every set was deleted can be added back. A note the lifter wrote is kept.
+   */
+  async function addExerciseToFinished(sessionId: string, exerciseId: string): Promise<void> {
+    await db.transaction(async () => {
+      await finishedSession(sessionId);
+      const ex = await db.get<{ id: string }>("SELECT id FROM exercise WHERE id = ? AND deleted_at IS NULL", [exerciseId]);
+      if (!ex) throw new HistoryInvalid("exercise");
+      const has = await db.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM workout_set WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL",
+        [sessionId, exerciseId],
+      );
+      if ((has?.n ?? 0) > 0) return; // already in the workout
+      const t = now();
+      const row = await db.get<{ id: string; note: string | null }>(
+        "SELECT id, note FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL",
+        [sessionId, exerciseId],
+      );
+      if (row) {
+        if (row.note === HISTORY_PENDING_NOTE || row.note?.startsWith(pendingPrefix)) return;
+        const own = row.note && row.note !== "" ? pendingPrefix + row.note : HISTORY_PENDING_NOTE;
+        await db.run("UPDATE session_exercise SET note = ?, updated_at = ? WHERE id = ?", [own, t, row.id]);
+      } else {
+        const pos = await db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM session_exercise WHERE session_id = ?", [sessionId]);
+        await db.run(
+          "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, added, position, note, created_at, updated_at) VALUES (?, ?, ?, 0, 1, ?, ?, ?, ?)",
+          [deps.newId(), sessionId, exerciseId, (pos?.p ?? 0) + 1, HISTORY_PENDING_NOTE, t, t],
+        );
+      }
+    });
+  }
+
+  /**
+   * Log a set on an exercise of a finished workout (a forgotten set, or a set of an exercise added afterwards).
+   * Same validation and outlier check as logging during the workout; the line is the one this session already used for the
+   * exercise, else the exercise's own setup in this session's gym. Planned targets are re-worked afterwards.
+   */
+  async function addSetToFinished(
+    sessionId: string,
+    exerciseId: string,
+    v: { load: number; reps: number; warmup?: boolean; durationS?: number | null; distanceM?: number | null; id?: string },
+  ): Promise<{ id: string }> {
+    const id = await db.transaction(async () => {
+      const session = await finishedSession(sessionId);
+      if (v.id) {
+        const existing = await db.get<{ id: string }>("SELECT id FROM workout_set WHERE id = ?", [v.id]);
+        if (existing) return v.id; // double tap: inserted once
+      }
+      const ex = await db.get<{ setup: SetupType; measure: Measure; equipment: GymLoadSpec["equipment"] }>(
+        "SELECT setup, measure, equipment FROM exercise WHERE id = ? AND deleted_at IS NULL",
+        [exerciseId],
+      );
+      if (!ex) throw new HistoryInvalid("exercise");
+      let durationS: number | null = null;
+      let distanceM: number | null = null;
+      let reps = v.reps;
+      if (ex.measure === "time") {
+        if (typeof v.durationS !== "number" || !Number.isInteger(v.durationS) || v.durationS < 1 || v.durationS > MAX_SECONDS) throw new HistoryInvalid("duration");
+        durationS = v.durationS;
+        reps = 1;
+      } else if (ex.measure === "distance") {
+        if (typeof v.distanceM !== "number" || !Number.isFinite(v.distanceM) || v.distanceM <= 0 || v.distanceM > MAX_METRES) throw new HistoryInvalid("distance");
+        distanceM = v.distanceM;
+        reps = 1;
+      } else if (!Number.isInteger(reps) || reps < 1 || reps > MAX_PLAUSIBLE_REPS) throw new HistoryInvalid("reps");
+      if (!Number.isFinite(v.load) || v.load < 0 || v.load > MAX_LOAD_KG) throw new HistoryInvalid("load");
+
+      // The line this session used for the exercise (even if those sets were deleted), else the exercise's setup in this gym.
+      const prior = await db.get<{ line_id: string; setup: SetupType }>(
+        "SELECT ws.line_id, l.setup FROM workout_set ws JOIN exercise_line l ON l.id = ws.line_id WHERE ws.session_id = ? AND ws.exercise_id = ? ORDER BY ws.deleted_at IS NOT NULL, ws.created_at DESC LIMIT 1",
+        [sessionId, exerciseId],
+      );
+      const setup = prior?.setup ?? ex.setup;
+      const lineId = prior?.line_id ?? (await ensureLine(exerciseId, session.gym_id, setup));
+      const line: LineIdentity = { exerciseId, gymId: session.gym_id, setup };
+
+      // Outlier check against the line's OTHER finished sessions; this session's own sets are "today".
+      let outlierStatus: OutlierStatus = "none";
+      const warmup = !!v.warmup;
+      if (!warmup) {
+        const rows = await db.all<{ sid: string; finished_at: number; load: number; reps: number; duration_s: number | null; distance_m: number | null; rir: number | null; is_warmup: number; tags_json: string; outlier_status: OutlierStatus }>(
+          `SELECT s.id AS sid, s.finished_at, ws.load, ws.reps, ws.duration_s, ws.distance_m, ws.rir, ws.is_warmup, ws.tags_json, ws.outlier_status
+             FROM workout_set ws JOIN session s ON s.id = ws.session_id
+            WHERE ws.line_id = ? AND s.status = 'finished' AND ws.deleted_at IS NULL AND s.deleted_at IS NULL
+            ORDER BY s.finished_at, ws.position`,
+          [lineId],
+        );
+        const bySession = new Map<string, HistorySession>();
+        const today: LoggedSet[] = [];
+        for (const r of rows) {
+          const set: LoggedSet = { load: r.load, reps: r.reps, ...(r.duration_s !== null ? { durationS: r.duration_s } : {}), ...(r.distance_m !== null ? { distanceM: r.distance_m } : {}), rir: r.rir, warmup: r.is_warmup === 1, tags: JSON.parse(r.tags_json) as string[], outlierStatus: r.outlier_status };
+          if (r.sid === sessionId) { today.push(set); continue; }
+          let h = bySession.get(r.sid);
+          if (!h) { h = { line, performedAt: new Date(r.finished_at).toISOString(), sets: [] }; bySession.set(r.sid, h); }
+          h.sets.push(set);
+        }
+        const lineHistory = [...bySession.values()];
+        const gym = await repos.loadGymFingerprint(session.gym_id);
+        const result = isTimedMeasure(ex.measure)
+          ? checkTimedOutlier({ load: v.load, reps: 1, durationS, distanceM }, ex.measure, { line, history: lineHistory, today })
+          : checkOutlier({ load: v.load, reps, rir: null }, { line, history: lineHistory, today, gymSpec: await gridFor(db, gym, exerciseId, ex.equipment, setup) });
+        outlierStatus = result?.outlierStatus ?? "none";
+      }
+      const t = now();
+      const pos = await db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM workout_set WHERE session_id = ? AND exercise_id = ?", [sessionId, exerciseId]);
+      const setId = v.id ?? deps.newId();
+      await db.run(
+        `INSERT INTO workout_set (id, session_id, exercise_id, line_id, position, load, reps, duration_s, distance_m, rir, is_warmup, tags_json, outlier_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '[]', ?, ?, ?)`,
+        [setId, sessionId, exerciseId, lineId, (pos?.p ?? 0) + 1, v.load, reps, durationS, distanceM, warmup ? 1 : 0, outlierStatus, t, t],
+      );
+      await clearPending(sessionId, exerciseId, t);
+      return setId;
+    });
+    await afterHistoryChange();
+    return { id };
+  }
+
+  /**
+   * Remove an exercise from a finished workout: every one of its sets is soft-deleted (kept for sync), and a pending marker is
+   * cleared. Returns the deleted set ids so the screen can offer Undo.
+   */
+  async function removeExerciseFromFinished(sessionId: string, exerciseId: string): Promise<string[]> {
+    const ids = await db.transaction(async () => {
+      await finishedSession(sessionId);
+      const rows = await db.all<{ id: string }>(
+        "SELECT id FROM workout_set WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL",
+        [sessionId, exerciseId],
+      );
+      const t = now();
+      await db.run(
+        "UPDATE workout_set SET deleted_at = ?, updated_at = ? WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL",
+        [t, t, sessionId, exerciseId],
+      );
+      await clearPending(sessionId, exerciseId, t);
+      return rows.map((r) => r.id);
+    });
+    await afterHistoryChange();
+    return ids;
+  }
+
+  /** Undo removeExerciseFromFinished: bring back exactly the sets it removed. */
+  async function restoreSets(setIds: readonly string[]): Promise<void> {
+    if (setIds.length === 0) return;
+    const t = now();
+    await db.transaction(async () => {
+      for (const id of setIds) {
+        await db.run(
+          "UPDATE workout_set SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL AND session_id IN (SELECT id FROM session WHERE status = 'finished' AND deleted_at IS NULL)",
+          [t, id],
+        );
+      }
+    });
+    await afterHistoryChange();
+  }
+
   async function weekExerciseSets(fromMs: number, toMs: number): Promise<{ exerciseId: string; pattern: string; seedKey: string | null; equipment: import("@gain/engine").EquipmentType; sets: LoggedSet[] }[]> {
     const rows = await db.all<{
       exercise_id: string;
@@ -473,6 +860,6 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
     return [...byEx.values()];
   }
 
-  return { getPersonalProgress, getAchievementDays, getStrengthBreakthroughs, getReachedWeightGoals, listSessions, countSessions, getSession, listLifts, getLiftTrend, getLiftGoal, weekExerciseSets, updateSet, removeSet, deleteWorkout };
+  return { getPersonalProgress, getAchievementDays, getStrengthBreakthroughs, getReachedWeightGoals, listSessions, countSessions, getSession, listLifts, getLiftTrend, getLiftGoal, weekExerciseSets, updateSet, removeSet, deleteWorkout, addExerciseToFinished, addSetToFinished, removeExerciseFromFinished, restoreSets, setFinishedSetKind, swapExerciseInFinished, reorderFinishedExercises, setFinishedExerciseNote, setFinishedSessionFeel };
 }
 export type HistoryRepo = ReturnType<typeof createHistoryRepo>;

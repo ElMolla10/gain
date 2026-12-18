@@ -1,25 +1,28 @@
 import type { SessionSummary } from "../db/finishRepo";
 import { AchievementCard } from "../components/AchievementCard";
 import { SessionPostMortemHero } from "../components/history/SessionPostMortemHero";
+import { ExercisePicker } from "../components/ExercisePicker";
+import { ExerciseReorderModal } from "../components/ExerciseReorderModal";
+import type { LibraryExercise } from "../db/programmeRepo";
 import type { Measure } from "@gain/engine";
 import { isTimed, parseQuantityInput, setQuantity } from "../logic/quantity";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import React, { useCallback, useLayoutEffect, useState } from "react";
 import { Alert, Share, View, type TextStyle } from "react-native";
 import { useServices } from "../AppContext";
-import { HistoryInvalid, type HistorySetRow, type SessionDetail } from "../db/historyRepo";
+import { HistoryInvalid, type HistoryExercise, type HistorySetRow, type SessionDetail } from "../db/historyRepo";
 import { useI18n } from "../i18n";
 import { exerciseLabels, isolateLtr } from "../i18n/format";
 import type { StringKey } from "../i18n/strings";
 import { parseNumber } from "../logic/gymInput";
 import { formatDay } from "../logic/dateText";
-import { editedKg, kgToUnit, weightText } from "../logic/units";
-import { rowLabels } from "../logic/workoutRows";
+import { editedKg, kgToUnit, unitToKg, weightText } from "../logic/units";
+import { kindOf, rowLabels, SET_KINDS, type SetKind } from "../logic/workoutRows";
 import { MIN_TOUCH, space, type as ty, usePalette } from "../theme";
 import { formatWorkoutShareText } from "../logic/workoutRecap";
 import { diagnostics } from "../diagnostics";
 import { appleHealth } from "../native/appleHealth";
-import { AppText, BigButton, Card, EmptyState, Field, InlineStatus, LoadingState, Screen } from "../ui";
+import { AppText, BigButton, Card, Chip, EmptyState, Field, InlineStatus, LoadingState, Screen, Sheet } from "../ui";
 
 interface EditState {
   setId: string;
@@ -27,11 +30,27 @@ interface EditState {
   load: string;
   reps: string;
   rir: string;
+  kind: SetKind;
 }
 
-/** A finished workout, set by set. A set can be corrected or deleted; planned targets are re-worked from the fixed history. */
+/** Adding a set to an exercise of a finished workout (a forgotten set, or a set of an exercise added afterwards). */
+interface AddSetState {
+  exerciseId: string;
+  load: string;
+  reps: string;
+  warmup: boolean;
+}
+
+const loadText = (kg: number, unit: Parameters<typeof kgToUnit>[1]) => String(Math.round(kgToUnit(kg, unit) * 100) / 100);
+
+const errKey = (e: unknown): StringKey => (e instanceof HistoryInvalid ? (`history.err.` + (e.code === "duplicate" ? "missing" : e.code) as StringKey) : "history.err.missing");
+
+/**
+ * A finished workout, set by set. In edit mode a set can be corrected or deleted, a set can be added to an exercise, and an
+ * exercise can be added (from the library) or removed. Planned targets are re-worked from the fixed history.
+ */
 export function SessionDetailScreen() {
-  const { history, finish, workout } = useServices();
+  const { history, finish, workout, programmes } = useServices();
   const navigation = useNavigation<{ goBack: () => void; navigate: (name: string, params?: object) => void; setOptions: (o: { title: string }) => void }>();
   const { t, lang, unit, unitText, fmt } = useI18n();
   const p = usePalette();
@@ -47,6 +66,15 @@ export function SessionDetailScreen() {
   const [shareFailed, setShareFailed] = useState(false);
   const [deletingWorkout, setDeletingWorkout] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
+  const [adding, setAdding] = useState<AddSetState | null>(null);
+  const [removingExercise, setRemovingExercise] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [library, setLibrary] = useState<LibraryExercise[]>([]);
+  const [undo, setUndo] = useState<{ name: string; setIds: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [swapFor, setSwapFor] = useState<HistoryExercise | null>(null);
+  const [reorderOpen, setReorderOpen] = useState(false);
+  const [noteFor, setNoteFor] = useState<{ exerciseId: string; text: string } | null>(null);
 
   const refresh = useCallback(async () => {
     setSummary(null);
@@ -67,13 +95,39 @@ export function SessionDetailScreen() {
   const headerTitle = detail && detail !== "none" ? (detail.imported ? t("history.imported") : detail.empty ? t("today.emptyWorkout.name") : detail.dayName) : null;
   useLayoutEffect(() => { if (headerTitle) navigation.setOptions({ title: headerTitle }); }, [navigation, headerTitle]);
 
+  const resetForms = () => { setEdit(null); setAsking(null); setAdding(null); setRemovingExercise(null); setNoteFor(null); setErr(null); };
+
+  const undoBar = undo ? (
+    <Card>
+      <AppText>{t("history.removedExercise", { exercise: undo.name })}</AppText>
+      {undo.setIds.length > 0 ? (
+        <BigButton
+          variant="secondary"
+          label={t("history.undo")}
+          onPress={async () => {
+            try { await history.restoreSets(undo.setIds); } catch (e) { diagnostics.record("warn", "undo remove exercise", e); }
+            setUndo(null);
+            await refresh();
+          }}
+        />
+      ) : null}
+    </Card>
+  ) : null;
+
   if (detail === null) return <LoadingState />;
-  if (detail === "none") return <EmptyState icon="progress" title={t("empty.workoutMissing")} />;
+  if (detail === "none") {
+    // Every set of the workout was removed: it is no longer a workout in History, but the last removal can still be undone.
+    return (
+      <Screen>
+        {undoBar}
+        <EmptyState icon="progress" title={t("empty.workoutMissing")} />
+      </Screen>
+    );
+  }
 
   const startEdit = (s: HistorySetRow) => {
-    setErr(null);
-    setAsking(null);
-    setEdit({ setId: s.id, origKg: s.load, load: String(Math.round(kgToUnit(s.load, unit) * 100) / 100), reps: String(s.durationS ?? s.distanceM ?? s.reps), rir: s.rir === null ? "" : String(s.rir) });
+    resetForms();
+    setEdit({ setId: s.id, origKg: s.load, load: loadText(s.load, unit), reps: String(s.durationS ?? s.distanceM ?? s.reps), rir: s.rir === null ? "" : String(s.rir), kind: kindOf(s) });
   };
   const save = async (measure: Measure) => {
     if (!edit) return;
@@ -88,12 +142,117 @@ export function SessionDetailScreen() {
       // An unchanged load must not drift by a few grams through the lb display.
       const kg = editedKg(load, edit.origKg, unit);
       await history.updateSet(edit.setId, isTimed(measure) ? { load: kg, reps: 1, rir: null, ...(measure === "time" ? { durationS: reps } : { distanceM: reps }) } : { load: kg, reps, rir });
+      // Set type (working / warm-up / drop / failure). RIR is written back unchanged above, even though it is not shown.
+      await history.setFinishedSetKind(edit.setId, edit.kind);
       setEdit(null);
       setErr(null);
       await refresh();
     } catch (e) {
-      setErr(e instanceof HistoryInvalid ? (`history.err.${e.code}` as StringKey) : "history.err.missing");
+      setErr(e instanceof HistoryInvalid ? (`history.err.` + e.code as StringKey) : "history.err.missing");
     }
+  };
+
+  /** Prefill from the exercise's last set (the one most likely repeated); an exercise with no sets starts empty. */
+  const startAddSet = (ex: HistoryExercise) => {
+    resetForms();
+    const last = ex.sets[ex.sets.length - 1];
+    setAdding({
+      exerciseId: ex.exerciseId,
+      load: last ? loadText(last.load, unit) : "",
+      reps: last ? String(isTimed(ex.measure) ? setQuantity(last, ex.measure) : last.reps) : "",
+      warmup: false,
+    });
+  };
+  const saveAddedSet = async (ex: HistoryExercise) => {
+    if (!adding || busy) return;
+    const load = adding.load.trim() === "" ? 0 : parseNumber(adding.load);
+    const timed = isTimed(ex.measure);
+    const reps = timed ? parseQuantityInput(adding.reps, ex.measure) : parseNumber(adding.reps);
+    if (load === null) return setErr("history.err.load");
+    if (reps === null) return setErr(ex.measure === "time" ? "history.err.duration" : ex.measure === "distance" ? "history.err.distance" : "history.err.reps");
+    setBusy(true);
+    try {
+      const kg = unitToKg(load, unit);
+      await history.addSetToFinished(sessionId, ex.exerciseId, timed
+        ? { load: kg, reps: 1, warmup: adding.warmup, ...(ex.measure === "time" ? { durationS: reps } : { distanceM: reps }) }
+        : { load: kg, reps, warmup: adding.warmup });
+      setAdding(null);
+      setErr(null);
+      setUndo(null);
+      await refresh();
+    } catch (e) {
+      setErr(errKey(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeExercise = async (ex: HistoryExercise) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const setIds = await history.removeExerciseFromFinished(sessionId, ex.exerciseId);
+      setUndo({ name: exerciseLabels(ex, lang).primary, setIds });
+    } catch (e) {
+      diagnostics.record("warn", "remove exercise from finished workout", e);
+      setErr("history.err.missing");
+    }
+    setRemovingExercise(null);
+    setBusy(false);
+    await refresh();
+  };
+
+  const openPicker = async () => {
+    resetForms();
+    try {
+      setLibrary(await programmes.listExercises());
+      setPickerOpen(true);
+    } catch (e) {
+      diagnostics.record("warn", "history exercise library", e);
+    }
+  };
+  const addExercise = async (exerciseId: string) => {
+    setPickerOpen(false);
+    try {
+      await history.addExerciseToFinished(sessionId, exerciseId);
+      setUndo(null);
+    } catch (e) {
+      diagnostics.record("warn", "add exercise to finished workout", e);
+    }
+    await refresh();
+  };
+
+  const swapExercise = async (withExerciseId: string) => {
+    const from = swapFor;
+    setSwapFor(null);
+    if (!from) return;
+    try {
+      await history.swapExerciseInFinished(sessionId, from.exerciseId, withExerciseId);
+      setUndo(null);
+    } catch (e) {
+      setErr(e instanceof HistoryInvalid && e.code === "duplicate" ? "history.err.duplicate" : "history.err.exercise");
+    }
+    await refresh();
+  };
+  const openSwap = async (ex: HistoryExercise) => {
+    resetForms();
+    try {
+      setLibrary(await programmes.listExercises());
+      setSwapFor(ex);
+    } catch (e) {
+      diagnostics.record("warn", "history exercise library", e);
+    }
+  };
+  const saveReorder = async (ids: string[]) => {
+    setReorderOpen(false);
+    try { await history.reorderFinishedExercises(sessionId, ids); } catch (e) { diagnostics.record("warn", "reorder finished workout", e); }
+    await refresh();
+  };
+  const saveNote = async () => {
+    if (!noteFor) return;
+    try { await history.setFinishedExerciseNote(sessionId, noteFor.exerciseId, noteFor.text); } catch (e) { diagnostics.record("warn", "note on finished workout", e); }
+    setNoteFor(null);
+    await refresh();
   };
 
   const shareWorkout = async () => {
@@ -148,9 +307,28 @@ export function SessionDetailScreen() {
       <BigButton variant="secondary" icon="export" label={t("recap.shareText")} loading={sharingText} disabled={sharingText} onPress={() => void shareWorkout()} />
       {shareFailed ? <InlineStatus kind="error" text={t("recap.shareFailed")} /> : null}
       <AppText style={{ color: p.muted, fontWeight: "600" }}>{formatDay(detail.finishedAt, lang)}</AppText>
-      {detail.feel ? <AppText style={{ color: p.muted }}>{`${t("finish.rpe.title")}: ${t(`finish.rpe.${detail.feel}`)}`}</AppText> : null}
-      <BigButton variant="secondary" icon={editing ? "check" : "edit"} label={editing ? t("common.done") : t("history.editWorkout")} onPress={() => { setEditing((v) => !v); setEdit(null); setAsking(null); setErr(null); }} />
+      {editing ? (
+        <View style={{ gap: space.xs }}>
+          <AppText style={{ color: p.muted }}>{t("finish.rpe.title")}</AppText>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            {(["smooth", "target", "heavy"] as const).map((f) => (
+              <Chip
+                key={f}
+                radio
+                label={t(`finish.rpe.${f}`)}
+                selected={detail.feel === f}
+                onPress={async () => {
+                  try { await history.setFinishedSessionFeel(sessionId, detail.feel === f ? null : f); } catch (e) { diagnostics.record("warn", "session feel edit", e); }
+                  await refresh();
+                }}
+              />
+            ))}
+          </View>
+        </View>
+      ) : detail.feel ? <AppText style={{ color: p.muted }}>{`${t("finish.rpe.title")}: ${t(`finish.rpe.${detail.feel}`)}`}</AppText> : null}
+      <BigButton variant="secondary" icon={editing ? "check" : "edit"} label={editing ? t("common.done") : t("history.editWorkout")} onPress={() => { setEditing((v) => !v); resetForms(); setUndo(null); }} />
       {editing ? <AppText style={{ color: p.muted, fontSize: ty.caption }}>{t("history.editNote")}</AppText> : null}
+      {undoBar}
       {detail.exercises.map((ex) => {
         const labels = rowLabels(ex.sets);
         const timed = isTimed(ex.measure);
@@ -159,12 +337,21 @@ export function SessionDetailScreen() {
         return (
         <Card key={ex.exerciseId}>
           <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{exerciseLabels(ex, lang).primary}</AppText>
+          {ex.note && !(editing && noteFor?.exerciseId === ex.exerciseId) ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{ex.note}</AppText> : null}
+          {editing && noteFor?.exerciseId === ex.exerciseId ? (
+            <View style={{ gap: space.sm, paddingVertical: space.sm }}>
+              <Field label={t("history.note")} placeholder={t("workout.notes.placeholder")} multiline value={noteFor.text} onChangeText={(v) => setNoteFor({ ...noteFor, text: v })} />
+              <BigButton label={t("history.noteSave")} onPress={() => void saveNote()} />
+              <BigButton variant="secondary" label={t("history.cancel")} onPress={() => setNoteFor(null)} />
+            </View>
+          ) : null}
           {/* Columns: set | kg/lb | reps (sec / metres). RIR is still stored, but not shown on this screen. */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
             <View style={{ width: 40 }}><AppText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={head}>{t("workout.col.set").toUpperCase()}</AppText></View>
             <View style={{ flex: 1 }}><AppText style={head}>{unitText.toUpperCase()}</AppText></View>
             <View style={{ flex: 1 }}><AppText style={head}>{(timed ? (ex.measure === "time" ? t("workout.col.sec") : t("workout.col.metres")) : t("workout.col.reps")).toUpperCase()}</AppText></View>
           </View>
+          {ex.sets.length === 0 ? <AppText style={{ color: p.muted, fontSize: ty.label, paddingVertical: space.sm }}>{t("history.noSetsYet")}</AppText> : null}
           {ex.sets.map((s, i) => {
             const label = labels[i]!;
             return (
@@ -184,6 +371,12 @@ export function SessionDetailScreen() {
                 <View style={{ gap: space.sm, paddingBottom: space.sm }}>
                   <Field label={t("history.field.load", { unit: unitText })} value={edit.load} onChangeText={(v) => setEdit({ ...edit, load: v })} numeric keyboardType="decimal-pad" />
                   <Field label={ex.measure === "time" ? t("history.field.seconds") : ex.measure === "distance" ? t("history.field.metres") : t("history.field.reps")} value={edit.reps} onChangeText={(v) => setEdit({ ...edit, reps: v })} numeric keyboardType="number-pad" />
+                  <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("history.setType")}</AppText>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+                    {SET_KINDS.filter((k) => !timed || k === "normal" || k === "warmup").map((k) => (
+                      <Chip key={k} radio label={t(`workout.kind.${k}` as StringKey)} selected={edit.kind === k} onPress={() => setEdit({ ...edit, kind: k })} />
+                    ))}
+                  </View>
                   {err ? <InlineStatus kind="error" text={t(err)} /> : null}
                   <BigButton label={t("history.save")} onPress={() => void save(ex.measure)} />
                   <BigButton variant="secondary" label={t("history.cancel")} onPress={() => { setEdit(null); setErr(null); }} />
@@ -210,19 +403,84 @@ export function SessionDetailScreen() {
                 // Edit mode only: the existing per-set actions (destructive style unchanged, plan 1.6).
                 <View style={{ flexDirection: "row", gap: space.sm, paddingBottom: space.sm }}>
                   <View style={{ flex: 1 }}><BigButton variant="secondary" icon="edit" label={t("history.edit")} onPress={() => startEdit(s)} /></View>
-                  <View style={{ flex: 1 }}><BigButton variant="danger" icon="trash" label={t("history.delete")} onPress={() => { setEdit(null); setAsking(s.id); }} /></View>
+                  <View style={{ flex: 1 }}><BigButton variant="danger" icon="trash" label={t("history.delete")} onPress={() => { resetForms(); setAsking(s.id); }} /></View>
                 </View>
               ) : null}
             </View>
             );
           })}
+          {editing && adding?.exerciseId === ex.exerciseId ? (
+            <View style={{ gap: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderColor: p.border }}>
+              <Field label={t("history.field.load", { unit: unitText })} value={adding.load} onChangeText={(v) => setAdding({ ...adding, load: v })} numeric keyboardType="decimal-pad" />
+              <Field label={ex.measure === "time" ? t("history.field.seconds") : ex.measure === "distance" ? t("history.field.metres") : t("history.field.reps")} value={adding.reps} onChangeText={(v) => setAdding({ ...adding, reps: v })} numeric keyboardType={ex.measure === "time" ? "numbers-and-punctuation" : "number-pad"} />
+              <View style={{ flexDirection: "row" }}>
+                <Chip label={t("history.warmupToggle")} selected={adding.warmup} onPress={() => setAdding({ ...adding, warmup: !adding.warmup })} />
+              </View>
+              {err ? <InlineStatus kind="error" text={t(err)} /> : null}
+              <BigButton label={t("history.addSetSave")} loading={busy} disabled={busy} onPress={() => void saveAddedSet(ex)} />
+              <BigButton variant="secondary" label={t("history.cancel")} onPress={() => { setAdding(null); setErr(null); }} />
+            </View>
+          ) : editing && removingExercise === ex.exerciseId ? (
+            <View style={{ gap: space.lg, paddingTop: space.sm }}>
+              <AppText>{t("history.removeExerciseAsk", { exercise: exerciseLabels(ex, lang).primary })}</AppText>
+              <BigButton variant="dangerSolid" label={t("history.removeExerciseYes")} loading={busy} disabled={busy} onPress={() => void removeExercise(ex)} />
+              <BigButton variant="secondary" label={t("history.cancel")} onPress={() => setRemovingExercise(null)} />
+            </View>
+          ) : editing ? (
+            <View style={{ gap: space.sm, paddingTop: space.sm }}>
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <View style={{ flex: 1 }}><BigButton variant="secondary" label={t("history.addSet")} onPress={() => startAddSet(ex)} /></View>
+                <View style={{ flex: 1 }}><BigButton variant="danger" icon="trash" label={t("history.removeExercise")} onPress={() => { resetForms(); setRemovingExercise(ex.exerciseId); }} /></View>
+              </View>
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <View style={{ flex: 1 }}><BigButton variant="secondary" label={t("history.swapExercise")} onPress={() => void openSwap(ex)} /></View>
+                <View style={{ flex: 1 }}><BigButton variant="secondary" label={t("history.note")} onPress={() => { resetForms(); setNoteFor({ exerciseId: ex.exerciseId, text: ex.note ?? "" }); }} /></View>
+              </View>
+            </View>
+          ) : null}
         </Card>
         );
       })}
+      {editing ? <BigButton variant="secondary" label={t("history.addExercise")} onPress={() => void openPicker()} /> : null}
+      {editing && detail.exercises.length > 1 ? <BigButton variant="secondary" label={t("history.reorder")} onPress={() => { resetForms(); setReorderOpen(true); }} /> : null}
+      {err && !edit && !adding ? <InlineStatus kind="error" text={t(err)} /> : null}
       <View style={{ marginTop: space.lg, gap: space.sm }}>
         <BigButton variant="danger" label={t("history.deleteWorkout")} loading={deletingWorkout} disabled={deletingWorkout || sharingText} onPress={confirmDeleteWorkout} />
         {deleteFailed ? <InlineStatus kind="error" text={t("history.deleteWorkoutFailed")} /> : null}
       </View>
+      <ExercisePicker
+        visible={swapFor !== null}
+        exercises={library}
+        title={swapFor ? t("history.swapTitle", { exercise: exerciseLabels(swapFor, lang).primary }) : undefined}
+        exclude={detail.exercises.map((e) => e.exerciseId)}
+        onClose={() => setSwapFor(null)}
+        onPick={(id) => void swapExercise(id)}
+        onCreate={async (input) => {
+          const id = await programmes.createExercise(input);
+          setLibrary(await programmes.listExercises());
+          return id;
+        }}
+      />
+      <ExerciseReorderModal
+        visible={reorderOpen}
+        title={t("history.reorder")}
+        items={detail.exercises.map((e) => ({ id: e.exerciseId, name: exerciseLabels(e, lang).primary }))}
+        onCancel={() => setReorderOpen(false)}
+        onDone={(ids) => void saveReorder(ids)}
+      />
+      <ExercisePicker
+        visible={pickerOpen}
+        exercises={library}
+        title={t("history.addExercise")}
+        exclude={detail.exercises.map((e) => e.exerciseId)}
+        onClose={() => setPickerOpen(false)}
+        onPick={(id) => void addExercise(id)}
+        onCreate={async (input) => {
+          const id = await programmes.createExercise(input);
+          setLibrary(await programmes.listExercises());
+          return id;
+        }}
+      />
     </Screen>
   );
 }

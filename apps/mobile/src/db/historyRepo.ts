@@ -6,6 +6,7 @@ import { syncAchievements } from "./achievementRepo";
 import type { Db, Deps } from "./driver";
 import { asSessionFeel, type SessionFeel } from "./sessionFeel";
 import { hasLoggedSets } from "./sessionSql";
+import { isEmptyWorkoutSql } from "./emptyWorkout";
 import type { FinishRepo } from "./finishRepo";
 import type { Repos } from "./repos";
 
@@ -27,6 +28,8 @@ export interface SessionListItem {
   exercises: number;
   workingSets: number;
   imported: boolean;
+  /** Started with "Start empty workout" (no program day). */
+  empty?: boolean;
   /** This workout set a weight record on at least one lift (the same rule as the strength achievements). */
   pr: boolean;
 }
@@ -51,6 +54,8 @@ export interface SessionDetail {
   startedAt: number | null;
   pausedMs: number;
   imported: boolean;
+  /** Started with "Start empty workout" (no program day). */
+  empty?: boolean;
   /** The Finish "Session Perception" answer, if one was given. */
   feel?: SessionFeel | null;
   exercises: { exerciseId: string; nameEn: string; nameAr: string; setup: SetupType; measure: Measure; sets: HistorySetRow[] }[];
@@ -81,8 +86,8 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
   const { now } = deps;
 
   async function listSessions(limit = 30, offset = 0): Promise<SessionListItem[]> {
-    const rows = await db.all<{ id: string; day_name: string; gym_name: string; finished_at: number; started_at: number | null; paused_ms: number; imported: number; exercises: number; sets: number }>(
-      `SELECT s.id, d.name AS day_name, g.name AS gym_name, s.finished_at, s.started_at, s.paused_ms, (s.import_key IS NOT NULL) AS imported,
+    const rows = await db.all<{ id: string; day_name: string; gym_name: string; finished_at: number; started_at: number | null; paused_ms: number; imported: number; exercises: number; sets: number; empty_workout: number }>(
+      `SELECT s.id, d.name AS day_name, g.name AS gym_name, s.finished_at, s.started_at, s.paused_ms, (s.import_key IS NOT NULL) AS imported, ${isEmptyWorkoutSql("s")} AS empty_workout,
               (SELECT COUNT(DISTINCT ws.exercise_id) FROM workout_set ws WHERE ws.session_id = s.id AND ws.deleted_at IS NULL) AS exercises,
               (SELECT COUNT(*) FROM workout_set ws WHERE ws.session_id = s.id AND ws.deleted_at IS NULL AND ws.is_warmup = 0) AS sets
          FROM session s JOIN programme_day d ON d.id = s.programme_day_id JOIN gym g ON g.id = s.gym_id
@@ -91,7 +96,7 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
       [limit, offset],
     );
     const records = new Set((await getStrengthBreakthroughs()).map((b) => b.sessionId));
-    return rows.map((r) => ({ id: r.id, dayName: r.day_name, gymName: r.gym_name, finishedAt: r.finished_at, startedAt: r.started_at, pausedMs: r.paused_ms ?? 0, exercises: r.exercises, workingSets: r.sets, imported: r.imported === 1, pr: records.has(r.id) }));
+    return rows.map((r) => ({ id: r.id, dayName: r.day_name, gymName: r.gym_name, finishedAt: r.finished_at, startedAt: r.started_at, pausedMs: r.paused_ms ?? 0, exercises: r.exercises, workingSets: r.sets, imported: r.imported === 1, empty: Number(r.empty_workout) === 1, pr: records.has(r.id) }));
   }
 
   /** Only days with trusted working sets qualify. Read all history, without the History screen's pagination limit. */
@@ -168,8 +173,8 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
   }
 
   async function getSession(id: string): Promise<SessionDetail | null> {
-    const s = await db.get<{ id: string; day_name: string; gym_name: string; finished_at: number; started_at: number | null; paused_ms: number; imported: number; feel: string | null }>(
-      `SELECT s.id, d.name AS day_name, g.name AS gym_name, s.finished_at, s.started_at, s.paused_ms, (s.import_key IS NOT NULL) AS imported, s.feel
+    const s = await db.get<{ id: string; day_name: string; gym_name: string; finished_at: number; started_at: number | null; paused_ms: number; imported: number; feel: string | null; empty_workout: number }>(
+      `SELECT s.id, d.name AS day_name, g.name AS gym_name, s.finished_at, s.started_at, s.paused_ms, (s.import_key IS NOT NULL) AS imported, ${isEmptyWorkoutSql("s")} AS empty_workout, s.feel
          FROM session s JOIN programme_day d ON d.id = s.programme_day_id JOIN gym g ON g.id = s.gym_id
         WHERE s.id = ? AND s.status = 'finished' AND s.deleted_at IS NULL AND ${hasLoggedSets("s")}`,
       [id],
@@ -193,7 +198,7 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
       }
       ex.sets.push({ id: r.id, load: r.load, reps: r.reps, durationS: r.duration_s, distanceM: r.distance_m, rir: r.rir, warmup: r.is_warmup === 1, tags: JSON.parse(r.tags_json) as string[], outlierStatus: r.outlier_status });
     }
-    return { id: s.id, dayName: s.day_name, gymName: s.gym_name, finishedAt: s.finished_at, startedAt: s.started_at, pausedMs: s.paused_ms ?? 0, imported: s.imported === 1, feel: asSessionFeel(s.feel), exercises };
+    return { id: s.id, dayName: s.day_name, gymName: s.gym_name, finishedAt: s.finished_at, startedAt: s.started_at, pausedMs: s.paused_ms ?? 0, imported: s.imported === 1, empty: Number(s.empty_workout) === 1, feel: asSessionFeel(s.feel), exercises };
   }
 
   /** Every exercise + gym + setup line that has at least one finished working set. Lines are never merged. */

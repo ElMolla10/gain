@@ -46,7 +46,7 @@ export function SaveWorkoutDayScreen() {
         setState("none");
         return;
       }
-      setName(preview.dayName);
+      setName(preview.empty ? t("today.emptyWorkout.name") : preview.dayName);
       setRows(preview.exercises);
       setGroupingNotSaved(preview.groupingNotSaved);
       setReviewed(active ? { programmeId: active.programmeId, versionId: active.versionId } : { programmeId: null, versionId: null });

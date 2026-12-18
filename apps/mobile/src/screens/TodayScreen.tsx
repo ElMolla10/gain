@@ -41,6 +41,8 @@ interface TodayData {
   suggestedId: string;
   /** The workout that is open right now, if any: it is resumed, another day is not started on top of it. */
   openDayId: string | null;
+  /** The open workout is an empty workout (started with "Start empty workout"): it belongs to no program day. */
+  openEmpty: boolean;
   /** Rest between sets in seconds (the time estimate counts it). */
   restSeconds: number;
   /** The targets already written for each day (after a finished workout, or once a day is started); none before that. */
@@ -89,6 +91,8 @@ export function TodayScreen() {
   const [returnPlan, setReturnPlan] = useState<ReturnPlan | null>(null);
   const [canAdvanceReturn, setCanAdvanceReturn] = useState(false);
   const [savingReturn, setSavingReturn] = useState(false);
+  /** No program yet: the open workout, if any (an empty workout can be open without a program, and must be resumable). */
+  const [noProgramOpen, setNoProgramOpen] = useState<{ dayId: string; empty: boolean } | null>(null);
   const { fontScale, width } = useWindowDimensions();
   const reduced = useReducedMotion();
   const lift = useRef(new Animated.Value(0)).current;
@@ -137,7 +141,12 @@ export function TodayScreen() {
         await deload.endIfExpired(Date.now(), -new Date().getTimezoneOffset() * 60_000).catch(() => undefined);
         await weeklyPlan.endIfExpired(Date.now()).catch(() => undefined);
         const next = await repos.getNextDay();
-        if (!next) return null; // no program at all: the genuinely empty state
+        if (!next) {
+          // no program at all: the genuinely empty state, unless an empty workout is open (then it is resumed from here)
+          const openNoProgram = await workout.getOpenSession().catch(() => null);
+          if (alive) setNoProgramOpen(openNoProgram ? { dayId: openNoProgram.dayId, empty: openNoProgram.empty } : null);
+          return null;
+        }
         const activeReturn = parseReturnPlan(await repos.getSetting(RETURN_PLAN_KEY));
         const currentReturn = activeReturn?.active && activeReturn.versionId === next.versionId ? activeReturn : null;
         if (alive) {
@@ -177,7 +186,7 @@ export function TodayScreen() {
         const activeGymName = activeGymDetail?.name ?? null;
         const active = await repos.getLatestProgrammeVersion();
         if (alive) setPicked((cur) => initialSelection(marked, next.day.id, open?.dayId ?? null, cur));
-        return { versionId: next.versionId, isSample: active?.isSample ?? false, days: marked.map((d, i) => ({ ...d, list: lists[i]! })), suggestedId: next.day.id, openDayId: open?.dayId ?? null, restSeconds: (await loadRestSettings(repos)).seconds, targets, previews, activeGym, activeGymName, loadId, lastFinished, lighterUntil: lighterUntil(deloadState as { status: string; endsAt?: number } | null, Date.now()), openInfo };
+        return { versionId: next.versionId, isSample: active?.isSample ?? false, days: marked.map((d, i) => ({ ...d, list: lists[i]! })), suggestedId: next.day.id, openDayId: open?.dayId ?? null, openEmpty: !!open?.empty, restSeconds: (await loadRestSettings(repos)).seconds, targets, previews, activeGym, activeGymName, loadId, lastFinished, lighterUntil: lighterUntil(deloadState as { status: string; endsAt?: number } | null, Date.now()), openInfo };
       }, (e) => diagnostics.record("error", "today load", e)).then((r) => alive && setState(r));
       return () => {
         alive = false;
@@ -261,9 +270,20 @@ export function TodayScreen() {
     );
   }
   if (state.kind === "empty") {
+    // No program: an empty workout can still be started (or the open one resumed). One workout open at a time.
     return (
       <Screen tab>
         <EmptyState icon="plan" title={t("today.empty")} actionLabel={t("today.setupPlan")} onAction={() => navigation.navigate("Setup")} />
+        <View style={{ alignItems: "center", gap: space.xs }}>
+          {noProgramOpen ? (
+            <BigButton variant="secondary" label={noProgramOpen.empty ? t("today.emptyWorkout.resume") : t("today.resume")} disabled={starting} onPress={() => void startEmpty()} />
+          ) : (
+            <>
+              <BigButton variant="secondary" icon="plus" label={t("today.emptyWorkout.start")} disabled={starting} onPress={() => void startEmpty()} />
+              <AppText style={{ fontSize: ty.label, color: p.muted, textAlign: "center" }}>{t("today.emptyWorkout.note")}</AppText>
+            </>
+          )}
+        </View>
       </Screen>
     );
   }
@@ -281,6 +301,8 @@ export function TodayScreen() {
   const letters = { s: t("qty.s"), m: t("qty.m") };
   const action = sessionAction(chosen.id, data.openDayId);
   const openDay = data.openDayId ? data.days.find((d) => d.id === data.openDayId) : undefined;
+  // The open workout's name: its program day, or the localized "Empty workout".
+  const openName = data.openEmpty ? t("today.emptyWorkout.name") : openDay?.name;
   const returnDay = openDay ?? chosen;
   const returnStage = returnPlan?.active ? returnPlan.stage : 1;
   const regularSets = returnDay.list.reduce((n, e) => n + e.sets, 0);
@@ -289,7 +311,7 @@ export function TodayScreen() {
   const labelText = label === "inProgress" ? t("today.inProgress") : label === "suggested" ? t("today.suggestedToday") : t("today.yourChoice");
   const estimatedSets = effectiveWorkoutSetCount(chosen.sets, chosen.list.map((e) => e.sets), easeIn, returnStage);
   const minutes = estimateDayMinutes({ exercises: chosen.exercises, sets: estimatedSets }, data.restSeconds);
-  const buttonText = action.kind === "start" ? `${t("today.startDay", { day: chosen.name })} · ${t("today.footerMin", { min: minutes })}` : action.elsewhere && openDay ? t("today.resumeDay", { day: openDay.name }) : t("today.resume");
+  const buttonText = action.kind === "start" ? `${t("today.startDay", { day: chosen.name })} · ${t("today.footerMin", { min: minutes })}` : action.elsewhere && openName ? t("today.resumeDay", { day: openName }) : t("today.resume");
   const ex = extras && extras.key.startsWith(`${data.loadId}:${chosen.id}:`) ? extras : null;
   const now = Date.now();
   const mode = todayMode({ openDayId: data.openDayId, chosenId: chosen.id, lastFinishedAt: data.lastFinished?.finishedAt ?? null, now });
@@ -355,6 +377,20 @@ export function TodayScreen() {
     } finally {
       setStarting(false);
       lift.setValue(0);
+    }
+  }
+
+  /** Start an empty workout, or resume the workout that is already open (never two at once). */
+  async function startEmpty() {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const r = await workout.startEmptyWorkout();
+      navigation.navigate("Workout", { dayId: r.dayId });
+    } catch (e) {
+      diagnostics.record("error", "today start empty workout", e);
+    } finally {
+      setStarting(false);
     }
   }
 
@@ -451,9 +487,9 @@ export function TodayScreen() {
       {/* Today's Bar: the lead lift as the real loaded object, on bg with no card. */}
       {hero && hero.kind !== "firstRun" ? (
         <View style={{ gap: space.sm }}>
-          {mode === "openElsewhere" && openDay ? (
+          {mode === "openElsewhere" && openName ? (
             <View style={{ alignSelf: "flex-end", paddingHorizontal: space.sm, borderRadius: radius.pill, backgroundColor: p.raised, borderWidth: 1, borderColor: p.edge }}>
-              <AppText style={{ fontSize: ty.caption, fontWeight: "600" }}>{t("today.open.chip", { day: openDay.name })}</AppText>
+              <AppText style={{ fontSize: ty.caption, fontWeight: "600" }}>{t("today.open.chip", { day: openName })}</AppText>
             </View>
           ) : null}
           {/* Keep the lead lift's load art without the warm-up runway or strategy copy. */}
@@ -512,6 +548,13 @@ export function TodayScreen() {
           })}
         </Card>
       </View>
+      ) : null}
+
+      {/* Start empty workout: a quiet secondary action under the day's exercises. Hidden while any workout is open (one at a time). */}
+      {!data.openDayId ? (
+        <View style={{ alignItems: "flex-start" }}>
+          <QuietAction icon="plus" label={t("today.emptyWorkout.start")} onPress={() => void startEmpty()} />
+        </View>
       ) : null}
 
       <ChoiceSheet

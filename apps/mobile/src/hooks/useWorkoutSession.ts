@@ -274,7 +274,9 @@ export function useWorkoutSession() {
         if (restored.cursor.key) setSelectedRow({ exId: restored.cursor.exId, key: restored.cursor.key });
       }
       const dayRow = await db.get<{ name: string }>("SELECT name FROM programme_day WHERE id = ?", [dayId]).catch(() => null);
-      setLoaded({ sessionId: id, resumed, startedAt: session?.started_at ?? Date.now(), pausedMs: session?.paused_ms ?? 0, pausedAt: session?.paused_at ?? null, gym, slots, info, comebackStage: stage, tired: tired || parseReadiness(sessionRow?.readiness) === "fatigued", dayName: dayRow?.name ?? undefined });
+      // An empty workout ("Start empty workout") hangs on a hidden day: its stored name is never shown, the localized one is.
+      const empty = await workout.isEmptyWorkoutDay(dayId).catch(() => false);
+      setLoaded({ sessionId: id, resumed, startedAt: session?.started_at ?? Date.now(), pausedMs: session?.paused_ms ?? 0, pausedAt: session?.paused_at ?? null, gym, slots, info, comebackStage: stage, tired: tired || parseReadiness(sessionRow?.readiness) === "fatigued", dayName: empty ? t("today.emptyWorkout.name") : dayRow?.name ?? undefined, empty });
       if (resumed) setResumeNote(true);
     })().catch((e) => {
       diagnostics.record("error", "open workout", e);

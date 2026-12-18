@@ -7,6 +7,7 @@ import { computeExposure, type ExposureRow } from "../logic/exposure";
 import { draftFingerprint, MAX_DAYS, normTopSets, validateDraft, type DraftDay, type DraftProblem, type ProgrammeDraft } from "../logic/programmeDraft";
 import { prescriptionFromSession, repeatedExerciseIds, type WorkoutSetSource, type WorkoutSlotSource } from "../logic/workoutDay";
 import type { Db, Deps } from "./driver";
+import { isEmptyWorkoutSql } from "./emptyWorkout";
 import type { FinishRepo } from "./finishRepo";
 import type { Repos } from "./repos";
 import { hasLoggedSets } from "./sessionSql";
@@ -96,6 +97,8 @@ export interface WorkoutDayExercisePreview {
 export interface WorkoutDayPreview {
   sessionId: string;
   dayName: string;
+  /** Started with "Start empty workout": the stored day name is the hidden day's, never shown. */
+  empty?: boolean;
   /** True when the workout had a superset. The saved day does not keep that grouping. */
   groupingNotSaved: boolean;
   exercises: WorkoutDayExercisePreview[];
@@ -629,6 +632,7 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     return {
       sessionId: s.id,
       dayName: s.day_name,
+      empty: Number((await db.get<{ empty: number }>(`SELECT ${isEmptyWorkoutSql("s")} AS empty FROM session s WHERE s.id = ?`, [s.id]))?.empty ?? 0) === 1,
       groupingNotSaved: prescribed.groupingNotSaved,
       exercises: prescribed.rows.map((r) => {
         const m = byId.get(r.exerciseId);

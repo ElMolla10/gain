@@ -56,7 +56,6 @@ export const HISTORY_PENDING_NOTE = "history_pending";
 /**
  * Marks a session_exercise row whose position was set by reordering a FINISHED workout. Only then does the session detail
  * follow those positions: positions written while the workout was live keep today's behaviour (order of first logged set).
- */
  * It is stored as a NEGATIVE position (-1, -2, ...): positions written while the workout was live are always positive, and the
  * superset group is left alone.
  */
@@ -627,6 +626,15 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
     });
   }
 
+  /** Change the Finish "Session Perception" answer of a finished workout (null clears it). Times are never touched. */
+  async function setFinishedSessionFeel(sessionId: string, feel: SessionFeel | null): Promise<void> {
+    const r = await db.run(
+      "UPDATE session SET feel = ?, updated_at = ? WHERE id = ? AND status = 'finished' AND deleted_at IS NULL",
+      [asSessionFeel(feel), now(), sessionId],
+    );
+    if (r.changes === 0) throw new HistoryInvalid("missing");
+  }
+
   /** A finished, not deleted session, or HistoryInvalid("missing"). */
   async function finishedSession(sessionId: string): Promise<{ id: string; gym_id: string }> {
     const s = await db.get<{ id: string; gym_id: string }>(
@@ -852,6 +860,6 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
     return [...byEx.values()];
   }
 
-  return { getPersonalProgress, getAchievementDays, getStrengthBreakthroughs, getReachedWeightGoals, listSessions, countSessions, getSession, listLifts, getLiftTrend, getLiftGoal, weekExerciseSets, updateSet, removeSet, deleteWorkout, addExerciseToFinished, addSetToFinished, removeExerciseFromFinished, restoreSets, setFinishedSetKind, swapExerciseInFinished, reorderFinishedExercises, setFinishedExerciseNote };
+  return { getPersonalProgress, getAchievementDays, getStrengthBreakthroughs, getReachedWeightGoals, listSessions, countSessions, getSession, listLifts, getLiftTrend, getLiftGoal, weekExerciseSets, updateSet, removeSet, deleteWorkout, addExerciseToFinished, addSetToFinished, removeExerciseFromFinished, restoreSets, setFinishedSetKind, swapExerciseInFinished, reorderFinishedExercises, setFinishedExerciseNote, setFinishedSessionFeel };
 }
 export type HistoryRepo = ReturnType<typeof createHistoryRepo>;

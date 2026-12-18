@@ -31,6 +31,7 @@ import { foldPausedMs } from "../logic/workoutClock";
 import { orderSlots, validReorder } from "../logic/superset";
 
 import { asSessionFeel, type SessionFeel } from "./sessionFeel";
+import { EMPTY_WORKOUT_DAY_NAME, EMPTY_WORKOUT_DAY_POSITION, isEmptyWorkoutSql } from "./emptyWorkout";
 
 /** No per-exercise opt-out by default. Whether rest runs at all is the `rest_auto` setting (off by default, see restOffFor). */
 export const DEFAULT_EXERCISE_REST_OFF = false;
@@ -210,9 +211,71 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
   }
 
   /** The workout that is open right now (at most one), so Today can offer "resume" instead of starting another day. */
-  async function getOpenSession(): Promise<{ id: string; dayId: string } | null> {
-    const r = await db.get<{ id: string; programme_day_id: string }>("SELECT id, programme_day_id FROM session WHERE status = 'in_progress' AND deleted_at IS NULL ORDER BY started_at DESC LIMIT 1");
-    return r ? { id: r.id, dayId: r.programme_day_id } : null;
+  async function getOpenSession(): Promise<{ id: string; dayId: string; empty: boolean } | null> {
+    const r = await db.get<{ id: string; programme_day_id: string; empty: number }>(
+      `SELECT id, programme_day_id, ${isEmptyWorkoutSql("session")} AS empty FROM session WHERE status = 'in_progress' AND deleted_at IS NULL ORDER BY started_at DESC LIMIT 1`,
+    );
+    return r ? { id: r.id, dayId: r.programme_day_id, empty: Number(r.empty) === 1 } : null;
+  }
+
+  /**
+   * The hidden day empty workouts hang on (see emptyWorkout.ts). Created on first use, inside the hidden import-history program.
+   * The program's first day (position 0, "Imported workouts") is created too, so a later import finds its own day there and never
+   * lands on the empty-workout day.
+   */
+  async function ensureEmptyWorkoutDay(): Promise<{ versionId: string; dayId: string }> {
+    return db.transaction(async () => {
+      const t = now();
+      const v = await db.get<{ vid: string }>(
+        `SELECT pv.id AS vid FROM programme_version pv JOIN programme p ON p.id = pv.programme_id
+         WHERE p.kind = 'import_history' AND p.deleted_at IS NULL AND pv.deleted_at IS NULL ORDER BY pv.version DESC LIMIT 1`,
+      );
+      let versionId = v?.vid;
+      if (!versionId) {
+        const programmeId = newId();
+        versionId = newId();
+        await db.run("INSERT INTO programme (id, name, is_sample, kind, created_at, updated_at) VALUES (?, 'Imported history', 0, 'import_history', ?, ?)", [programmeId, t, t]);
+        await db.run("INSERT INTO programme_version (id, programme_id, version, created_at, updated_at) VALUES (?, ?, 1, ?, ?)", [versionId, programmeId, t, t]);
+      }
+      const imported = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND position = 0 AND deleted_at IS NULL LIMIT 1", [versionId]);
+      if (!imported) {
+        await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, 'Imported workouts', 0, ?, ?)", [newId(), versionId, t, t]);
+      }
+      let day = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND position = ? AND deleted_at IS NULL LIMIT 1", [versionId, EMPTY_WORKOUT_DAY_POSITION]);
+      if (!day) {
+        day = { id: newId() };
+        await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [day.id, versionId, EMPTY_WORKOUT_DAY_NAME, EMPTY_WORKOUT_DAY_POSITION, t, t]);
+      }
+      return { versionId, dayId: day.id };
+    });
+  }
+
+  /**
+   * Start an empty workout, or resume the workout that is already open (never two open at once). With no open workout, the hidden
+   * empty-workout day is prepared and returned; the logger opens the session on it, as it does for a program day.
+   * A gym is required, as for any workout.
+   */
+  async function startEmptyWorkout(): Promise<{ dayId: string; resumed: boolean }> {
+    const open = await getOpenSession();
+    if (open) return { dayId: open.dayId, resumed: true };
+    const { dayId } = await ensureEmptyWorkoutDay();
+    return { dayId, resumed: false };
+  }
+
+  /** Whether this program day is the hidden empty-workout day. */
+  async function isEmptyWorkoutDay(dayId: string): Promise<boolean> {
+    const r = await db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM programme_day ew_d JOIN programme_version ew_v ON ew_v.id = ew_d.programme_version_id JOIN programme ew_p ON ew_p.id = ew_v.programme_id
+        WHERE ew_d.id = ? AND ew_p.kind = 'import_history' AND ew_d.position = ?`,
+      [dayId, EMPTY_WORKOUT_DAY_POSITION],
+    );
+    return Number(r?.n ?? 0) > 0;
+  }
+
+  /** Whether this session is an empty workout. */
+  async function isEmptyWorkoutSession(sessionId: string): Promise<boolean> {
+    const r = await db.get<{ empty: number }>(`SELECT ${isEmptyWorkoutSql("s")} AS empty FROM session s WHERE s.id = ?`, [sessionId]);
+    return Number(r?.empty ?? 0) === 1;
   }
 
   async function getSession(sessionId: string) {
@@ -802,6 +865,10 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     replaceExercise,
     swapRemainingSets,
     startOrResumeSession,
+    startEmptyWorkout,
+    ensureEmptyWorkoutDay,
+    isEmptyWorkoutDay,
+    isEmptyWorkoutSession,
     getOpenSession,
     getSession,
     setSessionReadiness,

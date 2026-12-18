@@ -106,7 +106,7 @@ describe("choosing the day (data)", () => {
     expect(await c.finish.planDay("nope", c.gymId)).toBeNull();
     expect(await c.workout.getOpenSession()).toBeNull();
     const { id } = await c.workout.startOrResumeSession(c.list[2 % c.list.length]!.id, c.gymId);
-    expect(await c.workout.getOpenSession()).toEqual({ id, dayId: c.list[2 % c.list.length]!.id });
+    expect(await c.workout.getOpenSession()).toEqual({ id, dayId: c.list[2 % c.list.length]!.id, empty: false });
     expect(await c.finish.planDay(c.list[2 % c.list.length]!.id, c.gymId)).toBeNull(); // already in progress
   });
 });

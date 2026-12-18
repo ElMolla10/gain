@@ -38,4 +38,6 @@ export interface LoadedWorkout {
   tired?: boolean;
   /** The day's name ("Upper A"), shown as the logger's title so a glance confirms which session is open. */
   dayName?: string;
+  /** Started with "Start empty workout": no pre-selected exercises, filled in as the lifter trains. */
+  empty?: boolean;
 }

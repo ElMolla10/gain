@@ -17,6 +17,7 @@ import { gridFor } from "./exerciseGrid";
 import type { WorkoutRepo } from "./workoutRepo";
 import { summarizeExercise, type ExerciseSummary } from "../logic/summary";
 import type { DecisionPayload } from "../logic/why";
+import { isEmptyWorkoutSql } from "./emptyWorkout";
 
 export type TargetStatus = "proposed" | "accepted" | "edited" | "rejected";
 
@@ -251,6 +252,20 @@ export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: Work
   } | null> {
     const finished = await workout.getSession(finishedSessionId);
     if (!finished || finished.status !== "finished") return null;
+    // An empty workout is no program day: forecast the day the rotation suggests next (the one writeNextSessionTargets planned), read-only.
+    // Without a program there is nothing to forecast.
+    const emptyWorkout = await db.get<{ empty: number }>(`SELECT ${isEmptyWorkoutSql("s")} AS empty FROM session s WHERE s.id = ?`, [finishedSessionId]);
+    if (Number(emptyWorkout?.empty ?? 0) === 1) {
+      const next = await repos.getNextDay();
+      if (!next) return null;
+      const gym = await repos.loadGymFingerprint(finished.gym_id);
+      const exercises: { exerciseId: string; nameEn: string; nameAr: string; measure: Measure; equipment: DayExercise["equipment"]; setup: SetupType; loadSpec: DayExercise["loadSpec"]; proposal: Proposal }[] = [];
+      for (const ex of await repos.listDayExercises(next.day.id)) {
+        const { proposal } = await workout.liveProposal(toProposalSpec(ex), gym);
+        exercises.push({ exerciseId: ex.exerciseId, nameEn: ex.nameEn, nameAr: ex.nameAr, measure: ex.measure, equipment: ex.equipment, setup: ex.setup, loadSpec: ex.loadSpec, proposal: await applyLoadDeload(proposal, ex.equipment, ex.setup, gym) });
+      }
+      return { dayName: next.day.name, dayId: next.day.id, gymId: finished.gym_id, exercises };
+    }
     const completed = await db.get<{ position: number; programme_id: string }>(
       `SELECT d.position, pv.programme_id FROM programme_day d
        JOIN programme_version pv ON pv.id = d.programme_version_id

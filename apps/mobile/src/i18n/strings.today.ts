@@ -86,6 +86,11 @@ export const enToday = {
   "today.strategy.unlock": "Target: {target} to progress",
   "today.arsenal.switch": "Arsenal: {gym}",
   "today.easeIn.action": "Ease-in / Lighter Day",
+  "today.emptyWorkout.start": "Start empty workout",
+  "today.emptyWorkout.name": "Empty workout",
+  "today.emptyWorkout.note": "No exercises picked yet. Add each one as you train.",
+  "today.emptyWorkout.resume": "Resume empty workout",
+  "today.emptyWorkout.open": "Empty workout in progress",
 } as const;
 
 export const arToday: Record<keyof typeof enToday, string> = {
@@ -245,4 +250,9 @@ export const arToday: Record<keyof typeof enToday, string> = {
   "today.strategy.unlock": "الهدف: {target} للتطور",
   "today.arsenal.switch": "الجيم: {gym}",
   "today.easeIn.action": "تخفيف الحمل اليوم",
+  "today.emptyWorkout.start": "ابدأ تمرينة فاضية",
+  "today.emptyWorkout.name": "تمرينة فاضية",
+  "today.emptyWorkout.note": "مفيش تمارين مختارة لسه. ضيف كل تمرين وإنت بتتمرن.",
+  "today.emptyWorkout.resume": "كمّل التمرينة الفاضية",
+  "today.emptyWorkout.open": "تمرينة فاضية شغالة",
 };

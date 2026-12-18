@@ -270,7 +270,8 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
       await db.run("INSERT INTO programme (id, name, is_sample, kind, created_at, updated_at) VALUES (?, 'Imported history', 0, 'import_history', ?, ?)", [programmeId, t, t]);
       await db.run("INSERT INTO programme_version (id, programme_id, version, created_at, updated_at) VALUES (?, ?, 1, ?, ?)", [versionId, programmeId, t, t]);
     }
-    let day = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND deleted_at IS NULL ORDER BY position LIMIT 1", [versionId]);
+    // Position 0 only: position 1 of this hidden program is the "empty workout" day (emptyWorkout.ts), never used for imports.
+    let day = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND position = 0 AND deleted_at IS NULL ORDER BY position LIMIT 1", [versionId]);
     if (!day) {
       day = { id: newId() };
       await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, 'Imported workouts', 0, ?, ?)", [day.id, versionId, t, t]);

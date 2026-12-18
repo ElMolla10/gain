@@ -207,6 +207,13 @@ export function WorkoutScreen() {
           </View>
         ) : null}
 
+        {/* An empty workout starts with no exercises: say so, and lead with Add exercise (the dashed card below opens the same picker). */}
+        {shown.length === 0 && removedSlots.length === 0 ? (
+          <View testID="empty-workout-state" style={{ alignItems: "center", gap: space.xs, paddingHorizontal: space.lg, paddingTop: space.xxl }}>
+            <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600", textAlign: "center" }}>{t("workout.empty.title")}</AppText>
+            <AppText style={{ color: p.muted, textAlign: "center" }}>{t("workout.empty.body")}</AppText>
+          </View>
+        ) : null}
         {shown.map((ex, i) => {
           const props = exerciseProps(ex, i);
           return props ? <View key={ex.id} collapsable={false} ref={view => { exerciseViews.current[ex.exerciseId] = view; }}>
@@ -214,9 +221,14 @@ export function WorkoutScreen() {
           </View> : null;
         })}
         {/* The end of the list, apart from each exercise's own "+ Set": two dashed full-width-split cards, Add exercise and Reorder. */}
+        {shown.length === 0 && removedSlots.length === 0 ? (
+          <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.md }}>
+            <BigButton icon="plus" label={t("workout.add.button")} onPress={() => { Keyboard.dismiss(); setAddOpen(true); }} />
+          </View>
+        ) : null}
         <View style={{ flexDirection: "row", gap: space.sm, paddingHorizontal: space.md, paddingTop: space.lg, paddingBottom: space.md }}>
           {([
-            { id: "add-exercise", icon: "plus" as const, label: t("workout.add.button"), onPress: () => setAddOpen(true), show: true },
+            { id: "add-exercise", icon: "plus" as const, label: t("workout.add.button"), onPress: () => setAddOpen(true), show: shown.length > 0 || removedSlots.length > 0 },
             { id: "reorder-exercises", icon: "drag" as const, label: t("workout.reorder.short"), onPress: () => setReorderOpen(true), show: shown.length > 1 },
           ]).filter((b) => b.show).map((b) => (
             <Pressable key={b.id} testID={b.id} accessibilityRole="button" accessibilityLabel={b.label} onPress={() => { Keyboard.dismiss(); b.onPress(); }}
@@ -232,11 +244,13 @@ export function WorkoutScreen() {
 
       {restOver ? <View style={{ paddingHorizontal: space.lg }}><QuietAction maxFontSizeMultiplier={1.3} icon="timer" label={t("workout.rest.done")} onPress={() => { setRestOver(false); setTimerOpen(true); }} /></View> : null}
       {restPermDenied ? <View style={{ paddingHorizontal: space.lg }}><InlineStatus maxFontSizeMultiplier={1.3} kind="warn" text={t("rest.perm.denied")} /></View> : null}
+      {/* With no exercise there is no set to log: the Log set dock is left out (the safe-area inset stays). */}
+      {shown.length === 0 && !deletedToast ? <View style={{ paddingBottom: insets.bottom }} /> : (
       <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: insets.bottom + space.sm, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
         {deletedToast ? <SetDeletedToast label={deletedToast.label} onUndo={() => void undoDeletedSet()} /> : null}
         <BigButton icon="check" maxFontSizeMultiplier={1.5} label={activeRow?.saved ? t("workout.tickUpdate") : t("rack.log")}
           accessibilityHint={activeRow?.saved ? t("workout.tickUpdate") : t("rack.log")} disabled={!activeCanLog || finishing} loading={busy != null && busy === current?.key} onPress={activeLog} />
-      </View>
+      </View>)}
 
       <WorkoutSessionOverview visible={detailsOpen} activeId={current?.exId ?? null}
         exercises={shown.map(ex => {

@@ -64,7 +64,7 @@ export function SessionDetailScreen() {
   );
 
   // One title (N-2): the day name goes in the native header, not as a second title in the body.
-  const headerTitle = detail && detail !== "none" ? (detail.imported ? t("history.imported") : detail.dayName) : null;
+  const headerTitle = detail && detail !== "none" ? (detail.imported ? t("history.imported") : detail.empty ? t("today.emptyWorkout.name") : detail.dayName) : null;
   useLayoutEffect(() => { if (headerTitle) navigation.setOptions({ title: headerTitle }); }, [navigation, headerTitle]);
 
   if (detail === null) return <LoadingState />;
@@ -159,12 +159,11 @@ export function SessionDetailScreen() {
         return (
         <Card key={ex.exerciseId}>
           <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{exerciseLabels(ex, lang).primary}</AppText>
-          {/* Same column heads as the logger: set | kg/lb | reps (sec / metres) | RIR. */}
+          {/* Columns: set | kg/lb | reps (sec / metres). RIR is still stored, but not shown on this screen. */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
             <View style={{ width: 40 }}><AppText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={head}>{t("workout.col.set").toUpperCase()}</AppText></View>
             <View style={{ flex: 1 }}><AppText style={head}>{unitText.toUpperCase()}</AppText></View>
             <View style={{ flex: 1 }}><AppText style={head}>{(timed ? (ex.measure === "time" ? t("workout.col.sec") : t("workout.col.metres")) : t("workout.col.reps")).toUpperCase()}</AppText></View>
-            {timed ? null : <View style={{ width: 48 }}><AppText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={head}>{t("workout.col.rir").toUpperCase()}</AppText></View>}
           </View>
           {ex.sets.map((s, i) => {
             const label = labels[i]!;
@@ -175,7 +174,6 @@ export function SessionDetailScreen() {
                 <View style={{ width: 40 }}><AppText ltr style={{ ...cell, color: s.warmup ? p.warn : label === "D" || label === "F" ? p.accent : p.text }}>{label}</AppText></View>
                 <View style={{ flex: 1 }}><AppText style={cell}>{isolateLtr(weightText(s.load, unit))}</AppText></View>
                 <View style={{ flex: 1 }}><AppText style={cell}>{isolateLtr(String(timed ? setQuantity(s, ex.measure) : s.reps))}</AppText></View>
-                {timed ? null : <View style={{ width: 48 }}><AppText style={{ ...cell, color: s.rir === null ? p.muted : p.text }}>{s.rir === null ? "–" : isolateLtr(String(s.rir))}</AppText></View>}
               </View>
               {s.warmup ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("history.warmup")}</AppText> : null}
               {!s.warmup && s.tags.includes("drop") ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("history.drop")}</AppText> : null}
@@ -186,7 +184,6 @@ export function SessionDetailScreen() {
                 <View style={{ gap: space.sm, paddingBottom: space.sm }}>
                   <Field label={t("history.field.load", { unit: unitText })} value={edit.load} onChangeText={(v) => setEdit({ ...edit, load: v })} numeric keyboardType="decimal-pad" />
                   <Field label={ex.measure === "time" ? t("history.field.seconds") : ex.measure === "distance" ? t("history.field.metres") : t("history.field.reps")} value={edit.reps} onChangeText={(v) => setEdit({ ...edit, reps: v })} numeric keyboardType="number-pad" />
-                  {isTimed(ex.measure) ? null : <Field label={t("history.field.rir")} value={edit.rir} onChangeText={(v) => setEdit({ ...edit, rir: v })} numeric keyboardType="decimal-pad" />}
                   {err ? <InlineStatus kind="error" text={t(err)} /> : null}
                   <BigButton label={t("history.save")} onPress={() => void save(ex.measure)} />
                   <BigButton variant="secondary" label={t("history.cancel")} onPress={() => { setEdit(null); setErr(null); }} />

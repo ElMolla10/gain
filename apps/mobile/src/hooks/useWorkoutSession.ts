@@ -1194,7 +1194,7 @@ export function useWorkoutSession() {
   const replacing = shown.find(ex => ex.slot === pickFor);
   const replacingLib = replacing ? library.find(ex => ex.id === replacing.exerciseId) : undefined;
   const ranked = replacing ? rankSimilarExercises({
-    current: { id: replacing.exerciseId, pattern: replacing.pattern, equipment: replacing.equipment, seedKey: replacingLib?.seedKey ?? replacing.seedKey ?? null, measure: replacing.measure, setup: replacing.setup },
+    current: { id: replacing.exerciseId, pattern: replacing.pattern, equipment: replacing.equipment, seedKey: replacingLib?.seedKey ?? replacing.seedKey ?? null, measure: replacing.measure, setup: replacing.setup, nameEn: replacingLib?.nameEn ?? replacing.nameEn },
     library,
     gymEquipment: loaded.gym.loads.map((spec) => spec.equipment),
     exclude: [...shown.map((row) => row.exerciseId), ...loaded.slots.filter((row) => row.exerciseId !== replacing.slot).map((row) => row.exerciseId), ...Object.values(exState).flatMap((x) => (x.replacedBy ? [x.replacedBy] : []))],

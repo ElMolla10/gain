@@ -327,7 +327,7 @@ export default function App() {
       const gyms = createGymRepo(db, deps, repos, finish);
       const programmes = createProgrammeRepo(db, deps, repos, finish);
       const onboarding = createOnboardingRepo(db, deps, repos, gyms, programmes);
-      const imports = createImportRepo(db, deps, repos, workout, programmes, finish);
+      const imports = createImportRepo(db, deps, repos, workout, programmes, finish, savedOneOffs);
       const goals = createGoalRepo(db, deps, repos);
       const weekly = createWeeklyRepo(db, deps, repos, goals);
       const shortWeek = createShortWeekRepo(db, deps, repos, programmes, goals);

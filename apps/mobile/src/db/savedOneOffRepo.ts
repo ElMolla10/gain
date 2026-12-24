@@ -67,22 +67,25 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
     );
   }
 
-  async function save(plan: SingleWorkoutPlan, name: string, folderName: string): Promise<SavedOneOff> {
+  /** Writes the row into an existing One-Offs folder. The caller holds the transaction when this runs inside a larger import. */
+  async function saveNow(plan: SingleWorkoutPlan, name: string, folderId: string): Promise<SavedOneOff> {
     const parsed = parseSingleWorkoutPlan(JSON.stringify(plan));
     if (!parsed) throw new Error("Invalid single workout");
     const clean = name.trim().replace(/\s+/g, " ");
     if (!clean) throw new Error("A saved workout needs a name");
-    const folderId = await ensureOneOffsFolder(folderName);
     const id = newId();
     const t = now();
-    await db.transaction(async () => {
-      await db.run(
-        "INSERT INTO saved_one_off (id, name, plan_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-        [id, clean, JSON.stringify(parsed), t, t],
-      );
-      await fileInFolder(id, folderId);
-    });
+    await db.run(
+      "INSERT INTO saved_one_off (id, name, plan_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      [id, clean, JSON.stringify(parsed), t, t],
+    );
+    await fileInFolder(id, folderId);
     return { id, name: clean, plan: parsed, createdAt: t, folderId };
+  }
+
+  async function save(plan: SingleWorkoutPlan, name: string, folderName: string): Promise<SavedOneOff> {
+    const folderId = await ensureOneOffsFolder(folderName);
+    return db.transaction(() => saveNow(plan, name, folderId));
   }
 
   async function list(): Promise<SavedOneOff[]> {
@@ -116,14 +119,16 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
   }
 
   /** Soft-deletes the saved workout and its folder membership. Logged history is untouched. */
-  async function remove(id: string): Promise<void> {
+  async function removeNow(id: string): Promise<void> {
     const row = await db.get("SELECT 1 AS x FROM saved_one_off WHERE id = ? AND deleted_at IS NULL", [id]);
     if (!row) throw new Error("Unknown saved workout");
-    await db.transaction(async () => {
-      const t = now();
-      await db.run("UPDATE split_folder_item SET deleted_at = ?, updated_at = ? WHERE programme_id = ? AND deleted_at IS NULL", [t, t, id]);
-      await db.run("UPDATE saved_one_off SET deleted_at = ?, updated_at = ? WHERE id = ?", [t, t, id]);
-    });
+    const t = now();
+    await db.run("UPDATE split_folder_item SET deleted_at = ?, updated_at = ? WHERE programme_id = ? AND deleted_at IS NULL", [t, t, id]);
+    await db.run("UPDATE saved_one_off SET deleted_at = ?, updated_at = ? WHERE id = ?", [t, t, id]);
+  }
+
+  async function remove(id: string): Promise<void> {
+    await db.transaction(() => removeNow(id));
   }
 
   async function updatePlan(id: string, plan: SingleWorkoutPlan): Promise<void> {
@@ -239,7 +244,7 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
     await rememberSavedId(sessionId, row.id);
   }
 
-  return { save, list, get, rename, remove, updatePlan, ensureOneOffsFolder, oneOffsFolderId, applyAfterSession };
+  return { save, saveNow, list, get, rename, remove, removeNow, updatePlan, ensureOneOffsFolder, oneOffsFolderId, folderName, applyAfterSession };
 }
 
 export type SavedOneOffRepo = ReturnType<typeof createSavedOneOffRepo>;

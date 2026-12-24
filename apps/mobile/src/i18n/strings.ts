@@ -23,6 +23,7 @@ import { arImport, enImport } from "./strings.import";
 import { arOnboarding, enOnboarding } from "./strings.onboarding";
 import { arProgramme, enProgramme } from "./strings.programme";
 import { arTemplates, enTemplates } from "./strings.templates";
+import { arInspired, enInspired } from "./strings.inspired";
 import { arCard, enCard } from "./strings.card";
 import { arRest, enRest } from "./strings.rest";
 import { arShortWeek, enShortWeek } from "./strings.shortWeek";
@@ -232,6 +233,7 @@ export const en = {
   ...enCard,
   ...enProgramme,
   ...enTemplates,
+  ...enInspired,
   ...enOnboarding,
   ...enImport,
   ...enFixes,
@@ -446,6 +448,7 @@ export const ar: Record<StringKey, string> = {
   ...arCard,
   ...arProgramme,
   ...arTemplates,
+  ...arInspired,
   ...arOnboarding,
   ...arImport,
   ...arFixes,

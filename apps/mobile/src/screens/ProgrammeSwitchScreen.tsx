@@ -13,6 +13,8 @@ import { markGoalLift } from "../logic/onboarding";
 import { countKey } from "../logic/achievementCopy";
 import { activeTemplates } from "../buildConfig";
 import { TemplateBrowser } from "../components/TemplateBrowser";
+import { InspiredSplitsList } from "../components/InspiredSplitsList";
+import { INSPIRED_SPLITS, inspiredName, inspiredToDraft, type InspiredSplit } from "../logic/inspiredSplitCopy";
 import { instantiateTemplate, type Template } from "../logic/templates";
 import { useSheetAction } from "../hooks/useSheetAction";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
@@ -40,6 +42,8 @@ const Name = ({ text, style }: { text: string; style?: object }) => <AppText sty
  * Below, "Your splits": compact rows (name, day count and day names) that open to show the days, Use this split, Edit and a menu with
  * Rename, Duplicate, Delete and Move to folder. Folders are one level, made by the lifter, each a collapsible header that remembers
  * whether it is closed. With no folders the list is plain. Templates and building a split sit in one collapsed section at the bottom.
+ * Inspired by athletes is a separate collapsed section, apart from the lifter's own splits and folders. Adding one saves a copy and
+ * leaves the current split current.
  * Switching, renaming, duplicating or deleting never removes logged workouts: the split you leave or delete keeps its history.
  */
 export function ProgrammeSwitchScreen() {
@@ -53,6 +57,8 @@ export function ProgrammeSwitchScreen() {
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [inspiredOpen, setInspiredOpen] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [folderMenuFor, setFolderMenuFor] = useState<string | null>(null);
   const [moveFor, setMoveFor] = useState<string | null>(null);
@@ -122,6 +128,28 @@ export function ProgrammeSwitchScreen() {
       ceilingFor: (key) => ceilingForName(lib.find((e) => e.seedKey === key)?.nameEn ?? key, ceilings),
     });
     await programmes.createProgramme(goalExerciseId ? markGoalLift(draft, goalExerciseId) : draft, { activate: true });
+  }
+
+  /** Saves a copy of an inspired split into the lifter's splits. Never activates it, so the current split stays current. */
+  async function addInspired(s: InspiredSplit) {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    setSaved(null);
+    try {
+      const [seedKeys, ceilings, exercises] = await Promise.all([programmes.seedKeyMap(), repos.getRepCeilingDefaults(), programmes.listExercises()]);
+      const draft = inspiredToDraft(s, { byKey: seedKeys }, {
+        lang,
+        ceilingFor: (key) => ceilingForName(exercises.find((e) => e.seedKey === key)?.nameEn ?? key, ceilings),
+      });
+      await programmes.createProgramme(draft, { activate: false });
+      setSaved(t("insp.added", { name: inspiredName(s, lang) }));
+      await reload();
+    } catch {
+      setMessage(t("insp.error"));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openName(sheet: NameSheet) {
@@ -266,6 +294,14 @@ export function ProgrammeSwitchScreen() {
           <SectionTitle>{t("prog.switch.templates")}</SectionTitle>
           <AppText style={{ color: p.muted }}>{t("ob.programme.unreviewed")}</AppText>
           <TemplateBrowser templates={activeTemplates()} showDaysFilter actionLabel={() => t("prog.switch.startTemplate")} disabled={busy} onPick={(tpl) => void run(() => startTemplate(tpl))} />
+        </View>
+      ) : null}
+
+      <QuietAction label={t("insp.section")} expanded={inspiredOpen} onPress={() => setInspiredOpen(!inspiredOpen)} />
+      {inspiredOpen ? (
+        <View style={{ gap: space.sm }}>
+          {saved ? <Notice kind="info">{saved}</Notice> : null}
+          <InspiredSplitsList splits={INSPIRED_SPLITS} disabled={busy} onAdd={(s) => void addInspired(s)} />
         </View>
       ) : null}
       <ArDraftNote />

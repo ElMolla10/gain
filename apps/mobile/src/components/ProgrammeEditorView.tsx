@@ -17,6 +17,7 @@ import { EffectView, ExposureView } from "./ExposureView";
 import { ExercisePicker } from "./ExercisePicker";
 import { ExerciseReorderModal } from "./ExerciseReorderModal";
 import { WorkoutSettingsModal } from "./WorkoutSettingsModal";
+import { applyStyleToExercise, parseTrainingStyle, resolveTrainingStyle, setDayTrainingStyle, setProgrammeTrainingStyle } from "../logic/trainingStyle";
 import { MenuSheet } from "./LogParts";
 import { Icon } from "./Icon";
 
@@ -124,6 +125,14 @@ export function ProgrammeEditorView(props: {
   return (
     <View style={{ gap: space.md }}>
       <Field label={t("prog.name")} value={d.name} onChangeText={(s) => props.onChange(renameProgramme(d, s))} />
+      <View style={{ gap: space.sm }}>
+        <AppText style={{ fontWeight: "600" }}>{t("prog.style.program")}</AppText>
+        <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("prog.style.programHint")}</AppText>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+          <Chip radio label={t("single.style.volume")} selected={parseTrainingStyle(d.trainingStyle) === "volume"} onPress={() => props.onChange(setProgrammeTrainingStyle(d, "volume", measureOf))} />
+          <Chip radio label={t("single.style.intensity")} selected={parseTrainingStyle(d.trainingStyle) === "intensity"} onPress={() => props.onChange(setProgrammeTrainingStyle(d, "intensity", measureOf))} />
+        </View>
+      </View>
       {d.days.length > 1 ? <BigButton variant="secondary" label={t("prog.workouts.reorder")} onPress={() => setReorderWorkouts(true)} /> : null}
       {d.days.map((day, di) => (
         <Card key={di} style={{ gap: space.md }}>
@@ -255,9 +264,13 @@ export function ProgrammeEditorView(props: {
       {settingsDay !== null && d.days[settingsDay] ? <WorkoutSettingsModal
         day={d.days[settingsDay]!}
         nameOf={nameOf}
+        programmeStyle={parseTrainingStyle(d.trainingStyle)}
+        measureOf={measureOf}
         onCancel={() => setSettingsDay(null)}
         onDone={(day) => {
-          props.onChange({ ...d, days: d.days.map((original, i) => i === settingsDay ? day : original) });
+          const style = parseTrainingStyle(day.trainingStyle);
+          const next = style ? setDayTrainingStyle({ ...d, days: d.days.map((original, i) => i === settingsDay ? { ...day, trainingStyle: style } : original) }, settingsDay, style, measureOf) : { ...d, days: d.days.map((original, i) => i === settingsDay ? day : original) };
+          props.onChange(next);
           setSettingsDay(null);
         }}
       /> : null}
@@ -293,7 +306,12 @@ export function ProgrammeEditorView(props: {
           return id;
         }}
         onPick={(id) => {
-          if (pickerDay !== null) props.onChange(addExercise(d, pickerDay, newExerciseFor(id, measureOf(id))));
+          if (pickerDay !== null) {
+            const day = d.days[pickerDay];
+            const style = resolveTrainingStyle(day?.trainingStyle, d.trainingStyle);
+            const added = newExerciseFor(id, measureOf(id));
+            props.onChange(addExercise(d, pickerDay, style ? applyStyleToExercise(added, style, measureOf(id)) : added));
+          }
           setPickerDay(null);
         }}
       />

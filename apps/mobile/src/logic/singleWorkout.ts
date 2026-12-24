@@ -68,6 +68,8 @@ export interface SingleWorkoutPlan {
   mode: SingleWorkoutMode;
   tired: boolean;
   style: TrainingStyle;
+  /** False when Random / Crazy never asked for a style. Absent on older guided plans means the stored style was chosen. */
+  styleChosen?: boolean;
   split: SingleSplit;
   muscles: LibraryGroup[];
   exercises: SingleWorkoutExerciseRx[];
@@ -239,6 +241,7 @@ export function generateSingleWorkout(input: GenerateSingleWorkoutInput): Single
     mode: input.mode,
     tired: !!input.tired,
     style,
+    styleChosen: input.mode === "guided",
     split,
     muscles,
     exercises: chosen.map((ex) => ({ exerciseId: ex.id, sets: scheme.sets, repMin: scheme.repMin, repMax: scheme.repMax })),
@@ -268,13 +271,30 @@ export function prescribeAdHoc<T extends { exerciseId: string; sets: number; rep
   };
 }
 
+/** The style this generated workout actually chose. Random / Crazy stay unset until the lifter picks one. */
+export function chosenStyleOfPlan(plan: SingleWorkoutPlan | null | undefined): TrainingStyle | null {
+  if (!plan) return null;
+  if (plan.styleChosen === false) return null;
+  if (plan.styleChosen === true) return plan.style === "intensity" ? "intensity" : "volume";
+  if (plan.mode !== "guided") return null;
+  return plan.style === "intensity" ? "intensity" : "volume";
+}
+
 /**
- * Guided high volume, low intensity is the only generated mode that uses the 10-12 volume scheme.
- * Random and Crazy skip the style question and keep the usual 8-12 added-exercise range.
+ * High volume, low intensity lightens loads from previous working weights.
+ * Random and Crazy skip the style question unless the lifter later chooses a style.
+ * Planned CSV imports keep the file's sets, reps and weights.
  */
 export function usesVolumeStyleLoads(plan: SingleWorkoutPlan | null | undefined): boolean {
-  if (!plan || plan.mode !== "guided" || plan.style !== "volume") return false;
-  return !plan.exercises.some((e) => (e.prescribed?.length ?? 0) > 0);
+  if (chosenStyleOfPlan(plan) !== "volume") return false;
+  return !plan!.exercises.some((e) => (e.prescribed?.length ?? 0) > 0);
+}
+
+/** Apply volume-style loads when this session's effective style is high volume, low intensity. */
+export function usesVolumeStyleLoadsFor(style: TrainingStyle | null | undefined, plan?: SingleWorkoutPlan | null): boolean {
+  if (style !== "volume") return false;
+  if (plan?.exercises.some((e) => (e.prescribed?.length ?? 0) > 0)) return false;
+  return true;
 }
 
 /** File weights stay as written when the gym can load them; otherwise the nearest load that exists. */
@@ -340,9 +360,28 @@ function roundVolumeLoad(spec: GymLoadSpec | null, scaled: number, previous: num
   return load > previous ? previous : load;
 }
 
+/** Flat volume-style cut: about 15% lighter than a previous non-volume working weight. */
+export const VOLUME_STYLE_LOAD_FACTOR = 0.85;
+/** Extra cut after fewer than 20 completed working reps on the last finished high-volume appearance. */
+export const VOLUME_STYLE_SHORT_FACTOR = 0.95;
+export const VOLUME_STYLE_SHORT_REPS = 20;
+
+export function volumeStyleShortfall(completedWorkingReps: number | null | undefined): boolean {
+  return completedWorkingReps != null && Number.isFinite(completedWorkingReps) && completedWorkingReps < VOLUME_STYLE_SHORT_REPS;
+}
+
+export interface PreviousStyleAppearance {
+  style: TrainingStyle | null;
+  load: number;
+  reps: number;
+  completedWorkingReps: number;
+  lastVolumeCompletedReps: number | null;
+  lastIntensityLoad: number | null;
+}
+
 /**
- * Scale a previous working weight to the volume-style target reps.
- * Never increases a free-weight / added-load suggestion. Assisted lines get more assistance instead.
+ * Scale a previous working weight for high volume, low intensity.
+ * About 15% lighter. Extra 5% when `shortVolume` is set. Never increases a free-weight / added-load suggestion.
  */
 export function volumeStyleWorkingLoad(input: {
   previousLoad: number;
@@ -350,23 +389,46 @@ export function volumeStyleWorkingLoad(input: {
   targetReps: number;
   spec: GymLoadSpec | null;
   setup: SetupType;
+  shortVolume?: boolean;
+  /** When false, skip the 15% cut and only apply the extra 5% if asked. */
+  applyCut?: boolean;
 }): VolumeStyleLoadResult {
-  const { previousLoad, previousReps, targetReps, spec, setup } = input;
+  const { previousLoad, previousReps, spec, setup } = input;
   if (!Number.isFinite(previousLoad) || previousLoad < 0 || !Number.isFinite(previousReps) || previousReps < 1) {
     return { load: previousLoad, reduced: false };
   }
-  if (previousReps >= targetReps) return { load: previousLoad, reduced: false };
-  const ratio = Math.min(1, brzyckiPct(targetReps) / brzyckiPct(previousReps));
+  const applyCut = input.applyCut !== false;
+  const factor = (applyCut ? VOLUME_STYLE_LOAD_FACTOR : 1) * (input.shortVolume ? VOLUME_STYLE_SHORT_FACTOR : 1);
+  if (factor === 1) return { load: previousLoad, reduced: false };
   if (setup === "assisted") {
     if (previousLoad === 0) return { load: 0, reduced: false };
-    const scaled = previousLoad / ratio;
+    const scaled = previousLoad / factor;
     const load = roundVolumeLoad(spec, scaled, previousLoad, setup, true);
     return { load, reduced: load > previousLoad + 1e-6 };
   }
   if (previousLoad === 0) return { load: 0, reduced: false };
-  const scaled = previousLoad * ratio;
+  const scaled = previousLoad * factor;
   const load = roundVolumeLoad(spec, scaled, previousLoad, setup, false);
   return { load, reduced: load < previousLoad - 1e-6 };
+}
+
+function restoreIntensityLoad(previousVolumeLoad: number, lastIntensityLoad: number | null, spec: GymLoadSpec | null, setup: SetupType): number {
+  const target = lastIntensityLoad != null && Number.isFinite(lastIntensityLoad) ? lastIntensityLoad : previousVolumeLoad / VOLUME_STYLE_LOAD_FACTOR;
+  if (setup === "assisted") return target < previousVolumeLoad ? target : previousVolumeLoad;
+  if (!spec) return target > previousVolumeLoad ? target : previousVolumeLoad;
+  const nearest = roundToGymLoad(spec, target, { mode: "nearest", zero: allowsZero(setup) }).load ?? target;
+  return nearest > previousVolumeLoad ? nearest : previousVolumeLoad;
+}
+
+/** Apply a chosen style to a generated / saved one-off. File-prescribed CSV sets stay as written. */
+export function applyStyleToPlan(plan: SingleWorkoutPlan, style: TrainingStyle): SingleWorkoutPlan {
+  const scheme = STYLE_SCHEME[style];
+  return {
+    ...plan,
+    style,
+    styleChosen: true,
+    exercises: plan.exercises.map((e) => (e.prescribed?.length ? e : { ...e, sets: scheme.sets, repMin: scheme.repMin, repMax: scheme.repMax })),
+  };
 }
 
 /** Apply the volume-style load to a live proposal. No history leaves the proposal unchanged. */
@@ -377,40 +439,63 @@ export function applyVolumeStyleSuggestion(
   spec: GymLoadSpec | null,
   setup: SetupType,
   targetReps: number,
+  style?: TrainingStyle | null,
+  previous?: PreviousStyleAppearance | null,
 ): Proposal {
-  if (!usesVolumeStyleLoads(plan) || !last) return proposal;
-  const scaled = volumeStyleWorkingLoad({
-    previousLoad: last.load,
-    previousReps: last.reps,
-    targetReps,
-    spec,
-    setup,
-  });
-  const reps = proposal.reps ?? targetReps;
-  const params = { load: scaled.load, prevLoad: last.load, lastReps: last.reps, reps, unit: "kg" };
-  if (scaled.reduced) {
+  if (!last) return proposal;
+  if (plan?.exercises.some((e) => (e.prescribed?.length ?? 0) > 0)) return proposal;
+  const nextStyle = style !== undefined ? style : chosenStyleOfPlan(plan);
+  const previousStyle = previous?.style ?? null;
+  const reps = nextStyle ? targetReps : (proposal.reps ?? targetReps);
+  if (nextStyle === "volume") {
+    const previousWasVolume = previousStyle === "volume";
+    const scaled = volumeStyleWorkingLoad({
+      previousLoad: last.load,
+      previousReps: last.reps,
+      targetReps,
+      spec,
+      setup,
+      applyCut: !previousWasVolume,
+      shortVolume: volumeStyleShortfall(previous?.lastVolumeCompletedReps ?? (previousWasVolume ? previous?.completedWorkingReps : null)),
+    });
+    const params = { load: scaled.load, prevLoad: last.load, lastReps: last.reps, reps, unit: "kg" };
+    if (scaled.reduced) {
+      return {
+        ...proposal,
+        status: "proposed",
+        load: scaled.load,
+        reps,
+        currency: "load",
+        jumpKind: proposal.jumpKind ?? "volume_style",
+        reason: { key: "volume_style_reduce", params },
+      };
+    }
+    const proposed = proposal.status === "proposed" && proposal.load !== null ? proposal.load : last.load;
+    const capped = setup === "assisted" ? Math.max(proposed, last.load) : Math.min(proposed, last.load);
+    if (capped !== proposed || previousWasVolume) {
+      return {
+        ...proposal,
+        status: "proposed",
+        load: previousWasVolume && !scaled.reduced ? last.load : capped,
+        reps,
+        reason: { key: "volume_style_hold", params: { ...params, load: previousWasVolume && !scaled.reduced ? last.load : capped } },
+      };
+    }
+    if (proposal.status === "proposed" && proposal.load !== null) return { ...proposal, load: capped, reps };
+    return { ...proposal, reps };
+  }
+  if (nextStyle === "intensity" && previousStyle === "volume") {
+    const restored = restoreIntensityLoad(last.load, previous?.lastIntensityLoad ?? null, spec, setup);
     return {
       ...proposal,
       status: "proposed",
-      load: scaled.load,
+      load: restored,
       reps,
       currency: "load",
       jumpKind: proposal.jumpKind ?? "volume_style",
-      reason: { key: "volume_style_reduce", params },
+      reason: { key: "volume_style_restore", params: { load: restored, prevLoad: last.load, lastReps: last.reps, reps, unit: "kg" } },
     };
   }
-  const proposed = proposal.status === "proposed" && proposal.load !== null ? proposal.load : last.load;
-  const capped = setup === "assisted" ? Math.max(proposed, last.load) : Math.min(proposed, last.load);
-  if (capped !== proposed) {
-    return {
-      ...proposal,
-      status: "proposed",
-      load: capped,
-      reps,
-      reason: { key: "volume_style_hold", params: { ...params, load: capped } },
-    };
-  }
-  if (proposal.status === "proposed" && proposal.load !== null) return { ...proposal, load: capped };
   return proposal;
 }
 
@@ -445,6 +530,7 @@ export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | 
       mode: v.mode,
       tired: !!v.tired,
       style: v.style === "intensity" ? "intensity" : "volume",
+      styleChosen: v.styleChosen === true ? true : v.styleChosen === false ? false : v.mode === "guided",
       split: v.split === "push" || v.split === "pull" || v.split === "legs" || v.split === "upper" || v.split === "crazy" ? v.split : "custom",
       muscles: Array.isArray(v.muscles) ? v.muscles.filter((g): g is LibraryGroup => typeof g === "string") : [],
       exercises,

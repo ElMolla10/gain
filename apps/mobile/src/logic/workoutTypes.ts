@@ -42,4 +42,6 @@ export interface LoadedWorkout {
   dayName?: string;
   /** Started with "Start empty workout": no pre-selected exercises, filled in as the lifter trains. */
   empty?: boolean;
+  /** Effective training style for this session. Null = keep the stored sets, reps and loads. */
+  trainingStyle?: "intensity" | "volume" | null;
 }

@@ -3,7 +3,8 @@ import type { Repos } from "./repos";
 import type { SplitLibraryRepo } from "./splitLibraryRepo";
 import { isSingleWorkoutSql, singleWorkoutPlanKey, singleWorkoutSavedKey } from "./singleWorkout";
 import { orderSlots } from "../logic/superset";
-import { defaultSavedOneOffName, parseSingleWorkoutPlan, sameSingleWorkoutStructure, type SingleWorkoutExerciseRx, type SingleWorkoutPlan } from "../logic/singleWorkout";
+import { applyStyleToPlan, chosenStyleOfPlan, defaultSavedOneOffName, parseSingleWorkoutPlan, sameSingleWorkoutStructure, type SingleWorkoutExerciseRx, type SingleWorkoutPlan, type TrainingStyle } from "../logic/singleWorkout";
+import { createTrainingStyleRepo } from "./trainingStyleRepo";
 import { arDate, enDate } from "../i18n/strings.date";
 import { arProgramme, enProgramme } from "../i18n/strings.programme";
 import type { LibraryGroup } from "./library/types";
@@ -28,6 +29,7 @@ export interface SavedOneOff {
  */
 export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders: SplitLibraryRepo) {
   const { newId, now } = deps;
+  const styles = createTrainingStyleRepo(db, deps);
 
   async function liveFolder(folderId: string): Promise<boolean> {
     return !!(await db.get("SELECT 1 AS x FROM split_folder WHERE id = ? AND deleted_at IS NULL", [folderId]));
@@ -80,6 +82,8 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
       [id, clean, JSON.stringify(parsed), t, t],
     );
     await fileInFolder(id, folderId);
+    const chosen = chosenStyleOfPlan(parsed);
+    if (chosen) await styles.set("saved_one_off", id, chosen);
     return { id, name: clean, plan: parsed, createdAt: t, folderId };
   }
 
@@ -101,7 +105,8 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
     for (const r of rows) {
       const plan = parseSingleWorkoutPlan(r.plan_json);
       if (!plan) continue;
-      out.push({ id: r.id, name: r.name, plan, createdAt: Number(r.created_at), folderId: r.folder_id });
+      const style = await styles.styleForSavedOneOff(r.id, r.plan_json);
+      out.push({ id: r.id, name: r.name, plan: style ? applyStyleToPlan(plan, style) : plan, createdAt: Number(r.created_at), folderId: r.folder_id });
     }
     return out;
   }
@@ -137,6 +142,15 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
     const row = await db.get("SELECT 1 AS x FROM saved_one_off WHERE id = ? AND deleted_at IS NULL", [id]);
     if (!row) throw new Error("Unknown saved workout");
     await db.run("UPDATE saved_one_off SET plan_json = ?, updated_at = ? WHERE id = ?", [JSON.stringify(parsed), now(), id]);
+    await styles.set("saved_one_off", id, chosenStyleOfPlan(parsed));
+  }
+
+  async function setTrainingStyle(id: string, style: TrainingStyle): Promise<SavedOneOff> {
+    const row = await get(id);
+    if (!row) throw new Error("Unknown saved workout");
+    const plan = applyStyleToPlan(row.plan, style);
+    await updatePlan(id, plan);
+    return (await get(id))!;
   }
 
   async function rememberSavedId(sessionId: string, savedOneOffId: string): Promise<void> {
@@ -244,7 +258,7 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
     await rememberSavedId(sessionId, row.id);
   }
 
-  return { save, saveNow, list, get, rename, remove, removeNow, updatePlan, ensureOneOffsFolder, oneOffsFolderId, folderName, applyAfterSession };
+  return { save, saveNow, list, get, rename, remove, removeNow, updatePlan, setTrainingStyle, ensureOneOffsFolder, oneOffsFolderId, folderName, applyAfterSession };
 }
 
 export type SavedOneOffRepo = ReturnType<typeof createSavedOneOffRepo>;

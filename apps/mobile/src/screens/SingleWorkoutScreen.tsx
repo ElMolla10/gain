@@ -12,7 +12,9 @@ import type { StringKey } from "../i18n/strings";
 import { EN_DASH } from "../logic/bidiText";
 import { comebackLoad } from "../logic/returnToTraining";
 import {
+  applyStyleToPlan,
   applyVolumeStyleSuggestion,
+  chosenStyleOfPlan,
   defaultSavedOneOffName,
   generateSingleWorkout,
   previewSets,
@@ -118,13 +120,16 @@ export function SingleWorkoutScreen() {
         const history = await workout.getHistory(line, lineId, true);
         const latest = history.at(-1);
         const lastTop = topTrustedSet(latest?.sets.filter((s) => !s.warmup && !s.tags?.includes("drop")));
+        const previousStyle = chosenStyleOfPlan(next) ? await workout.previousStyleAppearance(rx.exerciseId) : null;
         const suggested = applyVolumeStyleSuggestion(
           next,
           proposal,
-          lastTop ? { load: lastTop.load, reps: lastTop.reps } : null,
+          lastTop ? { load: lastTop.load, reps: lastTop.reps } : previousStyle ? { load: previousStyle.load, reps: previousStyle.reps } : null,
           ad.loadSpec ?? findSpec(gym, ad.equipment),
           ad.setup,
           rx.repMin,
+          chosenStyleOfPlan(next),
+          previousStyle,
         );
         let load = suggested.status === "proposed" ? suggested.load : null;
         if (load === null) {
@@ -211,6 +216,15 @@ export function SingleWorkoutScreen() {
     setMuscles((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
     setPlan(null);
     setSavedNote(null);
+  }
+
+  async function applyPreviewStyle(next: "intensity" | "volume") {
+    if (!plan) return;
+    const updated = applyStyleToPlan(plan, next);
+    setPlan(updated);
+    setStyle(next);
+    setSavedNote(null);
+    await buildPreview(updated);
   }
 
   async function start() {
@@ -332,6 +346,11 @@ export function SingleWorkoutScreen() {
             {plan.mode === "crazy" ? t("single.preview.crazy") : plan.mode === "random" ? t("single.preview.random") : t("single.preview")}
           </AppText>
           {plan.tired ? <AppText style={{ color: p.muted }}>{t("single.preview.tired")}</AppText> : null}
+          <AppText style={{ fontWeight: "600", paddingTop: space.sm }}>{t("single.workoutSettings")}</AppText>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingTop: space.sm }}>
+            <Chip radio label={t("single.style.volume")} selected={chosenStyleOfPlan(plan) === "volume"} onPress={() => void applyPreviewStyle("volume")} />
+            <Chip radio label={t("single.style.intensity")} selected={chosenStyleOfPlan(plan) === "intensity"} onPress={() => void applyPreviewStyle("intensity")} />
+          </View>
           {preview.map((row) => (
             <View key={row.exerciseId} style={{ gap: 2, paddingTop: space.sm, borderTopWidth: 1, borderColor: p.border }}>
               <AppText style={{ fontWeight: "600" }}>{row.name}</AppText>

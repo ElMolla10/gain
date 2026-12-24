@@ -620,6 +620,30 @@ CREATE TABLE saved_one_off (
   },
 });
 
+MIGRATIONS.push({
+  version: 28,
+  name: "training style for programs, workouts and sessions",
+  sql: `
+-- Optional high volume / high intensity choice. No row = unset, so existing programs keep their stored sets, reps and loads.
+-- scope + target_id: programme (whole program), programme_day (one workout override), session (this workout, including a mid-session change),
+-- saved_one_off (a saved generated workout). target_id has no foreign key: programme days are rewritten on every save, and an older app
+-- that does not know this table must still be able to delete a program row.
+CREATE TABLE training_style_setting (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL CHECK (scope IN ('programme','programme_day','session','saved_one_off')),
+  target_id TEXT NOT NULL,
+  style TEXT NOT NULL CHECK (style IN ('intensity','volume')),
+  ${TS}
+);
+CREATE UNIQUE INDEX training_style_one ON training_style_setting(scope, target_id) WHERE deleted_at IS NULL;
+CREATE INDEX training_style_target ON training_style_setting(target_id);
+`,
+  run: async (db) => {
+    // Same rule as migrations 26 and 27: an older app skips rows of tables it does not know but still moves its sync cursor past them.
+    await db.run("UPDATE sync_state SET value = '0' WHERE id = 'cursor'");
+  },
+});
+
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 /** The schema version the database is at and the one this app needs. `from` 0 = a brand-new database (nothing to protect). */

@@ -109,6 +109,7 @@ describe("migration 11: weights set per exercise (upgrade from schema 10 with re
     delete before.split_folder; // schema 26 adds the saved-split folder tables
     delete before.split_folder_item;
     delete before.saved_one_off; // schema 27 adds saved one-off workouts
+    delete before.training_style_setting; // schema 28 adds training style settings
     before.exercise_line = (before.exercise_line as Record<string, unknown>[]).map(({ load_spec_json: _l, ...rest }) => rest);
     before.workout_set = (before.workout_set as Record<string, unknown>[]).map(({ identity_reliable: _ir, ...rest }) => rest);
     before.session = (before.session as Record<string, unknown>[]).map(({ paused_ms: _p, paused_at: _a, local_calendar_date: _d, readiness: _r, feel: _f, health_uuid: _h, tired: _t, ...rest }) => rest);

@@ -23,6 +23,7 @@ export const SYNC_TABLES = [
   "programme",
   "split_folder",
   "split_folder_item",
+  "saved_one_off",
   "programme_version",
   "programme_day",
   "programme_day_exercise",
@@ -71,6 +72,7 @@ export const SYNCED_SETTING_KEYS = [
   "deload",
   "muscle_priorities",
   "periodization",
+  "one_offs_folder_id",
 ] as const;
 
 export const MAX_EVENTS_PER_PUSH = 100;

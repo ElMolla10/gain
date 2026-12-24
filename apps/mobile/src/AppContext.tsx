@@ -16,6 +16,7 @@ import type { OnboardingRepo } from "./db/onboardingRepo";
 import type { RejectionRepo } from "./db/rejectionRepo";
 import type { ProgrammeRepo } from "./db/programmeRepo";
 import type { SplitLibraryRepo } from "./db/splitLibraryRepo";
+import type { SavedOneOffRepo } from "./db/savedOneOffRepo";
 import type { DeloadRepo } from "./db/deloadRepo";
 import type { ShortWeekRepo } from "./db/shortWeekRepo";
 import type { WeeklyRepo } from "./db/weeklyRepo";
@@ -33,6 +34,7 @@ export interface AppServices {
   gyms: GymRepo;
   programmes: ProgrammeRepo;
   splitLibrary: SplitLibraryRepo;
+  savedOneOffs: SavedOneOffRepo;
   onboarding: OnboardingRepo;
   imports: ImportRepo;
   goals: GoalRepo;

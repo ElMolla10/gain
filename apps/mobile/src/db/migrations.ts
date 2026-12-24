@@ -600,6 +600,26 @@ CREATE INDEX split_folder_item_folder ON split_folder_item(folder_id);
   },
 });
 
+MIGRATIONS.push({
+  version: 27,
+  name: "saved one-off workouts",
+  sql: `
+-- A generated single workout the lifter saved for later. The full prescription (exercises, sets, reps, mode, style, tired) lives in plan_json
+-- so starting it later is the same as starting it right after generating. It is not a weekly split and never becomes the current program.
+CREATE TABLE saved_one_off (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  plan_json TEXT NOT NULL,
+  ${TS}
+);
+`,
+  run: async (db) => {
+    // Same rule as migration 26: an older app skips rows of tables it does not know (saved_one_off) but still moves its sync cursor past
+    // them. Reading from the start once after this update fetches those saved workouts. Applying rows again is safe (same row ids).
+    await db.run("UPDATE sync_state SET value = '0' WHERE id = 'cursor'");
+  },
+});
+
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 /** The schema version the database is at and the one this app needs. `from` 0 = a brand-new database (nothing to protect). */

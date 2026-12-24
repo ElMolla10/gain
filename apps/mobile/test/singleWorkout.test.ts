@@ -187,12 +187,24 @@ describe("single workout UI copy and placement", () => {
     expect(f.indexOf('t("single.random")')).toBeLessThan(f.indexOf('t("single.q.muscles")'));
   });
 
+  it("preview offers start now and save for later", () => {
+    const f = src("screens/SingleWorkoutScreen.tsx");
+    expect(f).toContain('t("single.start")');
+    expect(f).toContain('t("single.save")');
+    expect(f.indexOf('t("single.start")')).toBeLessThan(f.indexOf('t("single.save")'));
+    const saved = src("screens/ProgrammeSwitchScreen.tsx");
+    expect(saved).toContain('t("single.startSaved")');
+    expect(saved).toContain('t("single.oneOff")');
+  });
+
   it("has English and Arabic strings", () => {
-    for (const k of ["single.entry", "single.random", "single.crazy", "single.q.muscles", "single.q.style", "single.q.tired", "single.include", "single.exclude", "single.name"] as const) {
+    for (const k of ["single.entry", "single.random", "single.crazy", "single.q.muscles", "single.q.style", "single.q.tired", "single.include", "single.exclude", "single.name", "single.save", "single.oneOffs", "single.oneOff", "single.startSaved"] as const) {
       expect(en[k]).toBeTruthy();
       expect(ar[k]).toMatch(/[\u0600-\u06FF]/);
     }
     expect(en["single.entry"]).toBe("Create a single workout");
+    expect(en["single.oneOffs"]).toBe("One-Offs");
+    expect(ar["single.oneOffs"]).toBe("تمرينات منفردة");
   });
 });
 

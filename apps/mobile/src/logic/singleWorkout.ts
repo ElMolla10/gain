@@ -412,6 +412,23 @@ export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | 
   }
 }
 
+/** Default name for a saved one-off: muscles or mode, plus the save date. */
+export function defaultSavedOneOffName(
+  plan: SingleWorkoutPlan,
+  labels: {
+    date: string;
+    muscles: string;
+    random: string;
+    crazy: string;
+    split: string;
+  },
+): string {
+  if (plan.mode === "crazy") return `${labels.crazy} · ${labels.date}`;
+  if (plan.mode === "random") return `${labels.random} · ${labels.split} · ${labels.date}`;
+  const focus = labels.muscles.trim() || labels.split;
+  return `${focus} · ${labels.date}`;
+}
+
 /** Muscle groups of exercises logged in recent finished sessions, most recent session first. */
 export function recentGroupsFromSessions(
   sessions: readonly { exercises: readonly Pick<LibraryExercise, "seedKey" | "pattern" | "equipment">[] }[],

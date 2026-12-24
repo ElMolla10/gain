@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import { useServices } from "../AppContext";
 import { DraftInvalid, SessionInProgress, type ProgrammeInfo } from "../db/programmeRepo";
 import { CurrentSplitDelete, SplitWorkoutOpen, type SplitLibrary } from "../db/splitLibraryRepo";
+import type { SavedOneOff } from "../db/savedOneOffRepo";
 import { useI18n } from "../i18n";
 import { isolateParam } from "../i18n/format";
 import { ceilingForName } from "../logic/ceilings";
@@ -20,7 +21,7 @@ import { useSheetAction } from "../hooks/useSheetAction";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
 import { AppText, ArDraftNote, BigButton, Card, Field, IconButton, QuietAction, LoadingState, Notice, RadioRow, Screen, SectionTitle, Sheet } from "../ui";
 
-type NameSheet = { kind: "newFolder" } | { kind: "renameFolder"; id: string; name: string } | { kind: "renameSplit"; id: string; name: string };
+type NameSheet = { kind: "newFolder" } | { kind: "renameFolder"; id: string; name: string } | { kind: "renameSplit"; id: string; name: string } | { kind: "renameOneOff"; id: string; name: string };
 type MenuRow = { icon: "edit" | "layers" | "trash" | "plus"; label: string; onPress: () => void; danger?: boolean; selected?: boolean };
 
 /** A chevron that points to the end edge when closed (mirrored in RTL) and down when open. */
@@ -47,12 +48,13 @@ const Name = ({ text, style }: { text: string; style?: object }) => <AppText sty
  * Switching, renaming, duplicating or deleting never removes logged workouts: the split you leave or delete keeps its history.
  */
 export function ProgrammeSwitchScreen() {
-  const { programmes, splitLibrary, repos, onboarding } = useServices();
+  const { programmes, splitLibrary, savedOneOffs, repos, onboarding, workout } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
-  const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate", params?: { programmeId?: string; saveToLibrary?: boolean }) => void }>();
+  const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate" | "Workout", params?: { programmeId?: string; saveToLibrary?: boolean; dayId?: string }) => void }>();
   const [list, setList] = useState<ProgrammeInfo[] | null>(null);
   const [library, setLibrary] = useState<SplitLibrary>({ folders: [], folderOf: {} });
+  const [oneOffs, setOneOffs] = useState<SavedOneOff[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -61,6 +63,7 @@ export function ProgrammeSwitchScreen() {
   const [saved, setSaved] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [folderMenuFor, setFolderMenuFor] = useState<string | null>(null);
+  const [oneOffMenuFor, setOneOffMenuFor] = useState<string | null>(null);
   const [moveFor, setMoveFor] = useState<string | null>(null);
   const [nameSheet, setNameSheet] = useState<NameSheet | null>(null);
   const [nameText, setNameText] = useState("");
@@ -68,19 +71,21 @@ export function ProgrammeSwitchScreen() {
 
   const refresh = useCallback(() => {
     let alive = true;
-    Promise.all([programmes.listProgrammes(), splitLibrary.listLibrary()]).then(([rows, lib]) => {
+    Promise.all([programmes.listProgrammes(), splitLibrary.listLibrary(), savedOneOffs.list()]).then(([rows, lib, saved]) => {
       if (!alive) return;
       setList(rows.sort((a, b) => Number(b.isActive) - Number(a.isActive)));
       setLibrary(lib);
+      setOneOffs(saved);
     }).catch(() => { if (alive) { setMessage(t("split.lib.error")); setList([]); } });
     return () => { alive = false; };
-  }, [programmes, splitLibrary, t]);
+  }, [programmes, splitLibrary, savedOneOffs, t]);
   useFocusEffect(refresh);
 
   const reload = async () => {
-    const [rows, lib] = await Promise.all([programmes.listProgrammes(), splitLibrary.listLibrary()]);
+    const [rows, lib, saved] = await Promise.all([programmes.listProgrammes(), splitLibrary.listLibrary(), savedOneOffs.list()]);
     setList(rows.sort((a, b) => Number(b.isActive) - Number(a.isActive)));
     setLibrary(lib);
+    setOneOffs(saved);
   };
 
   /** Runs an action that stays on this screen, then reloads the list. */
@@ -167,6 +172,7 @@ export function ProgrammeSwitchScreen() {
     await act(async () => {
       if (sheet.kind === "newFolder") await splitLibrary.createFolder(value);
       else if (sheet.kind === "renameFolder") await splitLibrary.renameFolder(sheet.id, value);
+      else if (sheet.kind === "renameOneOff") await savedOneOffs.rename(sheet.id, value);
       else await splitLibrary.renameSplit(sheet.id, value);
     });
   }
@@ -188,7 +194,39 @@ export function ProgrammeSwitchScreen() {
 
   const daysLabel = (n: number) => t(countKey(n, lang, "split.lib.days.one", "split.lib.days.few"), { n });
   const splitsLabel = (n: number) => t(countKey(n, lang, "split.lib.splits.one", "split.lib.splits.few"), { n });
+  const oneOffsLabel = (n: number) => t(countKey(n, lang, "single.oneOffs.one", "single.oneOffs.few"), { n });
   const dayLine = (g: ProgrammeInfo) => [daysLabel(g.days), g.dayNames.map(isolateParam).join(" · ")].filter(Boolean).join(" · ");
+  const folderCountLabel = (splits: number, workouts: number) => {
+    if (workouts && splits) return `${splitsLabel(splits)} · ${oneOffsLabel(workouts)}`;
+    if (workouts) return oneOffsLabel(workouts);
+    return splitsLabel(splits);
+  };
+
+  async function startSavedOneOff(row: SavedOneOff) {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const gymId = await repos.getActiveGymId();
+      if (!gymId) {
+        setMessage(t("single.noGym"));
+        setBusy(false);
+        return;
+      }
+      const started = await workout.startSingleWorkout(gymId, row.plan);
+      nav.navigate("Workout", { dayId: started.dayId });
+    } catch {
+      setBusy(false);
+      setMessage(t("single.startFailed"));
+    }
+  }
+
+  function confirmDeleteOneOff(row: SavedOneOff) {
+    Alert.alert(t("single.deleteOneOffTitle", { name: row.name }), t("single.deleteOneOffBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("split.lib.delete"), style: "destructive", onPress: () => void act(() => savedOneOffs.remove(row.id)) },
+    ]);
+  }
 
   if (list === null) return <LoadingState />;
   const current = list.find((g) => g.isActive) ?? null;
@@ -229,6 +267,45 @@ export function ProgrammeSwitchScreen() {
   const menuSplit = list.find((g) => g.programmeId === menuFor) ?? null;
   const folderSplit = list.find((g) => g.programmeId === moveFor) ?? null;
   const menuFolder = library.folders.find((f) => f.id === folderMenuFor) ?? null;
+  const menuOneOff = oneOffs.find((row) => row.id === oneOffMenuFor) ?? null;
+  const unfiledOneOffs = oneOffs.filter((row) => !row.folderId);
+
+  const oneOffRow = (row: SavedOneOff, inFolder: boolean) => {
+    const open = expanded === row.id;
+    const line = [t("single.oneOff"), t("today.exercises", { n: row.plan.exercises.length })].join(" · ");
+    return (
+      <Card key={row.id} style={{ gap: space.sm, paddingVertical: space.md, ...(inFolder ? { marginStart: space.md } : {}) }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={isolateParam(row.name) + ", " + t("single.oneOff")}
+            onPress={() => setExpanded(open ? null : row.id)}
+            style={{ flex: 1, minHeight: MIN_TOUCH, flexDirection: "row", alignItems: "center", gap: space.sm }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Name text={row.name} style={{ fontSize: ty.section, fontWeight: "600" }} />
+              <AppText style={{ color: p.muted, fontSize: ty.label }}>{line}</AppText>
+            </View>
+            <Disclosure open={open} size={22} />
+          </Pressable>
+          <IconButton icon="more" label={t("split.lib.more", { name: row.name })} disabled={busy} onPress={() => setOneOffMenuFor(row.id)} />
+        </View>
+        {open ? (
+          <View style={{ gap: space.sm }}>
+            <AppText style={{ color: p.muted }}>{t("single.oneOff")}</AppText>
+            {row.plan.tired ? <AppText style={{ color: p.muted }}>{t("single.preview.tired")}</AppText> : null}
+            {row.plan.exercises.map((ex) => (
+              <AppText key={ex.exerciseId} style={{ color: p.muted, fontSize: ty.label, fontVariant: ["tabular-nums"] }}>
+                {ex.sets} × {ex.repMin}–{ex.repMax}
+              </AppText>
+            ))}
+            <BigButton label={t("single.startSaved")} disabled={busy} onPress={() => void startSavedOneOff(row)} />
+          </View>
+        ) : null}
+      </Card>
+    );
+  };
 
   return (
     <Screen>
@@ -259,9 +336,11 @@ export function ProgrammeSwitchScreen() {
       {!list.length && !message ? <AppText>{t("prog.split.empty")}</AppText> : null}
 
       {unfiled.map((g) => splitRow(g, false))}
+      {unfiledOneOffs.map((row) => oneOffRow(row, false))}
 
       {library.folders.map((f) => {
         const inside = others.filter((g) => library.folderOf[g.programmeId] === f.id);
+        const insideOneOffs = oneOffs.filter((row) => row.folderId === f.id);
         const open = !f.collapsed;
         return (
           <View key={f.id} style={{ gap: space.sm }}>
@@ -269,20 +348,29 @@ export function ProgrammeSwitchScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: open }}
-                accessibilityLabel={isolateParam(f.name) + ", " + splitsLabel(inside.length)}
+                accessibilityLabel={isolateParam(f.name) + ", " + folderCountLabel(inside.length, insideOneOffs.length)}
                 onPress={() => void act(() => splitLibrary.setFolderCollapsed(f.id, open))}
                 style={({ pressed }) => ({ flex: 1, minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: pressed ? p.raised : "transparent" })}
               >
                 <Icon name="layers" color={p.accent} size={22} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Name text={f.name} style={{ fontWeight: "600" }} />
-                  <AppText style={{ color: p.muted, fontSize: ty.label }}>{splitsLabel(inside.length)}</AppText>
+                  <AppText style={{ color: p.muted, fontSize: ty.label }}>{folderCountLabel(inside.length, insideOneOffs.length)}</AppText>
                 </View>
                 <Disclosure open={open} />
               </Pressable>
               <IconButton icon="more" label={t("split.lib.folderActions", { name: f.name })} disabled={busy} onPress={() => setFolderMenuFor(f.id)} />
             </View>
-            {open ? (inside.length ? inside.map((g) => splitRow(g, true)) : <AppText style={{ color: p.muted, marginStart: space.md }}>{t("split.lib.folderEmpty")}</AppText>) : null}
+            {open ? (
+              inside.length || insideOneOffs.length ? (
+                <>
+                  {inside.map((g) => splitRow(g, true))}
+                  {insideOneOffs.map((row) => oneOffRow(row, true))}
+                </>
+              ) : (
+                <AppText style={{ color: p.muted, marginStart: space.md }}>{t("split.lib.folderEmpty")}</AppText>
+              )
+            ) : null}
           </View>
         );
       })}
@@ -319,6 +407,16 @@ export function ProgrammeSwitchScreen() {
         ] : []}
       />
 
+      <MenuSheet
+        visible={!!menuOneOff}
+        title={menuOneOff ? isolateParam(menuOneOff.name) : ""}
+        onClose={() => setOneOffMenuFor(null)}
+        rows={menuOneOff ? [
+          { icon: "edit", label: t("split.lib.rename"), onPress: () => openName({ kind: "renameOneOff", id: menuOneOff.id, name: menuOneOff.name }) },
+          { icon: "trash", label: t("split.lib.delete"), danger: true, onPress: () => confirmDeleteOneOff(menuOneOff) },
+        ] : []}
+      />
+
       {/* Folder menu: rename or delete the folder (its splits stay). */}
       <MenuSheet
         visible={!!menuFolder}
@@ -344,9 +442,9 @@ export function ProgrammeSwitchScreen() {
       </Sheet>
 
       {/* Name sheet: new folder, rename folder, rename split. */}
-      <Sheet visible={!!nameSheet} title={t(nameSheet?.kind === "renameFolder" ? "split.lib.renameFolder" : nameSheet?.kind === "renameSplit" ? "split.lib.renameSplit" : "split.lib.newFolder")} onClose={() => setNameSheet(null)}>
+      <Sheet visible={!!nameSheet} title={t(nameSheet?.kind === "renameFolder" ? "split.lib.renameFolder" : nameSheet?.kind === "renameSplit" ? "split.lib.renameSplit" : nameSheet?.kind === "renameOneOff" ? "single.renameOneOff" : "split.lib.newFolder")} onClose={() => setNameSheet(null)}>
         <Field
-          label={t(nameSheet?.kind === "renameSplit" ? "split.lib.splitName" : "split.lib.folderName")}
+          label={t(nameSheet?.kind === "renameSplit" ? "split.lib.splitName" : nameSheet?.kind === "renameOneOff" ? "single.oneOffName" : "split.lib.folderName")}
           value={nameText}
           onChangeText={(v) => { setNameText(v); setNameError(null); }}
           placeholder={nameSheet?.kind === "renameSplit" ? undefined : t("split.lib.folderPlaceholder")}

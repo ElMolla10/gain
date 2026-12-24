@@ -1,4 +1,4 @@
-import { HevyParseError, parseCsv, parseHevyCsv, validCalendarFields } from "./hevy";
+import { HevyParseError, parseCsv, parseHevyCsv, parseHevyDate, validCalendarFields } from "./hevy";
 export { HevyParseError as ImportParseError } from "./hevy";
 import type { EquipmentType, LoggedSet, SetupType } from "./types";
 
@@ -28,6 +28,9 @@ export interface ImportedExercise {
   skippedRows: number;
 }
 
+/** Past finished workout (`completed`) or a workout still to do (`planned`). */
+export type ImportWorkoutStatus = "completed" | "planned";
+
 export interface ImportedWorkout {
   source: ImportSource;
   title: string;
@@ -37,7 +40,15 @@ export interface ImportedWorkout {
   /** Stable identity for "already imported": source + start + title. */
   key: string;
   exercises: ImportedExercise[];
+  /**
+   * From a `status` column when the file has one. Omitted when the column is absent: the workout is completed history,
+   * which is how Hevy, Strong, FitNotes and generic CSV files without that column already import.
+   */
+  status?: ImportWorkoutStatus;
 }
+
+/** Missing status (no column) is completed history. */
+export const importWorkoutStatus = (w: Pick<ImportedWorkout, "status">): ImportWorkoutStatus => (w.status === "planned" ? "planned" : "completed");
 
 export interface ImportParse {
   source: ImportSource;
@@ -77,6 +88,57 @@ function detectDelimiter(text: string): "," | ";" {
 }
 
 const normHeader = (h: string): string => h.trim().toLowerCase().replace(/\s+/g, " ");
+
+const STATUS_HEADER = "status";
+
+/** Reads one `status` cell. Empty or unknown values are rejected; nothing is treated as completed by guesswork. */
+export function readImportStatus(raw: string, rowNumber: number): ImportWorkoutStatus {
+  const value = raw.trim();
+  const key = value.toLowerCase();
+  if (key === "completed") return "completed";
+  if (key === "planned") return "planned";
+  throw new HevyParseError(`row ${rowNumber}: unknown status "${value}". Use completed or planned`);
+}
+
+function assignWorkoutStatus(w: ImportedWorkout, status: ImportWorkoutStatus, rowNumber: number): void {
+  if (w.status === undefined) {
+    w.status = status;
+    return;
+  }
+  if (w.status !== status) {
+    throw new HevyParseError(`row ${rowNumber}: workout "${w.title}" has conflicting status values. Use completed or planned for every row of that workout`);
+  }
+}
+
+function statusColumnIndex(header: string[]): number {
+  return header.findIndex((h) => normHeader(h) === STATUS_HEADER);
+}
+
+/** When the file has a `status` column, stamp each parsed workout. Rows the parser already skipped (bad dates) are ignored. */
+function stampWorkoutStatus(
+  text: string,
+  delimiter: string,
+  workouts: ImportedWorkout[],
+  keyOfRow: (row: string[], header: string[]) => string | null,
+): void {
+  const rows = parseCsv(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text, delimiter);
+  if (rows.length === 0) return;
+  const header = (rows[0] ?? []).map((h) => h.trim());
+  const statusIdx = statusColumnIndex(header);
+  if (statusIdx < 0) return;
+  const byKey = new Map(workouts.map((w) => [w.key, w]));
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r]!;
+    const key = keyOfRow(row, header.map(normHeader));
+    if (!key) continue;
+    const w = byKey.get(key);
+    if (!w) continue;
+    assignWorkoutStatus(w, readImportStatus(row[statusIdx] ?? "", r + 1), r + 1);
+  }
+  for (const w of workouts) {
+    if (w.status === undefined) throw new HevyParseError(`Workout "${w.title}" is missing a status. Use completed or planned`);
+  }
+}
 
 /** Which app exported this file, from its header. Null when it looks like none of the known formats. */
 export function detectSource(text: string): ImportSource | null {
@@ -192,6 +254,7 @@ function parseColumnar(
   const unit: ImportParse["unit"] = wHeader.includes("kg") ? "kg" : wHeader.includes("lb") ? "lb" : "unknown";
   const warnings: string[] = [];
   const byKey = new Map<string, ImportedWorkout>();
+  const statusIdx = statusColumnIndex(header);
   let rowCount = 0;
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r]!;
@@ -200,19 +263,20 @@ function parseColumnar(
       warnings.push(`row ${r + 1}: Unrecognised or invalid date: "${row[mapping.date] ?? ""}"; skipped`);
       continue;
     }
-    const exTitle = (row[mapping.exercise] ?? "").trim();
-    if (!exTitle) {
-      warnings.push(`row ${r + 1}: no exercise name; skipped`);
-      continue;
-    }
     const title = mapping.workout !== undefined ? (row[mapping.workout] ?? "").trim() || `Workout ${start.slice(0, 10)}` : `Workout ${start.slice(0, 10)}`;
-    rowCount++;
     const key = workoutKey(source, title, start);
     let w = byKey.get(key);
     if (!w) {
       w = { source, title, startTime: start, endTime: null, key, exercises: [] };
       byKey.set(key, w);
     }
+    if (statusIdx >= 0) assignWorkoutStatus(w, readImportStatus(row[statusIdx] ?? "", r + 1), r + 1);
+    const exTitle = (row[mapping.exercise] ?? "").trim();
+    if (!exTitle) {
+      warnings.push(`row ${r + 1}: no exercise name; skipped`);
+      continue;
+    }
+    rowCount++;
     let ex = w.exercises.find((e) => e.title === exTitle);
     if (!ex) {
       ex = { title: exTitle, sets: [], skippedRows: 0 };
@@ -235,7 +299,12 @@ function parseColumnar(
     if (warmup) set.warmup = true;
     ex.sets.push(set);
   }
-  const workouts = [...byKey.values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const workouts = [...byKey.values()].filter((w) => w.exercises.length > 0).sort((a, b) => a.startTime.localeCompare(b.startTime));
+  if (statusIdx >= 0) {
+    for (const w of workouts) {
+      if (w.status === undefined) throw new HevyParseError(`Workout "${w.title}" is missing a status. Use completed or planned`);
+    }
+  }
   return { source, unit, workouts, warnings, rowCount };
 }
 
@@ -280,6 +349,16 @@ function parseHevy(text: string): ImportParse {
       return timed.length > 0 ? { title: e.title, sets, timed, skippedRows: skipped } : { title: e.title, sets, skippedRows: skipped };
     }),
   }));
+  stampWorkoutStatus(text, ",", workouts, (row, header) => {
+    const iTitle = header.indexOf("title");
+    const iStart = header.indexOf("start_time");
+    if (iTitle < 0 || iStart < 0) return null;
+    try {
+      return workoutKey("hevy", (row[iTitle] ?? "").trim(), parseHevyDate(row[iStart] ?? ""));
+    } catch {
+      return null;
+    }
+  });
   return { source: "hevy", unit: inLbs ? "lb" : "kg", workouts, warnings: r.warnings, rowCount: r.rowCount };
 }
 
@@ -408,6 +487,16 @@ function parseStrong(text: string): ImportParse {
     ex.sets.push(set);
   }
   const workouts = [...byKey.values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  stampWorkoutStatus(text, delimiter, workouts, (row, header) => {
+    const iDate = header.indexOf("date");
+    const iName = header.indexOf("workout name");
+    if (iDate < 0 || iName < 0) return null;
+    try {
+      return workoutKey("strong", (row[iName] ?? "").trim(), parseStrongDate(row[iDate] ?? ""));
+    } catch {
+      return null;
+    }
+  });
   return { source: "strong", unit, workouts, warnings, rowCount };
 }
 

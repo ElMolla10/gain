@@ -7,6 +7,7 @@ export const enImport = {
   "import.entry": "Import from any app you previously used",
   "import.entryNote": "Bring your past workouts into GAIN so suggestions start from your real history.",
   "import.intro": "Export your workouts as a CSV file from any app you previously used, or from a spreadsheet with exercise, date, weight and reps columns, then choose the file here. Nothing leaves your phone.",
+  "import.status.note": "Add a status column with completed for a past workout or planned for a workout still to do. If the column is missing, the file is imported as finished history.",
   "import.source.fitnotes": "Workout app export",
   "import.source.csv": "Spreadsheet CSV",
   "import.map.title": "Match columns",
@@ -39,6 +40,7 @@ export const enImport = {
   "import.preview.duplicates": "{n} workouts are already in GAIN and will be skipped.",
   "import.preview.empty": "{n} workouts have no set with weight and reps and will be skipped.",
   "import.preview.nothing": "There is nothing new to import from this file.",
+  "import.preview.planned": "{n} planned workouts will be saved in One-Offs so you can start them later.",
   "import.preview.warnings": "{n} rows in the file were skipped or unclear.",
   "import.preview.firstIssue": "First issue:",
   "import.ex.title": "Match exercises",
@@ -66,6 +68,7 @@ export const enImport = {
   "import.failed": "Import failed, nothing was saved: {detail}",
   "import.done.title": "Imported",
   "import.done.body": "{workouts} workouts and {sets} sets added. {exercises} new exercises were created.",
+  "import.done.planned": "{n} planned workouts saved in One-Offs. Open Plan, then Saved splits, then One-Offs, and tap Start this workout.",
   "import.done.skipped": "{n} sets were skipped because they had no valid weight or reps.",
   "import.program.name": "Previous program",
   "import.program.note": "From the latest logged rotation. The CSV has no saved plan, so sets and rep ranges reflect what you performed. Review before using it.",
@@ -92,6 +95,7 @@ export const arImport: Record<keyof typeof enImport, string> = {
   "import.entry": "استورد من أي تطبيق كنت بتستخدمه قبل كده", // DRAFT ar
   "import.entryNote": "هات تمارينك القديمة جوه GAIN عشان الاقتراحات تبدأ من تاريخك الحقيقي.",
   "import.intro": "اعمل تصدير لتمارينك كملف CSV من أي تطبيق كنت بتستخدمه قبل كده، أو من جدول فيه أعمدة التمرين والتاريخ والوزن والعدّات، وبعدين اختار الملف هنا. مفيش حاجة بتطلع من موبايلك.", // DRAFT ar
+  "import.status.note": "ضيف عمود status واكتب completed للتمرين اللي خلصته أو planned للتمرين اللي لسه هتعمله. لو العمود مش موجود، الملف بيتستورد كتاريخ تمارين خلصت.", // DRAFT ar
   "import.source.fitnotes": "تصدير من تطبيق تمارين", // DRAFT ar
   "import.source.csv": "جدول CSV", // DRAFT ar
   "import.map.title": "طابق الأعمدة",
@@ -124,6 +128,7 @@ export const arImport: Record<keyof typeof enImport, string> = {
   "import.preview.duplicates": "{n} تمرين موجودين في GAIN خلاص وهيتخطّوا.",
   "import.preview.empty": "{n} تمرين مفيهمش مجموعة فيها وزن وعدّات وهيتخطّوا.",
   "import.preview.nothing": "مفيش حاجة جديدة تتستورد من الملف ده.",
+  "import.preview.planned": "{n} تمرين مخطط هيتحفظوا في التمرينات المنفردة عشان تقدر تبدأهم بعدين.", // DRAFT ar
   "import.preview.warnings": "{n} صف في الملف اتخطّى أو مش واضح.",
   "import.preview.firstIssue": "أول مشكلة:",
   "import.ex.title": "طابق التمارين",
@@ -151,6 +156,7 @@ export const arImport: Record<keyof typeof enImport, string> = {
   "import.failed": "الاستيراد فشل ومفيش حاجة اتحفظت: {detail}",
   "import.done.title": "اتستورد",
   "import.done.body": "{workouts} تمرين و{sets} مجموعة اتضافوا. اتعمل {exercises} تمرين جديد.",
+  "import.done.planned": "{n} تمرين مخطط اتحفظوا في التمرينات المنفردة. افتح الخطة، بعدين تقسيماتي المحفوظة، بعدين التمرينات المنفردة، ودوس ابدأ التمرينة دي.", // DRAFT ar
   "import.done.skipped": "{n} مجموعة اتخطّت لأن مفيهاش وزن أو عدّات صح.",
   "import.program.name": "برنامجي السابق",
   "import.program.note": "مبني على آخر دورة تمارين سجلتها. ملف CSV مفيهوش البرنامج الأصلي؛ المجموعات والعدّات مأخوذة من اللي عملته. راجعه قبل ما تستخدمه.",

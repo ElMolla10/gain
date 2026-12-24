@@ -56,7 +56,7 @@ import { attachLoads, resolveLoads } from "../db/exerciseGrid";
 import type { DayEx, Disp, ExInfo } from "../logic/workoutTypes";
 import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible, easeStageOf, reeaseRows, baseCountOf, type ReturnStage } from "../logic/returnToTraining";
 import { autoWarmupsFirst, isAutoWarmupKey, isAutoWarmupPlaceholder, refreshAutoWarmups, restoreAutoWarmups, warmupOffer, isIsolationPattern } from "../logic/warmups";
-import { applyVolumeStyleSuggestion, prescribeAdHoc } from "../logic/singleWorkout";
+import { applyVolumeStyleSuggestion, plannedImportLoggerSets, prescribeAdHoc } from "../logic/singleWorkout";
 
 /** Settings key holding one exercise's own kg / lb choice. */
 const exerciseUnitKey = (exerciseId: string) => `exercise_unit:${exerciseId}`;
@@ -171,7 +171,10 @@ export function useWorkoutSession() {
       const savedTarget = ex.exerciseId === ex.slot ? await finish.getTargetForExercise(sessionId, ex.exerciseId) : null;
       const lastTop = topTrustedSet(last?.sets); // a flagged typo never becomes the prefill fallback
       const singlePlan = await workout.getSingleWorkoutPlan(sessionId);
-      const suggested = applyVolumeStyleSuggestion(
+      const importedSets = plannedImportLoggerSets(singlePlan, ex.exerciseId, ex.loadSpec ?? findSpec(gym, ex.equipment), ex.setup);
+      const suggested = importedSets
+        ? { ...proposal, status: "proposed" as const, load: importedSets[0]!.load, reps: importedSets[0]!.reps }
+        : applyVolumeStyleSuggestion(
         singlePlan,
         proposal,
         lastTop ? { load: lastTop.load, reps: lastTop.reps } : null,
@@ -190,6 +193,10 @@ export function useWorkoutSession() {
         last: lastTop ? { load: lastTop.load, reps: setQuantity(lastTop, m) } : null,
       });
       const history = personalHistory.map((h) => ({ performedAt: h.performedAt, sets: h.sets }));
+      if (importedSets) {
+        const first = importedSets[0]!;
+        return { proposal: suggested, line, lineId, last, previous, stored: storedFresh, personalHistory: history, basePrefill: first, prefill: first, prescribedSets: importedSets };
+      }
       if (d.load !== null || isTimed(m)) return { proposal: suggested, line, lineId, last, previous, stored: storedFresh, personalHistory: history, basePrefill: { load: d.load, reps: d.reps }, prefill: adjust({ load: d.load, reps: d.reps }) };
       const bwRaw = await repos.getSetting("bodyweight_kg");
       const bw = bwRaw ? Number(bwRaw) : NaN;
@@ -265,7 +272,7 @@ export function useWorkoutSession() {
         const count = easeStage ? comebackSets(ex.sets, easeStage) : ex.sets;
         const backoff = isTimed(ex.measure) ? null : backoffPrefill(ex.topSets, info[ex.exerciseId]!.last?.sets);
         const adjustedBackoff = easeStage && backoff ? { ...backoff, last: backoff.last.map(p => comebackPrefill(p, ex.loadSpec ?? findSpec(gym, ex.equipment), ex.setup, ex.measure, easeStage)) } : backoff;
-        initial[ex.exerciseId] = initialRows(all.filter((s) => s.exerciseId === ex.exerciseId).map(toSaved), count, prefill, () => Crypto.randomUUID(), adjustedBackoff);
+        initial[ex.exerciseId] = initialRows(all.filter((s) => s.exerciseId === ex.exerciseId).map(toSaved), count, prefill, () => Crypto.randomUUID(), adjustedBackoff, info[ex.exerciseId]!.prescribedSets);
         const pendingId = await mlEvaluation.pendingTarget(id, ex.exerciseId, LIVE_MODEL_VERSION)
           .catch(e => { diagnostics.record("warn", "ML evaluation resume", e); return null; });
         initial[ex.exerciseId] = resumeEvaluationTarget(initial[ex.exerciseId]!, pendingId);
@@ -776,7 +783,7 @@ export function useWorkoutSession() {
     const backoff = isTimed(ex.measure) ? null : backoffPrefill(ex.topSets, info.last?.sets);
     const ease = easeStageOf(lo);
     const adjustedBackoff = ease && backoff ? { ...backoff, last: backoff.last.map(p => comebackPrefill(p, ex.loadSpec ?? findSpec(lo.gym, ex.equipment), ex.setup, ex.measure, ease)) } : backoff;
-    setRows((r) => ({ ...r, [ex.exerciseId]: initialRows(saved, ease ? comebackSets(ex.sets, ease) : ex.sets, info.prefill, () => Crypto.randomUUID(), adjustedBackoff) }));
+    setRows((r) => ({ ...r, [ex.exerciseId]: initialRows(saved, ease ? comebackSets(ex.sets, ease) : ex.sets, info.prefill, () => Crypto.randomUUID(), adjustedBackoff, info.prescribedSets) }));
   }
 
   async function applyReplace(lo: Loaded, slot: string, cur: Disp, withId: string | null, permanent: boolean) {

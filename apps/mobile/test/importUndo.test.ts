@@ -53,7 +53,7 @@ describe("Undo import: confirm, busy guard, errors (batch item 26)", () => {
     expect(screen).not.toContain("false &&");
     expect(screen).toContain('style: "destructive", onPress: () => void undo(batchId)');
     expect(screen).toContain("if (undoing.current) return;");
-    expect(screen).toContain('disabled={!!busy} onPress={() => confirmUndo(result.batchId!, result)}');
+    expect(screen).toContain('disabled={!!busy} onPress={() => confirmUndo(result.batchId!, { workouts: result.workouts + result.planned, sets: result.sets })}');
     expect(screen).not.toMatch(/onPress=\{\(\) => void undo\(/);
   });
 });

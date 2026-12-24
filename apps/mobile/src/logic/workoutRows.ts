@@ -76,10 +76,13 @@ const blank = (key: string, p: Prefill): SetRowDraft => ({ key, load: null, reps
  * Rows to show for one exercise: the sets already logged today (oldest first), then empty rows prefilled with today's target
  * until the program's number of working sets is reached. Never invents numbers: with no target and no history the rows are empty.
  */
-export function initialRows(saved: SavedSet[], plannedSets: number, prefill: Prefill, newKey: () => string, backoff?: BackoffPrefill | null): SetRowDraft[] {
+export function initialRows(saved: SavedSet[], plannedSets: number, prefill: Prefill, newKey: () => string, backoff?: BackoffPrefill | null, setPrefills?: Prefill[] | null): SetRowDraft[] {
   const rows = saved.map(fromSaved);
   const working = rows.filter((r) => !r.warmup && !isDropRow(r)).length;
-  for (let i = working; i < plannedSets; i++) rows.push(blank(newKey(), backoff && i >= backoff.topSets ? backoff.last[i] ?? { load: null, reps: null } : prefill));
+  for (let i = working; i < plannedSets; i++) {
+    const planned = setPrefills?.[i];
+    rows.push(blank(newKey(), planned ?? (backoff && i >= backoff.topSets ? backoff.last[i] ?? { load: null, reps: null } : prefill)));
+  }
   return rows;
 }
 

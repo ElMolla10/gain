@@ -22,6 +22,8 @@ export interface ExInfo {
   prefill: Prefill;
   /** The same prefill before any Ease In / "Feeling tired" easing. Absent = same as `prefill`. */
   basePrefill?: Prefill;
+  /** Planned CSV import: one target per set from the file. */
+  prescribedSets?: Prefill[];
 }
 
 export interface LoadedWorkout {

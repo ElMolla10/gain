@@ -1,4 +1,5 @@
 import { estimateStartingLoad, findSpec } from "@gain/engine";
+import { topTrustedSet } from "../logic/lastTop";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import React, { useCallback, useLayoutEffect, useState } from "react";
 import { View } from "react-native";
@@ -11,6 +12,7 @@ import type { StringKey } from "../i18n/strings";
 import { EN_DASH } from "../logic/bidiText";
 import { comebackLoad } from "../logic/returnToTraining";
 import {
+  applyVolumeStyleSuggestion,
   generateSingleWorkout,
   previewSets,
   recentGroupsFromSessions,
@@ -91,7 +93,7 @@ export function SingleWorkoutScreen() {
           rows.push({ exerciseId: rx.exerciseId, name, sets: previewSets(rx.sets, next.tired), repMin: rx.repMin, repMax: rx.repMax, load: null });
           continue;
         }
-        const { proposal } = await workout.liveProposal(
+        const { proposal, line, lineId } = await workout.liveProposal(
           {
             exerciseId: ad.exerciseId,
             name: ad.nameEn,
@@ -111,7 +113,18 @@ export function SingleWorkoutScreen() {
           },
           gym,
         );
-        let load = proposal.status === "proposed" ? proposal.load : null;
+        const history = await workout.getHistory(line, lineId, true);
+        const latest = history.at(-1);
+        const lastTop = topTrustedSet(latest?.sets.filter((s) => !s.warmup && !s.tags?.includes("drop")));
+        const suggested = applyVolumeStyleSuggestion(
+          next,
+          proposal,
+          lastTop ? { load: lastTop.load, reps: lastTop.reps } : null,
+          ad.loadSpec ?? findSpec(gym, ad.equipment),
+          ad.setup,
+          rx.repMin,
+        );
+        let load = suggested.status === "proposed" ? suggested.load : null;
         if (load === null) {
           const est = estimateStartingLoad({
             pattern: ad.pattern,

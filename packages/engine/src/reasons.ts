@@ -40,6 +40,10 @@ const templates: Record<Locale, Record<ReasonKey, string>> = {
     timed_load_up: "Go up to {load} {unit} and aim for {target} {qunit}. You reached {last} {qunit} at {prevLoad} {unit}.",
     timed_hold_top: "Stay at {load} {unit} for {target} {qunit}. You are at the top of your range and there is no heavier {equipment} in this gym; raise the range in the program when you want a longer target.",
     timed_hold_declined: "Stay at {load} {unit} for {target} {qunit}. You have declined the jump to {nextLoad} {unit} {count} times, so it will not be proposed again.",
+    volume_style_reduce:
+      "Go down to {load} {unit} for {reps}. Last time {prevLoad} {unit} was for {lastReps} reps, so this is lighter for the higher-rep volume work.",
+    volume_style_hold:
+      "Stay at {load} {unit} for {reps}. Last time this weight was already for {lastReps} reps, so the volume workout does not add load.",
   },
   ar: {
     reps_in_range: "ابقَ على {load} {unit}، وحاول تعمل {reps}، الـ{equipment} اللي بعده {nextLoad}.",
@@ -65,6 +69,10 @@ const templates: Record<Locale, Record<ReasonKey, string>> = {
     timed_load_up: "ارفع لـ{load} {unit} وحاول توصل {target} {qunit}. وصلت {last} {qunit} على {prevLoad} {unit}.",
     timed_hold_top: "ابقَ على {load} {unit} لمدة {target} {qunit}. إنت في قمة النطاق ومفيش {equipment} أتقل في الجيم ده؛ ارفع النطاق في البرنامج لما تحب هدف أطول.",
     timed_hold_declined: "ابقَ على {load} {unit} لمدة {target} {qunit}. رفضت القفزة لـ{nextLoad} {unit} {count} مرات، فمش هقترحها تاني.",
+    volume_style_reduce:
+      "انزل لـ{load} {unit} لـ{reps}. آخر مرة {prevLoad} {unit} كانت لـ{lastReps} عدّات، فالوزن أخف علشان عدّات الحجم الأعلى.",
+    volume_style_hold:
+      "ابقَ على {load} {unit} لـ{reps}. آخر مرة الوزن ده كان أصلًا لـ{lastReps} عدّات، فتمرينة الحجم مش بتزوّد الحمل.",
   },
 };
 

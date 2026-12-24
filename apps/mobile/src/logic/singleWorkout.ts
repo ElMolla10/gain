@@ -412,6 +412,15 @@ export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | 
   }
 }
 
+/** True when two plans list the same exercises, in the same order, with the same sets and rep ranges. */
+export function sameSingleWorkoutStructure(a: SingleWorkoutPlan, b: SingleWorkoutPlan): boolean {
+  if (a.exercises.length !== b.exercises.length) return false;
+  return a.exercises.every((rx, i) => {
+    const other = b.exercises[i]!;
+    return rx.exerciseId === other.exerciseId && rx.sets === other.sets && rx.repMin === other.repMin && rx.repMax === other.repMax;
+  });
+}
+
 /** Default name for a saved one-off: muscles or mode, plus the save date. */
 export function defaultSavedOneOffName(
   plan: SingleWorkoutPlan,

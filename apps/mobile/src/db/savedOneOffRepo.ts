@@ -1,7 +1,12 @@
 import type { Db, Deps } from "./driver";
 import type { Repos } from "./repos";
 import type { SplitLibraryRepo } from "./splitLibraryRepo";
-import { parseSingleWorkoutPlan, type SingleWorkoutPlan } from "../logic/singleWorkout";
+import { isSingleWorkoutSql, singleWorkoutPlanKey, singleWorkoutSavedKey } from "./singleWorkout";
+import { orderSlots } from "../logic/superset";
+import { defaultSavedOneOffName, parseSingleWorkoutPlan, sameSingleWorkoutStructure, type SingleWorkoutExerciseRx, type SingleWorkoutPlan } from "../logic/singleWorkout";
+import { arDate, enDate } from "../i18n/strings.date";
+import { arProgramme, enProgramme } from "../i18n/strings.programme";
+import type { LibraryGroup } from "./library/types";
 
 /** Settings key for the live One-Offs folder. Synced so another phone files new saves in the same folder. */
 export const ONE_OFFS_FOLDER_KEY = "one_offs_folder_id";
@@ -121,7 +126,120 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
     });
   }
 
-  return { save, list, get, rename, remove, ensureOneOffsFolder, oneOffsFolderId };
+  async function updatePlan(id: string, plan: SingleWorkoutPlan): Promise<void> {
+    const parsed = parseSingleWorkoutPlan(JSON.stringify(plan));
+    if (!parsed) throw new Error("Invalid single workout");
+    const row = await db.get("SELECT 1 AS x FROM saved_one_off WHERE id = ? AND deleted_at IS NULL", [id]);
+    if (!row) throw new Error("Unknown saved workout");
+    await db.run("UPDATE saved_one_off SET plan_json = ?, updated_at = ? WHERE id = ?", [JSON.stringify(parsed), now(), id]);
+  }
+
+  async function rememberSavedId(sessionId: string, savedOneOffId: string): Promise<void> {
+    const t = now();
+    await db.run(
+      `INSERT INTO setting (id, value, created_at, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, deleted_at = NULL`,
+      [singleWorkoutSavedKey(sessionId), savedOneOffId, t, t],
+    );
+  }
+
+  async function snapshotPlan(sessionId: string, original: SingleWorkoutPlan): Promise<SingleWorkoutPlan | null> {
+    const rows = await db.all<{ slot: string; removed: number; replaced_by: string | null; added: number; position: number | null; set_cap: number | null; superset: string | null }>(
+      "SELECT slot_exercise_id AS slot, removed, replaced_by, added, position, set_cap, superset_group AS superset FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL",
+      [sessionId],
+    );
+    const states: Record<string, { slot: string; removed: boolean; added: boolean; position: number | null; superset: string | null; replacedBy: string | null; setCap: number | null }> = {};
+    for (const r of rows) {
+      states[r.slot] = {
+        slot: r.slot,
+        removed: r.removed === 1,
+        added: r.added === 1,
+        position: r.position,
+        superset: r.superset,
+        replacedBy: r.replaced_by,
+        setCap: r.set_cap,
+      };
+    }
+    const historyOrdered = rows.some((r) => r.position !== null && r.position < 0);
+    const programmeSlots = rows.filter((r) => r.added !== 1).map((r) => r.slot);
+    const order = historyOrdered
+      ? rows
+          .filter((r) => r.removed !== 1)
+          .sort((a, b) => {
+            const ar = a.position !== null && a.position < 0 ? -a.position : Number.MAX_SAFE_INTEGER;
+            const br = b.position !== null && b.position < 0 ? -b.position : Number.MAX_SAFE_INTEGER;
+            return ar - br;
+          })
+          .map((r) => r.slot)
+      : orderSlots(programmeSlots, states);
+    const exercises: SingleWorkoutExerciseRx[] = [];
+    for (const slot of order) {
+      const st = states[slot];
+      if (!st || st.removed) continue;
+      const exerciseId = st.replacedBy ?? slot;
+      const fromSlot = original.exercises.find((e) => e.exerciseId === slot);
+      const fromShown = original.exercises.find((e) => e.exerciseId === exerciseId);
+      const kept = fromSlot ?? fromShown;
+      const ad = kept ? null : await repos.adHocDayExercise(exerciseId);
+      exercises.push({
+        exerciseId,
+        sets: st.setCap ?? kept?.sets ?? ad?.sets ?? 3,
+        repMin: kept?.repMin ?? ad?.repMin ?? 8,
+        repMax: kept?.repMax ?? ad?.repMax ?? 12,
+      });
+    }
+    if (exercises.length === 0) return null;
+    return { ...original, exercises };
+  }
+
+  async function defaultName(plan: SingleWorkoutPlan): Promise<string> {
+    const lang = (await repos.getLanguage()) === "ar" ? "ar" : "en";
+    const groups = lang === "ar" ? arProgramme : enProgramme;
+    const months = lang === "ar" ? arDate : enDate;
+    const d = new Date(now());
+    const month = months[`date.month.${d.getMonth() + 1}` as keyof typeof enDate];
+    const date = `${d.getDate()} ${month}`;
+    const muscle = (g: LibraryGroup) => groups[`group.${g}` as keyof typeof enProgramme] ?? g;
+    return defaultSavedOneOffName(plan, {
+      date,
+      muscles: plan.muscles.map(muscle).join(lang === "ar" ? "، " : ", "),
+      random: groups["single.preview.random"],
+      crazy: groups["single.preview.crazy"],
+      split: groups[`single.split.${plan.split}` as keyof typeof enProgramme] ?? plan.split,
+    });
+  }
+
+  async function folderName(): Promise<string> {
+    return (await repos.getLanguage()) === "ar" ? arProgramme["single.oneOffs"] : enProgramme["single.oneOffs"];
+  }
+
+  /**
+   * After a finished single workout: keep One-Offs in step with structural changes.
+   * Discarded or empty sessions write nothing. Unmodified sessions leave One-Offs as they are.
+   */
+  async function applyAfterSession(sessionId: string): Promise<void> {
+    const session = await db.get<{ status: string; deleted_at: number | null; single: number }>(
+      `SELECT s.status, s.deleted_at, ${isSingleWorkoutSql("s")} AS single FROM session s WHERE s.id = ?`,
+      [sessionId],
+    );
+    if (!session || session.deleted_at != null || session.status !== "finished" || Number(session.single) !== 1) return;
+    const logged = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM workout_set WHERE session_id = ? AND deleted_at IS NULL", [sessionId]);
+    if (Number(logged?.n ?? 0) === 0) return;
+    const raw = await db.get<{ value: string }>("SELECT value FROM setting WHERE id = ? AND deleted_at IS NULL", [singleWorkoutPlanKey(sessionId)]);
+    const original = parseSingleWorkoutPlan(raw?.value ?? null);
+    if (!original) return;
+    const snapshot = await snapshotPlan(sessionId, original);
+    if (!snapshot || sameSingleWorkoutStructure(original, snapshot)) return;
+    const savedId = (await db.get<{ value: string }>("SELECT value FROM setting WHERE id = ? AND deleted_at IS NULL", [singleWorkoutSavedKey(sessionId)]))?.value ?? null;
+    if (savedId && (await get(savedId))) {
+      await updatePlan(savedId, snapshot);
+      return;
+    }
+    const row = await save(snapshot, await defaultName(snapshot), await folderName());
+    await rememberSavedId(sessionId, row.id);
+  }
+
+  return { save, list, get, rename, remove, updatePlan, ensureOneOffsFolder, oneOffsFolderId, applyAfterSession };
 }
 
 export type SavedOneOffRepo = ReturnType<typeof createSavedOneOffRepo>;

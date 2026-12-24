@@ -213,7 +213,7 @@ export function ProgrammeSwitchScreen() {
         setBusy(false);
         return;
       }
-      const started = await workout.startSingleWorkout(gymId, row.plan);
+      const started = await workout.startSingleWorkout(gymId, row.plan, row.id);
       nav.navigate("Workout", { dayId: started.dayId });
     } catch {
       setBusy(false);

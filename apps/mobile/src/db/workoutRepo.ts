@@ -32,7 +32,7 @@ import { orderSlots, validReorder } from "../logic/superset";
 
 import { asSessionFeel, type SessionFeel } from "./sessionFeel";
 import { EMPTY_WORKOUT_DAY_NAME, EMPTY_WORKOUT_DAY_POSITION, isEmptyWorkoutSql } from "./emptyWorkout";
-import { SINGLE_WORKOUT_DAY_NAME, SINGLE_WORKOUT_DAY_POSITION, isSingleWorkoutSql, singleWorkoutPlanKey } from "./singleWorkout";
+import { SINGLE_WORKOUT_DAY_NAME, SINGLE_WORKOUT_DAY_POSITION, isSingleWorkoutSql, singleWorkoutPlanKey, singleWorkoutSavedKey } from "./singleWorkout";
 import { parseSingleWorkoutPlan, type SingleWorkoutPlan } from "../logic/singleWorkout";
 
 /** No per-exercise opt-out by default. Whether rest runs at all is the `rest_auto` setting (off by default, see restOffFor). */
@@ -181,7 +181,7 @@ export class ExerciseHasSets extends Error {
   }
 }
 
-export function createWorkoutRepo(db: Db, deps: Deps) {
+export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (sessionId: string) => Promise<void> } = {}) {
   const { newId, now } = deps;
 
   /** Resume the open session for this program day if there is one, otherwise create it. Never creates a second one. */
@@ -298,7 +298,21 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
    * Start a generated one-day workout, or resume the workout that is already open. Does not write a program day and does not
    * call planDay, so the current split and rotation stay as they are.
    */
-  async function startSingleWorkout(gymId: string, plan: SingleWorkoutPlan): Promise<{ dayId: string; sessionId: string; resumed: boolean }> {
+  async function saveSingleWorkoutSavedId(sessionId: string, savedOneOffId: string): Promise<void> {
+    const t = now();
+    await db.run(
+      `INSERT INTO setting (id, value, created_at, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, deleted_at = NULL`,
+      [singleWorkoutSavedKey(sessionId), savedOneOffId, t, t],
+    );
+  }
+
+  async function getSingleWorkoutSavedId(sessionId: string): Promise<string | null> {
+    const r = await db.get<{ value: string }>("SELECT value FROM setting WHERE id = ? AND deleted_at IS NULL", [singleWorkoutSavedKey(sessionId)]);
+    return r?.value ?? null;
+  }
+
+  async function startSingleWorkout(gymId: string, plan: SingleWorkoutPlan, savedOneOffId?: string): Promise<{ dayId: string; sessionId: string; resumed: boolean }> {
     const open = await getOpenSession();
     if (open) return { dayId: open.dayId, sessionId: open.id, resumed: true };
     const { dayId } = await ensureSingleWorkoutDay();
@@ -309,6 +323,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
         await patchExerciseState(id, ex.exerciseId, { setCap: ex.sets });
       }
       await saveSingleWorkoutPlan(id, plan);
+      if (savedOneOffId) await saveSingleWorkoutSavedId(id, savedOneOffId);
       if (plan.tired) await setSessionTired(id, true);
     }
     return { dayId, sessionId: id, resumed };
@@ -423,6 +438,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
         [t, logicalTrainingDateFromMs(t), foldPausedMs(s.paused_ms ?? 0, s.paused_at, t), t, sessionId],
       );
     });
+    if (hooks.afterFinish) await hooks.afterFinish(sessionId);
   }
 
   /**
@@ -941,6 +957,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     isSingleWorkoutSession,
     getSingleWorkoutPlan,
     saveSingleWorkoutPlan,
+    getSingleWorkoutSavedId,
+    saveSingleWorkoutSavedId,
     getOpenSession,
     getSession,
     setSessionReadiness,

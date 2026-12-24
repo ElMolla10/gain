@@ -13,6 +13,9 @@ export const SINGLE_WORKOUT_DAY_NAME = "Single workout";
 /** Settings key for the generated prescription of one session. */
 export const singleWorkoutPlanKey = (sessionId: string): string => `single_workout_plan:${sessionId}`;
 
+/** Settings key for the saved one-off this session was started from, or auto-saved into after a modified finish. */
+export const singleWorkoutSavedKey = (sessionId: string): string => `single_workout_saved:${sessionId}`;
+
 /**
  * SQL condition: the session `alias` is a generated single workout.
  */

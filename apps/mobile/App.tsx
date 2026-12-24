@@ -320,12 +320,12 @@ export default function App() {
       await repos.seedIfNeeded();
       await repos.topUpLibrary();
       await preloadEquipmentArt().catch(e => diagnostics.record("warn", "equipment art preload", e));
-      const workout = createWorkoutRepo(db, deps);
+      const splitLibrary = createSplitLibraryRepo(db, deps, repos);
+      const savedOneOffs = createSavedOneOffRepo(db, deps, repos, splitLibrary);
+      const workout = createWorkoutRepo(db, deps, { afterFinish: (sessionId) => savedOneOffs.applyAfterSession(sessionId) });
       const finish = createFinishRepo(db, deps, repos, workout);
       const gyms = createGymRepo(db, deps, repos, finish);
       const programmes = createProgrammeRepo(db, deps, repos, finish);
-      const splitLibrary = createSplitLibraryRepo(db, deps, repos);
-      const savedOneOffs = createSavedOneOffRepo(db, deps, repos, splitLibrary);
       const onboarding = createOnboardingRepo(db, deps, repos, gyms, programmes);
       const imports = createImportRepo(db, deps, repos, workout, programmes, finish);
       const goals = createGoalRepo(db, deps, repos);
@@ -336,7 +336,7 @@ export default function App() {
       stage = "settings";
       setAppearance(parseAppearance(await repos.getSetting("appearance")));
       const rejections = createRejectionRepo(db, deps);
-      const history = createHistoryRepo(db, deps, repos, finish);
+      const history = createHistoryRepo(db, deps, repos, finish, { afterSingleWorkoutEdit: (sessionId) => savedOneOffs.applyAfterSession(sessionId) });
       const achievements = createAchievementRepo(db, deps, repos);
       await achievements.ensureBackfill().catch((e) => diagnostics.record("warn", "achievements backfill", e));
       const deload = createDeloadRepo(db, deps, repos, programmes, history, finish, shortWeek);

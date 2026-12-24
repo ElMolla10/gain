@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { LATEST_VERSION, MIGRATIONS, migrate } from "../src/db/migrations";
-import { createSavedOneOffRepo } from "../src/db/savedOneOffRepo";
-import { createSplitLibraryRepo } from "../src/db/splitLibraryRepo";
 import { generateSingleWorkout, usesVolumeStyleLoads, type SingleWorkoutPlan } from "../src/logic/singleWorkout";
 import { copyAtVersion } from "./realData";
 import { freshDb } from "./helpers";
@@ -9,12 +7,17 @@ import { freshDb } from "./helpers";
 async function setup() {
   const ctx = await freshDb();
   await ctx.repos.seedIfNeeded();
-  const folders = createSplitLibraryRepo(ctx.db, ctx.deps, ctx.repos);
-  const saved = createSavedOneOffRepo(ctx.db, ctx.deps, ctx.repos, folders);
+  const folders = ctx.splitLibrary;
+  const saved = ctx.savedOneOffs;
   const gymId = (await ctx.repos.getActiveGymId())!;
   const gym = await ctx.repos.loadGymFingerprint(gymId);
   const lib = await ctx.programmes.listExercises();
   return { ...ctx, folders, saved, gymId, gym, lib, equipment: gym.loads.map((l) => l.equipment) };
+}
+
+async function logOne(s: Awaited<ReturnType<typeof setup>>, sessionId: string, exerciseId: string) {
+  const ad = (await s.repos.adHocDayExercise(exerciseId))!;
+  await s.workout.logSet({ sessionId, exerciseId, load: 40, reps: 8 }, { gym: s.gym, equipment: ad.equipment, setup: ad.setup });
 }
 
 function planOf(s: Awaited<ReturnType<typeof setup>>, extra: Partial<Parameters<typeof generateSingleWorkout>[0]> = {}): SingleWorkoutPlan {
@@ -127,6 +130,90 @@ describe("save a generated single workout for later", () => {
     expect(again.folderId).not.toBe(folderId);
     expect((await s.folders.listLibrary()).folders.map((f) => f.name)).toEqual(["One-Offs"]);
     expect((await s.saved.get(row.id))?.name).toBe("Keep me");
+  });
+});
+
+describe("finished single workouts update One-Offs when the session was changed", () => {
+  it("updates a saved one-off in place when the finished session was modified", async () => {
+    const s = await setup();
+    const plan = planOf(s, { tired: false });
+    const row = await s.saved.save(plan, "Keep this name", "One-Offs");
+    const folderId = row.folderId;
+    const started = await s.workout.startSingleWorkout(s.gymId, plan, row.id);
+    const first = plan.exercises[0]!;
+    const swapTo = s.lib.find((e) => e.measure === "reps" && !plan.exercises.some((rx) => rx.exerciseId === e.id) && s.equipment.includes(e.equipment))!;
+    await s.workout.replaceExercise(started.sessionId, first.exerciseId, first.exerciseId, swapTo.id);
+    await logOne(s, started.sessionId, swapTo.id);
+    s.deps.tick(60_000);
+    await s.workout.finishSession(started.sessionId);
+
+    const updated = (await s.saved.get(row.id))!;
+    expect(updated.name).toBe("Keep this name");
+    expect(updated.folderId).toBe(folderId);
+    expect(updated.plan.exercises.map((e) => e.exerciseId)).toContain(swapTo.id);
+    expect(updated.plan.exercises.map((e) => e.exerciseId)).not.toContain(first.exerciseId);
+    expect(updated.plan.mode).toBe(plan.mode);
+    expect(updated.plan.style).toBe(plan.style);
+    expect((await s.saved.list()).filter((r) => r.id === row.id)).toHaveLength(1);
+    expect(await s.saved.list()).toHaveLength(1);
+  });
+
+  it("saves a modified unsaved single workout into One-Offs", async () => {
+    const s = await setup();
+    const beforeActive = await s.programmes.getActive();
+    const beforeNext = (await s.repos.getNextDay())!;
+    const plan = planOf(s, { tired: false });
+    expect(await s.saved.list()).toEqual([]);
+    const started = await s.workout.startSingleWorkout(s.gymId, plan);
+    const extra = s.lib.find((e) => e.measure === "reps" && !plan.exercises.some((rx) => rx.exerciseId === e.id) && s.equipment.includes(e.equipment))!;
+    await s.workout.addExercise(started.sessionId, extra.id);
+    await logOne(s, started.sessionId, plan.exercises[0]!.exerciseId);
+    s.deps.tick(60_000);
+    await s.workout.finishSession(started.sessionId);
+
+    const list = await s.saved.list();
+    expect(list).toHaveLength(1);
+    expect(list[0]!.plan.exercises.map((e) => e.exerciseId)).toContain(extra.id);
+    expect(list[0]!.plan.mode).toBe(plan.mode);
+    expect(list[0]!.plan.style).toBe(plan.style);
+    expect(list[0]!.folderId).toBe(await s.saved.oneOffsFolderId());
+    expect((await s.programmes.getActive())?.programmeId).toBe(beforeActive?.programmeId);
+    expect((await s.repos.getNextDay())!.day.id).toBe(beforeNext.day.id);
+  });
+
+  it("does not auto-save an unmodified unsaved single workout", async () => {
+    const s = await setup();
+    const plan = planOf(s, { tired: false });
+    const started = await s.workout.startSingleWorkout(s.gymId, plan);
+    await logOne(s, started.sessionId, plan.exercises[0]!.exerciseId);
+    s.deps.tick(60_000);
+    await s.workout.finishSession(started.sessionId);
+    expect(await s.saved.list()).toEqual([]);
+    expect(await s.saved.oneOffsFolderId()).toBeNull();
+  });
+
+  it("leaves an unmodified saved one-off unchanged", async () => {
+    const s = await setup();
+    const plan = planOf(s, { tired: false });
+    const row = await s.saved.save(plan, "Same as saved", "One-Offs");
+    const started = await s.workout.startSingleWorkout(s.gymId, plan, row.id);
+    await logOne(s, started.sessionId, plan.exercises[0]!.exerciseId);
+    s.deps.tick(60_000);
+    await s.workout.finishSession(started.sessionId);
+    const again = (await s.saved.get(row.id))!;
+    expect(again.name).toBe("Same as saved");
+    expect(again.plan).toEqual(plan);
+    expect(await s.saved.list()).toHaveLength(1);
+  });
+
+  it("saves nothing for a discarded session", async () => {
+    const s = await setup();
+    const plan = planOf(s, { tired: false });
+    const started = await s.workout.startSingleWorkout(s.gymId, plan);
+    await s.workout.addExercise(started.sessionId, s.lib.find((e) => e.measure === "reps" && !plan.exercises.some((rx) => rx.exerciseId === e.id))!.id);
+    expect(await s.workout.discardEmptySession(started.sessionId)).toBe(true);
+    expect(await s.saved.list()).toEqual([]);
+    expect(await s.workout.getOpenSession()).toBeNull();
   });
 });
 

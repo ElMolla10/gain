@@ -1,4 +1,13 @@
-import type { EquipmentType } from "@gain/engine";
+import {
+  allowsZero,
+  nextLoadAbove,
+  nextLoadBelow,
+  roundToGymLoad,
+  type EquipmentType,
+  type GymLoadSpec,
+  type Proposal,
+  type SetupType,
+} from "@gain/engine";
 import type { LibraryExercise } from "../db/programmeRepo";
 import type { LibraryGroup } from "../db/library/types";
 import { metaOf } from "./exerciseSearch";
@@ -254,6 +263,126 @@ export function prescribeAdHoc<T extends { exerciseId: string; sets: number; rep
     programmeRepMax: rx.repMax,
     repCeiling: rx.repMax,
   };
+}
+
+/**
+ * Guided high volume, low intensity is the only generated mode that uses the 10-12 volume scheme.
+ * Random and Crazy skip the style question and keep the usual 8-12 added-exercise range.
+ */
+export function usesVolumeStyleLoads(plan: SingleWorkoutPlan | null | undefined): boolean {
+  return !!plan && plan.mode === "guided" && plan.style === "volume";
+}
+
+/**
+ * Brzycki share of 1RM for a rep count. Matches the usual chart anchors:
+ * 4-6 reps ~ 85-90%, 8 ~ 80%, 10 ~ 75%, 12 ~ 70%.
+ */
+export function brzyckiPct(reps: number): number {
+  const r = Math.min(36, Math.max(1, Math.round(reps)));
+  return (37 - r) / 36;
+}
+
+export interface VolumeStyleLoadResult {
+  load: number;
+  reduced: boolean;
+}
+
+function roundVolumeLoad(spec: GymLoadSpec | null, scaled: number, previous: number, setup: SetupType, easierIsHigher: boolean): number {
+  const zero = allowsZero(setup);
+  if (!spec) {
+    if (easierIsHigher) return scaled > previous ? scaled : previous;
+    return scaled < previous ? scaled : previous;
+  }
+  const nearest = roundToGymLoad(spec, scaled, { mode: "nearest", zero }).load;
+  let load = nearest ?? scaled;
+  if (easierIsHigher) {
+    if (load <= previous + 1e-6) {
+      const harderAssist = nextLoadAbove(spec, previous, zero);
+      if (harderAssist !== null) load = harderAssist;
+      else load = previous;
+    }
+    return load < previous ? previous : load;
+  }
+  if (load >= previous - 1e-6) {
+    const lighter = nextLoadBelow(spec, previous, zero);
+    if (lighter !== null) load = lighter;
+    else load = previous;
+  }
+  return load > previous ? previous : load;
+}
+
+/**
+ * Scale a previous working weight to the volume-style target reps.
+ * Never increases a free-weight / added-load suggestion. Assisted lines get more assistance instead.
+ */
+export function volumeStyleWorkingLoad(input: {
+  previousLoad: number;
+  previousReps: number;
+  targetReps: number;
+  spec: GymLoadSpec | null;
+  setup: SetupType;
+}): VolumeStyleLoadResult {
+  const { previousLoad, previousReps, targetReps, spec, setup } = input;
+  if (!Number.isFinite(previousLoad) || previousLoad < 0 || !Number.isFinite(previousReps) || previousReps < 1) {
+    return { load: previousLoad, reduced: false };
+  }
+  if (previousReps >= targetReps) return { load: previousLoad, reduced: false };
+  const ratio = Math.min(1, brzyckiPct(targetReps) / brzyckiPct(previousReps));
+  if (setup === "assisted") {
+    if (previousLoad === 0) return { load: 0, reduced: false };
+    const scaled = previousLoad / ratio;
+    const load = roundVolumeLoad(spec, scaled, previousLoad, setup, true);
+    return { load, reduced: load > previousLoad + 1e-6 };
+  }
+  if (previousLoad === 0) return { load: 0, reduced: false };
+  const scaled = previousLoad * ratio;
+  const load = roundVolumeLoad(spec, scaled, previousLoad, setup, false);
+  return { load, reduced: load < previousLoad - 1e-6 };
+}
+
+/** Apply the volume-style load to a live proposal. No history leaves the proposal unchanged. */
+export function applyVolumeStyleSuggestion(
+  plan: SingleWorkoutPlan | null | undefined,
+  proposal: Proposal,
+  last: { load: number; reps: number } | null,
+  spec: GymLoadSpec | null,
+  setup: SetupType,
+  targetReps: number,
+): Proposal {
+  if (!usesVolumeStyleLoads(plan) || !last) return proposal;
+  const scaled = volumeStyleWorkingLoad({
+    previousLoad: last.load,
+    previousReps: last.reps,
+    targetReps,
+    spec,
+    setup,
+  });
+  const reps = proposal.reps ?? targetReps;
+  const params = { load: scaled.load, prevLoad: last.load, lastReps: last.reps, reps, unit: "kg" };
+  if (scaled.reduced) {
+    return {
+      ...proposal,
+      status: "proposed",
+      load: scaled.load,
+      reps,
+      currency: "load",
+      jumpKind: proposal.jumpKind ?? "volume_style",
+      reason: { key: "volume_style_reduce", params },
+    };
+  }
+  const proposed = proposal.status === "proposed" && proposal.load !== null ? proposal.load : last.load;
+  const capped = setup === "assisted" ? Math.max(proposed, last.load) : Math.min(proposed, last.load);
+  if (capped !== proposed) {
+    return {
+      ...proposal,
+      status: "proposed",
+      load: capped,
+      reps,
+      reason: { key: "volume_style_hold", params: { ...params, load: capped } },
+    };
+  }
+  if (proposal.status === "proposed" && proposal.load !== null) return { ...proposal, load: capped };
+  return proposal;
 }
 
 export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | null {

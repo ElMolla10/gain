@@ -56,7 +56,7 @@ import { attachLoads, resolveLoads } from "../db/exerciseGrid";
 import type { DayEx, Disp, ExInfo } from "../logic/workoutTypes";
 import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible, easeStageOf, reeaseRows, baseCountOf, type ReturnStage } from "../logic/returnToTraining";
 import { autoWarmupsFirst, isAutoWarmupKey, isAutoWarmupPlaceholder, refreshAutoWarmups, restoreAutoWarmups, warmupOffer, isIsolationPattern } from "../logic/warmups";
-import { prescribeAdHoc } from "../logic/singleWorkout";
+import { applyVolumeStyleSuggestion, prescribeAdHoc } from "../logic/singleWorkout";
 
 /** Settings key holding one exercise's own kg / lb choice. */
 const exerciseUnitKey = (exerciseId: string) => `exercise_unit:${exerciseId}`;
@@ -169,19 +169,28 @@ export function useWorkoutSession() {
       const latest = progressionHistory.at(-1);
       const last = latest ? { performedAt: latest.performedAt, sets: latest.sets.filter(s => !s.warmup && !s.tags?.includes("drop")) } : null;
       const savedTarget = ex.exerciseId === ex.slot ? await finish.getTargetForExercise(sessionId, ex.exerciseId) : null;
-      const stored = staleOffGridTarget(savedTarget, proposal) ? null : savedTarget;
       const lastTop = topTrustedSet(last?.sets); // a flagged typo never becomes the prefill fallback
+      const singlePlan = await workout.getSingleWorkoutPlan(sessionId);
+      const suggested = applyVolumeStyleSuggestion(
+        singlePlan,
+        proposal,
+        lastTop ? { load: lastTop.load, reps: lastTop.reps } : null,
+        ex.loadSpec ?? findSpec(gym, ex.equipment),
+        ex.setup,
+        ex.repMin,
+      );
+      const storedFresh = staleOffGridTarget(savedTarget, suggested) ? null : savedTarget;
       // Never invented: today's target, else last time's top set, else empty.
       const m = ex.measure;
-      const storedQ = stored ? (m === "time" ? stored.durationS : m === "distance" ? stored.distanceM : stored.reps) : null;
-      const proposedQ = m === "time" ? proposal.durationS ?? null : m === "distance" ? proposal.distanceM ?? null : proposal.reps;
+      const storedQ = storedFresh ? (m === "time" ? storedFresh.durationS : m === "distance" ? storedFresh.distanceM : storedFresh.reps) : null;
+      const proposedQ = m === "time" ? suggested.durationS ?? null : m === "distance" ? suggested.distanceM ?? null : suggested.reps;
       const d = initialDraft({
         today: [],
-        target: stored ? (stored.effectiveLoad !== null && storedQ !== null && stored.status !== "rejected" ? { load: stored.effectiveLoad, reps: storedQ } : null) : proposal.status === "proposed" && proposedQ !== null ? { load: proposal.load, reps: proposedQ } : null,
+        target: storedFresh ? (storedFresh.effectiveLoad !== null && storedQ !== null && storedFresh.status !== "rejected" ? { load: storedFresh.effectiveLoad, reps: storedQ } : null) : suggested.status === "proposed" && proposedQ !== null ? { load: suggested.load, reps: proposedQ } : null,
         last: lastTop ? { load: lastTop.load, reps: setQuantity(lastTop, m) } : null,
       });
       const history = personalHistory.map((h) => ({ performedAt: h.performedAt, sets: h.sets }));
-      if (d.load !== null || isTimed(m)) return { proposal, line, lineId, last, previous, stored, personalHistory: history, basePrefill: { load: d.load, reps: d.reps }, prefill: adjust({ load: d.load, reps: d.reps }) };
+      if (d.load !== null || isTimed(m)) return { proposal: suggested, line, lineId, last, previous, stored: storedFresh, personalHistory: history, basePrefill: { load: d.load, reps: d.reps }, prefill: adjust({ load: d.load, reps: d.reps }) };
       const bwRaw = await repos.getSetting("bodyweight_kg");
       const bw = bwRaw ? Number(bwRaw) : NaN;
       const est = estimateStartingLoad({
@@ -191,7 +200,7 @@ export function useWorkoutSession() {
         bodyweightKg: Number.isFinite(bw) ? bw : null,
         spec: ex.loadSpec ?? findSpec(gym, ex.equipment),
       });
-      return { proposal, line, lineId, last, previous, stored, personalHistory: history, basePrefill: est ? { load: est.load, reps: ex.repMin, estimated: true } : { load: d.load, reps: d.reps }, prefill: adjust(est ? { load: est.load, reps: ex.repMin, estimated: true } : { load: d.load, reps: d.reps }) };
+      return { proposal: suggested, line, lineId, last, previous, stored: storedFresh, personalHistory: history, basePrefill: est ? { load: est.load, reps: ex.repMin, estimated: true } : { load: d.load, reps: d.reps }, prefill: adjust(est ? { load: est.load, reps: ex.repMin, estimated: true } : { load: d.load, reps: d.reps }) };
     },
     [workout, finish, repos, dayId],
   );

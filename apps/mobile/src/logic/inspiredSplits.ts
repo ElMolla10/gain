@@ -294,17 +294,6 @@ export const INSPIRED_SPLITS: InspiredSplit[] = [
     ],
   },
   {
-    id: "inspired_hunter_labrada", personEn: "Hunter Labrada", personAr: "هنتر لابراد", exercises: "structure",
-    noteEn: "His 2024 modified push-pull split, in his own words: push, pull, rest, arms, legs, then two rest days.",
-    noteAr: "تقسيمة دفع وسحب المعدّلة بتاعته لسنة 2024، بكلامه هو: دفع، سحب، راحة، دراعات، أرجل، وبعدين يومين راحة.",
-    schedule: [
-      gain("Push", "دفع", [x("bench_press", 4, 6, true), x("shoulder_press_db", 3, 8), x("incline_db_press", 3, 8), x("lateral_raise_db", 3, 12), x("triceps_pushdown", 3, 10)]),
-      gain("Pull", "سحب", [x("lat_pulldown", 3, 8, true), x("barbell_row", 3, 8), x("seated_cable_row", 3, 10), x("face_pull", 3, 12), x("db_curl", 3, 10)]),
-      gain("Arms", "دراعات", [x("barbell_curl", 3, 8), x("skullcrusher", 3, 8), x("hammer_curl", 3, 10), x("triceps_pushdown", 3, 10), x("overhead_triceps_cable", 2, 10)]),
-      gain("Legs", "أرجل", [x("back_squat", 4, 6, true), x("romanian_deadlift", 3, 8), x("leg_press", 3, 10), x("leg_curl", 3, 10), x("calf_raise", 3, 10)]),
-    ],
-  },
-  {
     id: "inspired_shaun_clarida", personEn: "Shaun Clarida", personAr: "شون كلاريدا", exercises: "structure",
     noteEn: "His split for the 2026 Mr. Olympia, from his own video: push, back and biceps, quad-focused legs, off, push, hamstring and glute focused legs, off.",
     noteAr: "تقسيمته لمستر أولمبيا 2026، من فيديو ليه هو: دفع، ضهر وبايسبس، أرجل تركيز أماميات، راحة، دفع، أرجل تركيز خلفيات وجلوتس، راحة.",

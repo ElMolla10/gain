@@ -127,16 +127,16 @@ describe("inspired splits: copying into the lifter's splits", () => {
 });
 
 describe("inspired splits: extras added after the 12", () => {
-  it("adds Lee Labrada, Hunter Labrada, Shaun Clarida and Samson Dauda", () => {
+  it("adds Lee Labrada, Shaun Clarida and Samson Dauda", () => {
     const ids = INSPIRED_SPLITS.map((s) => s.id);
-    for (const id of ["inspired_lee_labrada", "inspired_hunter_labrada", "inspired_shaun_clarida", "inspired_samson_dauda"]) expect(ids).toContain(id);
-    expect(ids.length).toBe(16);
+    for (const id of ["inspired_lee_labrada", "inspired_shaun_clarida", "inspired_samson_dauda"]) expect(ids).toContain(id);
+    expect(ids.length).toBe(15);
   });
   it("credits only Lee Labrada's own exercises, and not his full-body circuit day", () => {
     const lee = INSPIRED_SPLITS.find((s) => s.id === "inspired_lee_labrada")!;
     expect(lee.exercises).toBe("partial");
     expect(lee.schedule.filter((d) => d.exercisesFrom === "gain").map((d) => d.en)).toEqual(["Full body"]);
-    for (const id of ["inspired_hunter_labrada", "inspired_shaun_clarida", "inspired_samson_dauda"]) {
+    for (const id of ["inspired_shaun_clarida", "inspired_samson_dauda"]) {
       const s = INSPIRED_SPLITS.find((x) => x.id === id)!;
       expect(s.exercises, id).toBe("structure");
       expect(s.schedule.every((d) => d.exercisesFrom === "gain"), id).toBe(true);

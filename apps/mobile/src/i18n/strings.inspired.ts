@@ -30,7 +30,6 @@ export const enInspired = {
   "insp.src.inspired_nasser_el_sonbaty": "https://fitnessvolt.com/nasser-el-sonbaty/",
   "insp.src.inspired_sam_sulek": "https://www.setforset.com/blogs/news/sam-sulek-training-program",
   "insp.src.inspired_lee_labrada": "https://fitnessvolt.com/lee-labrada-current-training-split-to-stay-in-shape-65/",
-  "insp.src.inspired_hunter_labrada": "https://fitnessvolt.com/hunter-labrada-creatine-training-split/",
   "insp.src.inspired_shaun_clarida": "https://fitnessvolt.com/shaun-clarida-shares-training-split-for-2026-mr-olympia/",
   "insp.src.inspired_samson_dauda": "https://fitnessvolt.com/samson-dauda-current-diet-and-off-season-training-split/",
 } as const;
@@ -62,7 +61,6 @@ export const arInspired: Record<keyof typeof enInspired, string> = {
   "insp.src.inspired_nasser_el_sonbaty": "https://fitnessvolt.com/nasser-el-sonbaty/",
   "insp.src.inspired_sam_sulek": "https://www.setforset.com/blogs/news/sam-sulek-training-program",
   "insp.src.inspired_lee_labrada": "https://fitnessvolt.com/lee-labrada-current-training-split-to-stay-in-shape-65/",
-  "insp.src.inspired_hunter_labrada": "https://fitnessvolt.com/hunter-labrada-creatine-training-split/",
   "insp.src.inspired_shaun_clarida": "https://fitnessvolt.com/shaun-clarida-shares-training-split-for-2026-mr-olympia/",
   "insp.src.inspired_samson_dauda": "https://fitnessvolt.com/samson-dauda-current-diet-and-off-season-training-split/",
 };

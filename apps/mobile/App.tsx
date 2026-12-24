@@ -24,6 +24,7 @@ import { createGymRepo } from "./src/db/gymRepo";
 import { createOnboardingRepo } from "./src/db/onboardingRepo";
 import { createImportRepo } from "./src/db/importRepo";
 import { createProgrammeRepo } from "./src/db/programmeRepo";
+import { createSplitLibraryRepo } from "./src/db/splitLibraryRepo";
 import { createRepos } from "./src/db/repos";
 import { loadReminderSettings, reminderText, syncReminders } from "./src/logic/reminders";
 import { createReminders } from "./src/notifications/reminders";
@@ -87,6 +88,7 @@ import { GymEditScreen } from "./src/screens/GymEditScreen";
 import { PlateCalcScreen } from "./src/screens/PlateCalcScreen";
 import { ProgrammeShareScreen } from "./src/screens/ProgrammeShareScreen";
 import { ProgramGenerateScreen } from "./src/screens/ProgramGenerateScreen";
+import { SingleWorkoutScreen } from "./src/screens/SingleWorkoutScreen";
 import { MusclePriorityScreen } from "./src/screens/MusclePriorityScreen";
 import { TodayScreen } from "./src/screens/TodayScreen";
 import { SyncScreen } from "./src/screens/SyncScreen";
@@ -228,6 +230,7 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
           <Stack.Screen name="PlateCalc" component={PlateCalcScreen} options={{ title: t("plates.title") }} />
           <Stack.Screen name="ProgrammeShare" component={ProgrammeShareScreen} options={{ title: t("prog.share.title") }} />
           <Stack.Screen name="ProgramGenerate" component={ProgramGenerateScreen} options={{ title: t("coach.build") }} />
+          <Stack.Screen name="SingleWorkout" component={SingleWorkoutScreen} options={{ title: t("single.title") }} />
           <Stack.Screen name="MusclePriority" component={MusclePriorityScreen} options={{ title: t("coach.priority.title") }} />
         </Stack.Navigator>
       </NavigationContainer>
@@ -320,6 +323,7 @@ export default function App() {
       const finish = createFinishRepo(db, deps, repos, workout);
       const gyms = createGymRepo(db, deps, repos, finish);
       const programmes = createProgrammeRepo(db, deps, repos, finish);
+      const splitLibrary = createSplitLibraryRepo(db, deps, repos);
       const onboarding = createOnboardingRepo(db, deps, repos, gyms, programmes);
       const imports = createImportRepo(db, deps, repos, workout, programmes, finish);
       const goals = createGoalRepo(db, deps, repos);
@@ -349,7 +353,7 @@ export default function App() {
         if (rs.on) await syncReminders(reminders, rs, reminderText(await repos.getLanguage()));
       })().catch(() => undefined);
       autoSync(true); // does one local read and nothing else unless the lifter turned Back up and sync on
-      setBoot({ services: { db, repos, workout, mlEvaluation, finish, gyms, programmes, onboarding, imports, goals, weekly, weeklyPlan, shortWeek, deload, rejections, history, achievements, decisions, data, restAlerts: createRestAlerts(), reminders, sync, coachLinks: createCoachLinks(sync), autoSync, restart }, lang: await repos.getLanguage(), override: await repos.getRtlOverride(), unit: await repos.getUnits(), showSecond: (await repos.getSetting("second_name")) === "1", needsOnboarding: (await onboarding.getState()) === null });
+      setBoot({ services: { db, repos, workout, mlEvaluation, finish, gyms, programmes, splitLibrary, onboarding, imports, goals, weekly, weeklyPlan, shortWeek, deload, rejections, history, achievements, decisions, data, restAlerts: createRestAlerts(), reminders, sync, coachLinks: createCoachLinks(sync), autoSync, restart }, lang: await repos.getLanguage(), override: await repos.getRtlOverride(), unit: await repos.getUnits(), showSecond: (await repos.getSetting("second_name")) === "1", needsOnboarding: (await onboarding.getState()) === null });
       perfMark("boot", perfNow() - BOOT_T0);
     })().catch((e) => {
       diagnostics.record("error", "boot", e);

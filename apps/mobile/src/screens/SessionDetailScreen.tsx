@@ -92,7 +92,7 @@ export function SessionDetailScreen() {
   );
 
   // One title (N-2): the day name goes in the native header, not as a second title in the body.
-  const headerTitle = detail && detail !== "none" ? (detail.imported ? t("history.imported") : detail.empty ? t("today.emptyWorkout.name") : detail.dayName) : null;
+  const headerTitle = detail && detail !== "none" ? (detail.imported ? t("history.imported") : detail.empty ? t("today.emptyWorkout.name") : detail.single ? t("single.name") : detail.dayName) : null;
   useLayoutEffect(() => { if (headerTitle) navigation.setOptions({ title: headerTitle }); }, [navigation, headerTitle]);
 
   const resetForms = () => { setEdit(null); setAsking(null); setAdding(null); setRemovingExercise(null); setNoteFor(null); setErr(null); };

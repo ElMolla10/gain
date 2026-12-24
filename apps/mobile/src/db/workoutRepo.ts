@@ -32,6 +32,8 @@ import { orderSlots, validReorder } from "../logic/superset";
 
 import { asSessionFeel, type SessionFeel } from "./sessionFeel";
 import { EMPTY_WORKOUT_DAY_NAME, EMPTY_WORKOUT_DAY_POSITION, isEmptyWorkoutSql } from "./emptyWorkout";
+import { SINGLE_WORKOUT_DAY_NAME, SINGLE_WORKOUT_DAY_POSITION, isSingleWorkoutSql, singleWorkoutPlanKey } from "./singleWorkout";
+import { parseSingleWorkoutPlan, type SingleWorkoutPlan } from "../logic/singleWorkout";
 
 /** No per-exercise opt-out by default. Whether rest runs at all is the `rest_auto` setting (off by default, see restOffFor). */
 export const DEFAULT_EXERCISE_REST_OFF = false;
@@ -260,6 +262,70 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     if (open) return { dayId: open.dayId, resumed: true };
     const { dayId } = await ensureEmptyWorkoutDay();
     return { dayId, resumed: false };
+  }
+
+  /**
+   * The hidden day generated single workouts hang on (see singleWorkout.ts). Created on first use, next to the empty-workout day.
+   */
+  async function ensureSingleWorkoutDay(): Promise<{ versionId: string; dayId: string }> {
+    const empty = await ensureEmptyWorkoutDay();
+    return db.transaction(async () => {
+      const t = now();
+      let day = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND position = ? AND deleted_at IS NULL LIMIT 1", [empty.versionId, SINGLE_WORKOUT_DAY_POSITION]);
+      if (!day) {
+        day = { id: newId() };
+        await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [day.id, empty.versionId, SINGLE_WORKOUT_DAY_NAME, SINGLE_WORKOUT_DAY_POSITION, t, t]);
+      }
+      return { versionId: empty.versionId, dayId: day.id };
+    });
+  }
+
+  async function saveSingleWorkoutPlan(sessionId: string, plan: SingleWorkoutPlan): Promise<void> {
+    const t = now();
+    await db.run(
+      `INSERT INTO setting (id, value, created_at, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, deleted_at = NULL`,
+      [singleWorkoutPlanKey(sessionId), JSON.stringify(plan), t, t],
+    );
+  }
+
+  async function getSingleWorkoutPlan(sessionId: string): Promise<SingleWorkoutPlan | null> {
+    const r = await db.get<{ value: string }>("SELECT value FROM setting WHERE id = ? AND deleted_at IS NULL", [singleWorkoutPlanKey(sessionId)]);
+    return parseSingleWorkoutPlan(r?.value ?? null);
+  }
+
+  /**
+   * Start a generated one-day workout, or resume the workout that is already open. Does not write a program day and does not
+   * call planDay, so the current split and rotation stay as they are.
+   */
+  async function startSingleWorkout(gymId: string, plan: SingleWorkoutPlan): Promise<{ dayId: string; sessionId: string; resumed: boolean }> {
+    const open = await getOpenSession();
+    if (open) return { dayId: open.dayId, sessionId: open.id, resumed: true };
+    const { dayId } = await ensureSingleWorkoutDay();
+    const { id, resumed } = await startOrResumeSession(dayId, gymId);
+    if (!resumed) {
+      for (const ex of plan.exercises) {
+        await addExercise(id, ex.exerciseId);
+        await patchExerciseState(id, ex.exerciseId, { setCap: ex.sets });
+      }
+      await saveSingleWorkoutPlan(id, plan);
+      if (plan.tired) await setSessionTired(id, true);
+    }
+    return { dayId, sessionId: id, resumed };
+  }
+
+  async function isSingleWorkoutDay(dayId: string): Promise<boolean> {
+    const r = await db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM programme_day sw_d JOIN programme_version sw_v ON sw_v.id = sw_d.programme_version_id JOIN programme sw_p ON sw_p.id = sw_v.programme_id
+        WHERE sw_d.id = ? AND sw_p.kind = 'import_history' AND sw_d.position = ?`,
+      [dayId, SINGLE_WORKOUT_DAY_POSITION],
+    );
+    return Number(r?.n ?? 0) > 0;
+  }
+
+  async function isSingleWorkoutSession(sessionId: string): Promise<boolean> {
+    const r = await db.get<{ single: number }>(`SELECT ${isSingleWorkoutSql("s")} AS single FROM session s WHERE s.id = ?`, [sessionId]);
+    return Number(r?.single ?? 0) === 1;
   }
 
   /** Whether this program day is the hidden empty-workout day. */
@@ -869,6 +935,12 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     ensureEmptyWorkoutDay,
     isEmptyWorkoutDay,
     isEmptyWorkoutSession,
+    startSingleWorkout,
+    ensureSingleWorkoutDay,
+    isSingleWorkoutDay,
+    isSingleWorkoutSession,
+    getSingleWorkoutPlan,
+    saveSingleWorkoutPlan,
     getOpenSession,
     getSession,
     setSessionReadiness,

@@ -14,7 +14,7 @@ describe("strings", () => {
   it("slice screens have Arabic text (except brand and language names)", () => {
     const same = new Set(["app.name", "settings.language.en", "import.source.hevy", "import.source.strong", "import.source.fitnotes", "import.source.csv", "finish.pb.loadWithEst"]);
     for (const k of Object.keys(en) as (keyof typeof en)[]) {
-      if (same.has(k)) continue;
+      if (same.has(k) || k.startsWith("insp.src.")) continue; // source links are URLs, the same in both languages
       expect(ar[k], k).toMatch(/[\u0600-\u06FF]/);
     }
   });

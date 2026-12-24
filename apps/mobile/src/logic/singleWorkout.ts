@@ -1,0 +1,298 @@
+import type { EquipmentType } from "@gain/engine";
+import type { LibraryExercise } from "../db/programmeRepo";
+import type { LibraryGroup } from "../db/library/types";
+import { metaOf } from "./exerciseSearch";
+import { isIsolationPattern } from "./warmups";
+import { comebackSets } from "./returnToTraining";
+
+export type SingleWorkoutMode = "guided" | "random" | "crazy";
+export type TrainingStyle = "intensity" | "volume";
+export type SingleSplit = "push" | "pull" | "legs" | "upper" | "custom" | "crazy";
+
+/** Muscle chips offered for "which muscles today". */
+export const SINGLE_MUSCLES: readonly LibraryGroup[] = [
+  "chest",
+  "back",
+  "shoulders",
+  "biceps",
+  "triceps",
+  "quads",
+  "hamstrings",
+  "glutes",
+  "calves",
+  "core",
+];
+
+export const PUSH_GROUPS: readonly LibraryGroup[] = ["chest", "shoulders", "triceps"];
+export const PULL_GROUPS: readonly LibraryGroup[] = ["back", "biceps"];
+export const LEG_GROUPS: readonly LibraryGroup[] = ["quads", "hamstrings", "glutes", "calves"];
+export const UPPER_GROUPS: readonly LibraryGroup[] = ["chest", "back", "shoulders", "biceps", "triceps"];
+
+const SPLITS: { id: Exclude<SingleSplit, "custom" | "crazy">; groups: readonly LibraryGroup[] }[] = [
+  { id: "push", groups: PUSH_GROUPS },
+  { id: "pull", groups: PULL_GROUPS },
+  { id: "legs", groups: LEG_GROUPS },
+  { id: "upper", groups: UPPER_GROUPS },
+];
+
+/** High intensity, low volume: fewer sets, lower reps. High volume, low intensity: more sets, higher reps. */
+export const STYLE_SCHEME: Record<TrainingStyle, { sets: number; repMin: number; repMax: number }> = {
+  intensity: { sets: 3, repMin: 4, repMax: 6 },
+  volume: { sets: 4, repMin: 10, repMax: 12 },
+};
+
+/** Random skips the questions, so it uses the app's usual added-exercise range. */
+export const RANDOM_SCHEME = { sets: 3, repMin: 8, repMax: 12 };
+export const CRAZY_SCHEME = { sets: 3, repMin: 8, repMax: 12 };
+
+export interface SingleWorkoutExerciseRx {
+  exerciseId: string;
+  sets: number;
+  repMin: number;
+  repMax: number;
+}
+
+export interface SingleWorkoutPlan {
+  mode: SingleWorkoutMode;
+  tired: boolean;
+  style: TrainingStyle;
+  split: SingleSplit;
+  muscles: LibraryGroup[];
+  exercises: SingleWorkoutExerciseRx[];
+}
+
+export interface GenerateSingleWorkoutInput {
+  mode: SingleWorkoutMode;
+  muscles?: readonly LibraryGroup[];
+  style?: TrainingStyle;
+  tired?: boolean;
+  include?: readonly string[];
+  exclude?: readonly string[];
+  library: readonly LibraryExercise[];
+  gymEquipment: readonly EquipmentType[];
+  /** Muscle groups trained recently, most recent session first. Used by Random. */
+  recentGroups?: readonly (readonly LibraryGroup[])[];
+  /** Regenerating with the same answers walks to the next deterministic pick. */
+  variant?: number;
+}
+
+export interface StoredSingleWorkoutPlan extends SingleWorkoutPlan {
+  sessionId?: string;
+}
+
+const CRAZY_ORDER: readonly LibraryGroup[] = ["quads", "chest", "back", "shoulders"];
+
+function inGym(ex: LibraryExercise, gym: ReadonlySet<EquipmentType>): boolean {
+  return gym.has(ex.equipment) || !!ex.loadSpec;
+}
+
+function groupOf(ex: LibraryExercise): LibraryGroup | null {
+  return metaOf(ex).group;
+}
+
+function schemeOf(mode: SingleWorkoutMode, style: TrainingStyle): { sets: number; repMin: number; repMax: number } {
+  if (mode === "crazy") return CRAZY_SCHEME;
+  if (mode === "random") return RANDOM_SCHEME;
+  return STYLE_SCHEME[style];
+}
+
+function candidatesFor(
+  library: readonly LibraryExercise[],
+  gym: ReadonlySet<EquipmentType>,
+  skip: ReadonlySet<string>,
+  group: LibraryGroup | null,
+): LibraryExercise[] {
+  const rows = library.filter((ex) => {
+    if (skip.has(ex.id)) return false;
+    if (ex.measure !== "reps") return false;
+    if (!inGym(ex, gym)) return false;
+    if (group && groupOf(ex) !== group) return false;
+    return true;
+  });
+  return rows.sort((a, b) => {
+    const ai = isIsolationPattern(a.pattern) ? 1 : 0;
+    const bi = isIsolationPattern(b.pattern) ? 1 : 0;
+    return ai - bi || a.nameEn.localeCompare(b.nameEn) || a.id.localeCompare(b.id);
+  });
+}
+
+function pickAt(list: readonly LibraryExercise[], variant: number, used: Set<string>): LibraryExercise | null {
+  const open = list.filter((ex) => !used.has(ex.id));
+  if (open.length === 0) return null;
+  return open[Math.abs(variant) % open.length] ?? null;
+}
+
+function pickSplit(recent: readonly (readonly LibraryGroup[])[], variant: number): (typeof SPLITS)[number] {
+  const score = (groups: readonly LibraryGroup[]) => {
+    let n = 0;
+    recent.forEach((session, i) => {
+      const recency = recent.length - i;
+      if (session.some((g) => groups.includes(g))) n += recency;
+    });
+    return n;
+  };
+  const ranked = [...SPLITS].sort((a, b) => score(a.groups) - score(b.groups) || a.id.localeCompare(b.id));
+  const best = ranked[0]!.id;
+  const tied = ranked.filter((s) => score(s.groups) === score(ranked[0]!.groups));
+  return tied[Math.abs(variant) % tied.length] ?? SPLITS.find((s) => s.id === best)!;
+}
+
+function fillFromGroups(
+  groups: readonly LibraryGroup[],
+  library: readonly LibraryExercise[],
+  gym: ReadonlySet<EquipmentType>,
+  skip: Set<string>,
+  used: Set<string>,
+  perGroup: number,
+  variant: number,
+  cap: number,
+): LibraryExercise[] {
+  const out: LibraryExercise[] = [];
+  for (const g of groups) {
+    if (out.length >= cap) break;
+    const pool = candidatesFor(library, gym, skip, g);
+    for (let i = 0; i < perGroup && out.length < cap; i++) {
+      const pick = pickAt(pool, variant + i, used);
+      if (!pick) break;
+      used.add(pick.id);
+      out.push(pick);
+    }
+  }
+  return out;
+}
+
+/**
+ * Build one day's exercise list. Deterministic for the same inputs. Never invents history: it only chooses
+ * library exercises the gym can load. Tired does not change the stored set count; the session's Feeling tired
+ * flag eases sets and loads the same way the logger already does.
+ */
+export function generateSingleWorkout(input: GenerateSingleWorkoutInput): SingleWorkoutPlan | null {
+  const gym = new Set(input.gymEquipment);
+  const exclude = new Set(input.exclude ?? []);
+  const includeIds = (input.include ?? []).filter((id) => !exclude.has(id));
+  const variant = input.variant ?? 0;
+  const style: TrainingStyle = input.style ?? "volume";
+  const scheme = schemeOf(input.mode, style);
+  const byId = new Map(input.library.map((e) => [e.id, e]));
+  const used = new Set<string>();
+  const chosen: LibraryExercise[] = [];
+
+  const take = (ex: LibraryExercise | undefined) => {
+    if (!ex || used.has(ex.id) || exclude.has(ex.id)) return;
+    if (ex.measure !== "reps" || !inGym(ex, gym)) return;
+    used.add(ex.id);
+    chosen.push(ex);
+  };
+
+  for (const id of includeIds) take(byId.get(id));
+
+  let split: SingleSplit = "custom";
+  let muscles: LibraryGroup[] = [];
+
+  if (input.mode === "crazy") {
+    split = "crazy";
+    muscles = [...CRAZY_ORDER];
+    for (let i = 0; i < CRAZY_ORDER.length; i++) {
+      const pool = candidatesFor(input.library, gym, exclude, CRAZY_ORDER[i]!);
+      take(pickAt(pool, variant + i, used) ?? undefined);
+    }
+  } else if (input.mode === "random") {
+    const picked = pickSplit(input.recentGroups ?? [], variant);
+    split = picked.id;
+    muscles = [...picked.groups];
+    const per = picked.id === "upper" ? 1 : 2;
+    chosen.push(...fillFromGroups(picked.groups, input.library, gym, exclude, used, per, variant, 6));
+  } else {
+    muscles = [...new Set(input.muscles ?? [])].filter((g) => SINGLE_MUSCLES.includes(g));
+    if (muscles.length === 0 && chosen.length === 0) return null;
+    split = "custom";
+    const per = muscles.length <= 1 ? 3 : muscles.length <= 3 ? 2 : 1;
+    chosen.push(...fillFromGroups(muscles, input.library, gym, exclude, used, per, variant, 7));
+  }
+
+  if (chosen.length === 0) return null;
+
+  // Keep liked exercises first, then compounds before isolation so the day still reads as a session.
+  const liked = new Set(includeIds);
+  chosen.sort((a, b) => {
+    const al = liked.has(a.id) ? 0 : 1;
+    const bl = liked.has(b.id) ? 0 : 1;
+    if (input.mode === "crazy") return 0;
+    const ai = isIsolationPattern(a.pattern) ? 1 : 0;
+    const bi = isIsolationPattern(b.pattern) ? 1 : 0;
+    return al - bl || ai - bi;
+  });
+
+  return {
+    mode: input.mode,
+    tired: !!input.tired,
+    style,
+    split,
+    muscles,
+    exercises: chosen.map((ex) => ({ exerciseId: ex.id, sets: scheme.sets, repMin: scheme.repMin, repMax: scheme.repMax })),
+  };
+}
+
+/** Sets shown before start: tired uses the same Ease In stage 1 reduction as Feeling tired. */
+export function previewSets(sets: number, tired: boolean): number {
+  return tired ? comebackSets(sets, 1) : sets;
+}
+
+/** Apply a stored prescription onto an added-exercise slot so the logger uses the generated sets and reps. */
+export function prescribeAdHoc<T extends { exerciseId: string; sets: number; repMin: number; repMax: number; programmeRepMin?: number; programmeRepMax?: number | null; repCeiling?: number }>(
+  ad: T,
+  plan: SingleWorkoutPlan | null,
+): T {
+  const rx = plan?.exercises.find((e) => e.exerciseId === ad.exerciseId);
+  if (!rx) return ad;
+  return {
+    ...ad,
+    sets: rx.sets,
+    repMin: rx.repMin,
+    repMax: rx.repMax,
+    programmeRepMin: rx.repMin,
+    programmeRepMax: rx.repMax,
+    repCeiling: rx.repMax,
+  };
+}
+
+export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | null {
+  try {
+    const p: unknown = JSON.parse(raw ?? "null");
+    if (!p || typeof p !== "object") return null;
+    const v = p as Partial<SingleWorkoutPlan>;
+    if (v.mode !== "guided" && v.mode !== "random" && v.mode !== "crazy") return null;
+    if (!Array.isArray(v.exercises) || v.exercises.length === 0) return null;
+    const exercises: SingleWorkoutExerciseRx[] = [];
+    for (const e of v.exercises) {
+      if (!e || typeof e !== "object") return null;
+      const row = e as Partial<SingleWorkoutExerciseRx>;
+      if (typeof row.exerciseId !== "string" || typeof row.sets !== "number" || typeof row.repMin !== "number" || typeof row.repMax !== "number") return null;
+      exercises.push({ exerciseId: row.exerciseId, sets: row.sets, repMin: row.repMin, repMax: row.repMax });
+    }
+    return {
+      mode: v.mode,
+      tired: !!v.tired,
+      style: v.style === "intensity" ? "intensity" : "volume",
+      split: v.split === "push" || v.split === "pull" || v.split === "legs" || v.split === "upper" || v.split === "crazy" ? v.split : "custom",
+      muscles: Array.isArray(v.muscles) ? v.muscles.filter((g): g is LibraryGroup => typeof g === "string") : [],
+      exercises,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Muscle groups of exercises logged in recent finished sessions, most recent session first. */
+export function recentGroupsFromSessions(
+  sessions: readonly { exercises: readonly Pick<LibraryExercise, "seedKey" | "pattern" | "equipment">[] }[],
+): LibraryGroup[][] {
+  return sessions.map((s) => {
+    const groups: LibraryGroup[] = [];
+    for (const ex of s.exercises) {
+      const g = metaOf(ex).group;
+      if (g && !groups.includes(g)) groups.push(g);
+    }
+    return groups;
+  });
+}

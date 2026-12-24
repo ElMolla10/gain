@@ -75,7 +75,7 @@ export function formatWorkoutShareText(detail: SessionDetail, summary: SessionSu
   const label = unitLabel(unit, lang);
   const date = formatDay(detail.finishedAt, lang);
   const lines = [
-    `GAIN · ${detail.empty ? t("today.emptyWorkout.name") : detail.dayName}`,
+    `GAIN · ${detail.empty ? t("today.emptyWorkout.name") : detail.single ? t("single.name") : detail.dayName}`,
     date,
     `${t("recap.exercises")}: ${stats.exercises}  ·  ${t("workout.stat.sets")}: ${stats.sets}`,
     `${t("workout.stat.volume")}: ${Math.round(kgToUnit(stats.volumeKg, unit))} ${label}`,

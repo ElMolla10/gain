@@ -296,6 +296,14 @@ export const enProgramme = {
   "single.split.upper": "Upper",
   "single.split.custom": "Custom",
   "single.split.crazy": "Crazy",
+  "single.editSaved": "Edit this workout",
+  "single.editTitle": "Edit one-off workout",
+  "single.editSave": "Save changes",
+  "single.editSwap": "Swap exercise",
+  "single.editFailed": "Could not save those changes. Nothing was changed.",
+  "single.editEmpty": "Keep at least one exercise.",
+  "single.editMissing": "This saved workout is no longer here.",
+  "single.editDiscard": "Your edits to this one-off workout aren't saved yet.",
 } as const;
 
 export const arProgramme: Record<keyof typeof enProgramme, string> = {
@@ -592,4 +600,12 @@ export const arProgramme: Record<keyof typeof enProgramme, string> = {
   "single.split.upper": "جزء علوي",
   "single.split.custom": "مخصص",
   "single.split.crazy": "مجنونة",
+  "single.editSaved": "عدّل التمرينة دي",
+  "single.editTitle": "عدّل التمرينة المنفردة",
+  "single.editSave": "احفظ التعديلات",
+  "single.editSwap": "بدّل التمرين",
+  "single.editFailed": "معرفتش أحفظ التعديلات دي. مفيش حاجة اتغيرت.",
+  "single.editEmpty": "خلّي تمرين واحد على الأقل.",
+  "single.editMissing": "التمرينة المحفوظة دي مش موجودة.",
+  "single.editDiscard": "تعديلات التمرينة المنفردة لسه متحفظتش.",
 };

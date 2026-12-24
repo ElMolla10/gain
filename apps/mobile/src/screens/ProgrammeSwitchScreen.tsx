@@ -51,7 +51,7 @@ export function ProgrammeSwitchScreen() {
   const { programmes, splitLibrary, savedOneOffs, repos, onboarding, workout } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
-  const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate" | "Workout", params?: { programmeId?: string; saveToLibrary?: boolean; dayId?: string }) => void }>();
+  const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate" | "Workout" | "OneOffEdit", params?: { programmeId?: string; saveToLibrary?: boolean; dayId?: string; oneOffId?: string }) => void }>();
   const [list, setList] = useState<ProgrammeInfo[] | null>(null);
   const [library, setLibrary] = useState<SplitLibrary>({ folders: [], folderOf: {} });
   const [oneOffs, setOneOffs] = useState<SavedOneOff[]>([]);
@@ -301,6 +301,7 @@ export function ProgrammeSwitchScreen() {
               </AppText>
             ))}
             <BigButton label={t("single.startSaved")} disabled={busy} onPress={() => void startSavedOneOff(row)} />
+            <BigButton variant="secondary" icon="edit" label={t("single.editSaved")} disabled={busy} onPress={() => nav.navigate("OneOffEdit", { oneOffId: row.id })} />
           </View>
         ) : null}
       </Card>
@@ -412,6 +413,7 @@ export function ProgrammeSwitchScreen() {
         title={menuOneOff ? isolateParam(menuOneOff.name) : ""}
         onClose={() => setOneOffMenuFor(null)}
         rows={menuOneOff ? [
+          { icon: "edit", label: t("single.editSaved"), onPress: () => nav.navigate("OneOffEdit", { oneOffId: menuOneOff.id }) },
           { icon: "edit", label: t("split.lib.rename"), onPress: () => openName({ kind: "renameOneOff", id: menuOneOff.id, name: menuOneOff.name }) },
           { icon: "trash", label: t("split.lib.delete"), danger: true, onPress: () => confirmDeleteOneOff(menuOneOff) },
         ] : []}

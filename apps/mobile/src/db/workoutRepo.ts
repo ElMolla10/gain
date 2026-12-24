@@ -312,6 +312,43 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
     return r?.value ?? null;
   }
 
+  /**
+   * Working reps completed on `exerciseId` in the most recent finished guided high-volume single workout
+   * that logged that exercise. Null when there is no such session. Warm-ups and drop sets are left out.
+   */
+  async function lastVolumeStyleCompletedReps(exerciseId: string): Promise<number | null> {
+    const sessions = await db.all<{ id: string }>(
+      `SELECT s.id FROM session s
+        WHERE s.status = 'finished' AND s.deleted_at IS NULL AND ${isSingleWorkoutSql("s")}
+          AND EXISTS (SELECT 1 FROM workout_set ws WHERE ws.session_id = s.id AND ws.exercise_id = ? AND ws.deleted_at IS NULL)
+        ORDER BY s.finished_at DESC, s.id DESC`,
+      [exerciseId],
+    );
+    for (const s of sessions) {
+      const plan = await getSingleWorkoutPlan(s.id);
+      if (!plan || plan.mode !== "guided" || plan.style !== "volume") continue;
+      const sets = await db.all<{ reps: number; is_warmup: number; tags_json: string }>(
+        "SELECT reps, is_warmup, tags_json FROM workout_set WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL",
+        [s.id, exerciseId],
+      );
+      let total = 0;
+      for (const set of sets) {
+        if (set.is_warmup === 1) continue;
+        let tags: string[] = [];
+        try {
+          const parsed: unknown = JSON.parse(set.tags_json);
+          if (Array.isArray(parsed)) tags = parsed.filter((x): x is string => typeof x === "string");
+        } catch {
+          tags = [];
+        }
+        if (tags.includes("drop")) continue;
+        total += Number(set.reps) || 0;
+      }
+      return total;
+    }
+    return null;
+  }
+
   async function startSingleWorkout(gymId: string, plan: SingleWorkoutPlan, savedOneOffId?: string): Promise<{ dayId: string; sessionId: string; resumed: boolean }> {
     const open = await getOpenSession();
     if (open) return { dayId: open.dayId, sessionId: open.id, resumed: true };
@@ -959,6 +996,7 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
     saveSingleWorkoutPlan,
     getSingleWorkoutSavedId,
     saveSingleWorkoutSavedId,
+    lastVolumeStyleCompletedReps,
     getOpenSession,
     getSession,
     setSessionReadiness,

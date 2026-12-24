@@ -118,6 +118,7 @@ export function SingleWorkoutScreen() {
         const history = await workout.getHistory(line, lineId, true);
         const latest = history.at(-1);
         const lastTop = topTrustedSet(latest?.sets.filter((s) => !s.warmup && !s.tags?.includes("drop")));
+        const lastVolumeReps = await workout.lastVolumeStyleCompletedReps(rx.exerciseId);
         const suggested = applyVolumeStyleSuggestion(
           next,
           proposal,
@@ -125,6 +126,7 @@ export function SingleWorkoutScreen() {
           ad.loadSpec ?? findSpec(gym, ad.equipment),
           ad.setup,
           rx.repMin,
+          lastVolumeReps,
         );
         let load = suggested.status === "proposed" ? suggested.load : null;
         if (load === null) {

@@ -90,6 +90,7 @@ import { PlateCalcScreen } from "./src/screens/PlateCalcScreen";
 import { ProgrammeShareScreen } from "./src/screens/ProgrammeShareScreen";
 import { ProgramGenerateScreen } from "./src/screens/ProgramGenerateScreen";
 import { SingleWorkoutScreen } from "./src/screens/SingleWorkoutScreen";
+import { OneOffEditScreen } from "./src/screens/OneOffEditScreen";
 import { MusclePriorityScreen } from "./src/screens/MusclePriorityScreen";
 import { TodayScreen } from "./src/screens/TodayScreen";
 import { SyncScreen } from "./src/screens/SyncScreen";
@@ -232,6 +233,7 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
           <Stack.Screen name="ProgrammeShare" component={ProgrammeShareScreen} options={{ title: t("prog.share.title") }} />
           <Stack.Screen name="ProgramGenerate" component={ProgramGenerateScreen} options={{ title: t("coach.build") }} />
           <Stack.Screen name="SingleWorkout" component={SingleWorkoutScreen} options={{ title: t("single.title") }} />
+          <Stack.Screen name="OneOffEdit" component={OneOffEditScreen} options={{ title: t("single.editTitle") }} />
           <Stack.Screen name="MusclePriority" component={MusclePriorityScreen} options={{ title: t("coach.priority.title") }} />
         </Stack.Navigator>
       </NavigationContainer>

@@ -47,7 +47,7 @@ const SPLITS: { id: Exclude<SingleSplit, "custom" | "crazy">; groups: readonly L
 /** High intensity, low volume: fewer sets, lower reps. High volume, low intensity: more sets, higher reps. */
 export const STYLE_SCHEME: Record<TrainingStyle, { sets: number; repMin: number; repMax: number }> = {
   intensity: { sets: 3, repMin: 4, repMax: 6 },
-  volume: { sets: 4, repMin: 10, repMax: 12 },
+  volume: { sets: 3, repMin: 8, repMax: 10 },
 };
 
 /** Random skips the questions, so it uses the app's usual added-exercise range. */
@@ -266,8 +266,8 @@ export function prescribeAdHoc<T extends { exerciseId: string; sets: number; rep
 }
 
 /**
- * Guided high volume, low intensity is the only generated mode that uses the 10-12 volume scheme.
- * Random and Crazy skip the style question and keep the usual 8-12 added-exercise range.
+ * Guided high volume, low intensity is the only generated mode that uses the 8-10 volume scheme
+ * (3 sets, 24-30 total reps). Random and Crazy skip the style question and keep the usual 8-12 added-exercise range.
  */
 export function usesVolumeStyleLoads(plan: SingleWorkoutPlan | null | undefined): boolean {
   return !!plan && plan.mode === "guided" && plan.style === "volume";
@@ -311,9 +311,20 @@ function roundVolumeLoad(spec: GymLoadSpec | null, scaled: number, previous: num
   return load > previous ? previous : load;
 }
 
+/** Flat volume-style cut: about 15% lighter than the previous working weight, whatever reps that weight was lifted for. */
+export const VOLUME_STYLE_LOAD_FACTOR = 0.85;
+/** Extra cut on the next guided high-volume appearance after fewer than 20 completed working reps. */
+export const VOLUME_STYLE_SHORT_FACTOR = 0.95;
+export const VOLUME_STYLE_SHORT_REPS = 20;
+
+export function volumeStyleShortfall(completedWorkingReps: number | null | undefined): boolean {
+  return completedWorkingReps != null && Number.isFinite(completedWorkingReps) && completedWorkingReps < VOLUME_STYLE_SHORT_REPS;
+}
+
 /**
- * Scale a previous working weight to the volume-style target reps.
- * Never increases a free-weight / added-load suggestion. Assisted lines get more assistance instead.
+ * Reduce a previous working weight by about 15% for guided high volume, low intensity.
+ * Previous reps do not change the cut. Never increases a free-weight / added-load suggestion.
+ * Assisted lines get more assistance instead.
  */
 export function volumeStyleWorkingLoad(input: {
   previousLoad: number;
@@ -321,21 +332,22 @@ export function volumeStyleWorkingLoad(input: {
   targetReps: number;
   spec: GymLoadSpec | null;
   setup: SetupType;
+  /** True when the last guided high-volume single workout logged fewer than 20 working reps on this exercise. */
+  shortVolume?: boolean;
 }): VolumeStyleLoadResult {
-  const { previousLoad, previousReps, targetReps, spec, setup } = input;
+  const { previousLoad, previousReps, spec, setup } = input;
   if (!Number.isFinite(previousLoad) || previousLoad < 0 || !Number.isFinite(previousReps) || previousReps < 1) {
     return { load: previousLoad, reduced: false };
   }
-  if (previousReps >= targetReps) return { load: previousLoad, reduced: false };
-  const ratio = Math.min(1, brzyckiPct(targetReps) / brzyckiPct(previousReps));
+  const factor = VOLUME_STYLE_LOAD_FACTOR * (input.shortVolume ? VOLUME_STYLE_SHORT_FACTOR : 1);
   if (setup === "assisted") {
     if (previousLoad === 0) return { load: 0, reduced: false };
-    const scaled = previousLoad / ratio;
+    const scaled = previousLoad / factor;
     const load = roundVolumeLoad(spec, scaled, previousLoad, setup, true);
     return { load, reduced: load > previousLoad + 1e-6 };
   }
   if (previousLoad === 0) return { load: 0, reduced: false };
-  const scaled = previousLoad * ratio;
+  const scaled = previousLoad * factor;
   const load = roundVolumeLoad(spec, scaled, previousLoad, setup, false);
   return { load, reduced: load < previousLoad - 1e-6 };
 }
@@ -348,6 +360,7 @@ export function applyVolumeStyleSuggestion(
   spec: GymLoadSpec | null,
   setup: SetupType,
   targetReps: number,
+  lastVolumeWorkingReps?: number | null,
 ): Proposal {
   if (!usesVolumeStyleLoads(plan) || !last) return proposal;
   const scaled = volumeStyleWorkingLoad({
@@ -356,6 +369,7 @@ export function applyVolumeStyleSuggestion(
     targetReps,
     spec,
     setup,
+    shortVolume: volumeStyleShortfall(lastVolumeWorkingReps),
   });
   const reps = proposal.reps ?? targetReps;
   const params = { load: scaled.load, prevLoad: last.load, lastReps: last.reps, reps, unit: "kg" };
@@ -410,6 +424,42 @@ export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | 
   } catch {
     return null;
   }
+}
+
+/** Sets and reps a newly added exercise gets on a saved one-off: the same scheme the generated plan used. */
+export function oneOffAddScheme(plan: SingleWorkoutPlan): { sets: number; repMin: number; repMax: number } {
+  if (plan.mode === "crazy") return CRAZY_SCHEME;
+  if (plan.mode === "random") return RANDOM_SCHEME;
+  return STYLE_SCHEME[plan.style];
+}
+
+export function swapOneOffExercise(plan: SingleWorkoutPlan, index: number, exerciseId: string): SingleWorkoutPlan {
+  if (index < 0 || index >= plan.exercises.length) return plan;
+  if (plan.exercises.some((e, i) => i !== index && e.exerciseId === exerciseId)) return plan;
+  return { ...plan, exercises: plan.exercises.map((e, i) => (i === index ? { ...e, exerciseId } : e)) };
+}
+
+export function addOneOffExercise(plan: SingleWorkoutPlan, exerciseId: string): SingleWorkoutPlan {
+  if (plan.exercises.some((e) => e.exerciseId === exerciseId)) return plan;
+  return { ...plan, exercises: [...plan.exercises, { exerciseId, ...oneOffAddScheme(plan) }] };
+}
+
+export function removeOneOffExercise(plan: SingleWorkoutPlan, index: number): SingleWorkoutPlan {
+  if (plan.exercises.length <= 1 || index < 0 || index >= plan.exercises.length) return plan;
+  return { ...plan, exercises: plan.exercises.filter((_, i) => i !== index) };
+}
+
+export function setOneOffSets(plan: SingleWorkoutPlan, index: number, sets: number): SingleWorkoutPlan {
+  const n = Math.min(12, Math.max(1, Math.round(sets)));
+  if (index < 0 || index >= plan.exercises.length) return plan;
+  return { ...plan, exercises: plan.exercises.map((e, i) => (i === index ? { ...e, sets: n } : e)) };
+}
+
+export function reorderOneOffExercises(plan: SingleWorkoutPlan, exerciseIds: readonly string[]): SingleWorkoutPlan {
+  if (exerciseIds.length !== plan.exercises.length || new Set(exerciseIds).size !== exerciseIds.length) return plan;
+  const byId = new Map(plan.exercises.map((e) => [e.exerciseId, e]));
+  if (!exerciseIds.every((id) => byId.has(id))) return plan;
+  return { ...plan, exercises: exerciseIds.map((id) => byId.get(id)!) };
 }
 
 /** True when two plans list the same exercises, in the same order, with the same sets and rep ranges. */

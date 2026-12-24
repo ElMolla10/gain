@@ -27,6 +27,8 @@ describe("migration 10: top set + back-offs (upgrade from schema 9 with real dat
     before.workout_set = (before.workout_set as Record<string, unknown>[]).map(({ identity_reliable: _ir, ...rest }) => rest);
     before.session = (before.session as Record<string, unknown>[]).map(({ paused_ms: _p, paused_at: _a, local_calendar_date: _d, readiness: _r, feel: _f, health_uuid: _h, tired: _t, ...rest }) => rest);
     before.import_batch = (before.import_batch as Record<string, unknown>[]).map(({ source_kind: _s, ...rest }) => rest);
+    delete before.split_folder; // schema 26 adds the saved-split folder tables
+    delete before.split_folder_item;
     expect((before.workout_set ?? []).length).toBeGreaterThan(1000); // the real 70-workout export is in there
     const old = await copyAtVersion(cur.db, 9);
     expect((await old.get<{ user_version: number }>("PRAGMA user_version"))!.user_version).toBe(9);

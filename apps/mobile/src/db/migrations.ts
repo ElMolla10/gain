@@ -568,6 +568,38 @@ ALTER TABLE session_exercise ADD COLUMN warmups_added INTEGER NOT NULL DEFAULT 0
 `,
 });
 
+MIGRATIONS.push({
+  version: 26,
+  name: "folders for saved splits",
+  sql: `
+-- One level of folders the lifter makes on Saved splits. A folder only groups saved splits: it never changes a split or its history.
+CREATE TABLE split_folder (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  ${TS}
+);
+-- Which folder a saved split sits in. At most one live row per split (one level, one folder). No live row = unfiled.
+-- programme_id deliberately has NO foreign key: an older app version that has not got this table yet cannot clear it when it removes a
+-- program row (sample cleanup), and a foreign key would then block that removal. Readers ignore rows whose split is gone.
+CREATE TABLE split_folder_item (
+  id TEXT PRIMARY KEY,
+  folder_id TEXT NOT NULL REFERENCES split_folder(id),
+  programme_id TEXT NOT NULL,
+  ${TS}
+);
+CREATE UNIQUE INDEX split_folder_item_one_folder ON split_folder_item(programme_id) WHERE deleted_at IS NULL;
+CREATE INDEX split_folder_item_folder ON split_folder_item(folder_id);
+-- Existing saved splits get no rows here, so after the update every one of them is still there, unfiled.
+`,
+  run: async (db) => {
+    // A phone still on an older app version skips rows of tables it does not know (split_folder, split_folder_item) but still moves its
+    // sync cursor past them. Reading from the start once after this update fetches those folder rows. Applying rows again is safe
+    // (same row ids, last write wins), so nothing is duplicated.
+    await db.run("UPDATE sync_state SET value = '0' WHERE id = 'cursor'");
+  },
+});
+
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 /** The schema version the database is at and the one this app needs. `from` 0 = a brand-new database (nothing to protect). */

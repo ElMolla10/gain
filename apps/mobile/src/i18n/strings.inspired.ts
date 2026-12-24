@@ -1,0 +1,58 @@
+/**
+ * Strings for the "Inspired by" athlete splits section on the saved splits screen. English is the source.
+ * ARABIC IS A DRAFT TRANSLATION (Egyptian-leaning): needs review by Egyptian lifters.
+ */
+export const enInspired = {
+  "insp.section": "Inspired by athletes",
+  "insp.intro": "Published splits of bodybuilders, rebuilt by GAIN. They are not your saved splits. Adding one saves a copy to your splits and keeps your current split as it is.",
+  "insp.label": "Inspired by {name}",
+  "insp.sessions": "{n} sessions",
+  "insp.sourced": "Exercises as listed in the source.",
+  "insp.structure": "Only the days and muscles are documented. The exercises are GAIN's own suggestions, not {name}'s choices.",
+  "insp.partial": "Some days use exercises the source credits to {name}. Days marked below use GAIN's own suggestions.",
+  "insp.gainDay": "GAIN's suggestions",
+  "insp.add": "Add to my splits",
+  "insp.added": "Saved \"{name}\" to your splits. Your current split did not change.",
+  "insp.source": "Source",
+  "insp.error": "Could not save this split. Try again.",
+  /** Source pages, shown as a link the lifter can open. Kept with the strings so app code holds no outside hosts. */
+  "insp.src.inspired_dorian_yates": "https://www.setforset.com/blogs/news/dorian-yates-workout",
+  "insp.src.inspired_arnold": "https://www.setforset.com/blogs/news/arnold-split",
+  "insp.src.inspired_frank_zane": "https://www.setforset.com/blogs/news/frank-zane-workout-routine",
+  "insp.src.inspired_jay_cutler": "https://www.setforset.com/blogs/news/jay-cutler-bodybuilder",
+  "insp.src.inspired_phil_heath": "https://www.setforset.com/blogs/news/phil-heath-workout-routine",
+  "insp.src.inspired_lee_haney": "https://www.setforset.com/blogs/news/lee-haney-workout-routine",
+  "insp.src.inspired_mike_mentzer": "https://www.setforset.com/blogs/news/mike-mentzer-workout-split",
+  "insp.src.inspired_chris_bumstead": "https://www.setforset.com/blogs/news/chris-bumstead-workout",
+  "insp.src.inspired_big_ramy": "https://www.muscleandfitness.com/flexonline/training/how-big-ramy-built-his-ridiculously-thick-wide-back/",
+  "insp.src.inspired_mohamed_makkawy": "https://fitnessvolt.com/mohamed-makkawy/",
+  "insp.src.inspired_nasser_el_sonbaty": "https://fitnessvolt.com/nasser-el-sonbaty/",
+  "insp.src.inspired_sam_sulek": "https://www.setforset.com/blogs/news/sam-sulek-training-program",
+} as const;
+
+export const arInspired: Record<keyof typeof enInspired, string> = {
+  "insp.section": "مستوحى من أبطال",
+  "insp.intro": "تقسيمات منشورة لأبطال كمال أجسام، GAIN أعاد ترتيبها. دي مش تقسيماتك المحفوظة. لما تضيف واحدة بتتحفظ نسخة منها في تقسيماتك، وتقسيمك الحالي زي ما هو.",
+  "insp.label": "مستوحى من {name}",
+  "insp.sessions": "{n} حصص",
+  "insp.sourced": "التمارين زي ما هي مكتوبة في المصدر.",
+  "insp.structure": "المنشور هو الأيام والعضلات بس. التمارين اقتراحات من GAIN، مش اختيارات {name}.",
+  "insp.partial": "بعض الأيام فيها تمارين المصدر بينسبها لـ {name}. الأيام المتعلّمة تحت فيها اقتراحات من GAIN.",
+  "insp.gainDay": "اقتراحات GAIN",
+  "insp.add": "ضيف لتقسيماتي",
+  "insp.added": "اتحفظ \"{name}\" في تقسيماتك. تقسيمك الحالي ما اتغيرش.",
+  "insp.source": "المصدر",
+  "insp.error": "ما قدرناش نحفظ التقسيمة دي. جرب تاني.",
+  "insp.src.inspired_dorian_yates": "https://www.setforset.com/blogs/news/dorian-yates-workout",
+  "insp.src.inspired_arnold": "https://www.setforset.com/blogs/news/arnold-split",
+  "insp.src.inspired_frank_zane": "https://www.setforset.com/blogs/news/frank-zane-workout-routine",
+  "insp.src.inspired_jay_cutler": "https://www.setforset.com/blogs/news/jay-cutler-bodybuilder",
+  "insp.src.inspired_phil_heath": "https://www.setforset.com/blogs/news/phil-heath-workout-routine",
+  "insp.src.inspired_lee_haney": "https://www.setforset.com/blogs/news/lee-haney-workout-routine",
+  "insp.src.inspired_mike_mentzer": "https://www.setforset.com/blogs/news/mike-mentzer-workout-split",
+  "insp.src.inspired_chris_bumstead": "https://www.setforset.com/blogs/news/chris-bumstead-workout",
+  "insp.src.inspired_big_ramy": "https://www.muscleandfitness.com/flexonline/training/how-big-ramy-built-his-ridiculously-thick-wide-back/",
+  "insp.src.inspired_mohamed_makkawy": "https://fitnessvolt.com/mohamed-makkawy/",
+  "insp.src.inspired_nasser_el_sonbaty": "https://fitnessvolt.com/nasser-el-sonbaty/",
+  "insp.src.inspired_sam_sulek": "https://www.setforset.com/blogs/news/sam-sulek-training-program",
+};

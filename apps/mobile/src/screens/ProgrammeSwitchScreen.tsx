@@ -10,6 +10,8 @@ import { GYM_EQUIPMENT } from "../logic/gymInput";
 import { markGoalLift } from "../logic/onboarding";
 import { activeTemplates } from "../buildConfig";
 import { TemplateBrowser } from "../components/TemplateBrowser";
+import { InspiredSplitsList } from "../components/InspiredSplitsList";
+import { INSPIRED_SPLITS, inspiredName, inspiredToDraft, type InspiredSplit } from "../logic/inspiredSplitCopy";
 import { instantiateTemplate, type Template } from "../logic/templates";
 import { space, type as ty, usePalette } from "../theme";
 import { AppText, ArDraftNote, BigButton, Card, QuietAction, LoadingState, Notice, Screen, SectionTitle } from "../ui";
@@ -29,6 +31,8 @@ export function ProgrammeSwitchScreen() {
 
   const [expanded, setExpanded] = useState<string | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [inspiredOpen, setInspiredOpen] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
   const refresh = useCallback(() => {
     let alive = true;
     programmes.listProgrammes().then((rows) => {
@@ -66,6 +70,29 @@ export function ProgrammeSwitchScreen() {
     await programmes.createProgramme(goalExerciseId ? markGoalLift(draft, goalExerciseId) : draft, { activate: true });
   }
 
+  /** Saves a copy of an inspired split into the lifter's splits. Never activates it, so the current split stays current. */
+  async function addInspired(s: InspiredSplit) {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    setSaved(null);
+    try {
+      const [seedKeys, ceilings, library] = await Promise.all([programmes.seedKeyMap(), repos.getRepCeilingDefaults(), programmes.listExercises()]);
+      const draft = inspiredToDraft(s, { byKey: seedKeys }, {
+        lang,
+        ceilingFor: (key) => ceilingForName(library.find((e) => e.seedKey === key)?.nameEn ?? key, ceilings),
+      });
+      await programmes.createProgramme(draft, { activate: false });
+      setSaved(t("insp.added", { name: inspiredName(s, lang) }));
+      const rows = await programmes.listProgrammes();
+      setList(rows.sort((a, b) => Number(b.isActive) - Number(a.isActive)));
+    } catch {
+      setMessage(t("insp.error"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (list === null) return <LoadingState />;
   return (
     <Screen>
@@ -100,6 +127,13 @@ export function ProgrammeSwitchScreen() {
         <AppText style={{ color: p.muted }}>{t("ob.programme.unreviewed")}</AppText>
         <TemplateBrowser templates={activeTemplates()} showDaysFilter actionLabel={() => t("prog.switch.startTemplate")} disabled={busy} onPick={(tpl) => void run(() => startTemplate(tpl))} />
       </View> : null}
+      <QuietAction label={t("insp.section")} expanded={inspiredOpen} onPress={() => setInspiredOpen(!inspiredOpen)} />
+      {inspiredOpen ? (
+        <View style={{ gap: space.sm }}>
+          {saved ? <Notice kind="info">{saved}</Notice> : null}
+          <InspiredSplitsList splits={INSPIRED_SPLITS} disabled={busy} onAdd={(s) => void addInspired(s)} />
+        </View>
+      ) : null}
       <BigButton variant="secondary" label={t("coach.build")} disabled={busy} onPress={() => nav.navigate("ProgramGenerate")} />
       <ArDraftNote />
     </Screen>

@@ -155,17 +155,29 @@ export function plannedOneOffPlan(
       const work = e.sets.filter(workingReps);
       if (!work.length) continue;
       const reps = work.map((s) => s.reps);
-      exercises.push({ exerciseId: ex.id, sets: work.length, repMin: Math.min(...reps), repMax: Math.max(...reps) });
+      exercises.push({
+        exerciseId: ex.id,
+        sets: work.length,
+        repMin: Math.min(...reps),
+        repMax: Math.max(...reps),
+        prescribed: work.map((s) => ({ load: s.load, reps: s.reps })),
+      });
     } else {
       const measure = ex.measure;
       const timed = (e.timed ?? []).filter((t) => usableTimed(t, measure) && !t.warmup && !(t.tags ?? []).includes("drop"));
       if (!timed.length) continue;
       const values = timed.map((t) => (measure === "time" ? Math.round(t.durationS!) : t.distanceM!));
-      exercises.push({ exerciseId: ex.id, sets: timed.length, repMin: Math.floor(Math.min(...values)), repMax: Math.ceil(Math.max(...values)) });
+      exercises.push({
+        exerciseId: ex.id,
+        sets: timed.length,
+        repMin: Math.floor(Math.min(...values)),
+        repMax: Math.ceil(Math.max(...values)),
+        prescribed: timed.map((t, i) => ({ load: t.load, reps: values[i]! })),
+      });
     }
   }
   if (!exercises.length) return null;
-  return { mode: "guided", tired: false, style: "volume", split: "custom", muscles: [], exercises };
+  return { mode: "guided", tired: false, style: "intensity", split: "custom", muscles: [], exercises };
 }
 
 export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: WorkoutRepo, programmes: ProgrammeRepo, finish: FinishRepo, savedOneOffs: SavedOneOffRepo) {

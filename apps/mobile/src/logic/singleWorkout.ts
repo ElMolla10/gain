@@ -1,5 +1,6 @@
 import {
   allowsZero,
+  isGymLoad,
   nextLoadAbove,
   nextLoadBelow,
   roundToGymLoad,
@@ -59,6 +60,8 @@ export interface SingleWorkoutExerciseRx {
   sets: number;
   repMin: number;
   repMax: number;
+  /** Planned CSV import: the sets, reps and weights written in the file. */
+  prescribed?: { load: number; reps: number }[];
 }
 
 export interface SingleWorkoutPlan {
@@ -270,7 +273,33 @@ export function prescribeAdHoc<T extends { exerciseId: string; sets: number; rep
  * Random and Crazy skip the style question and keep the usual 8-12 added-exercise range.
  */
 export function usesVolumeStyleLoads(plan: SingleWorkoutPlan | null | undefined): boolean {
-  return !!plan && plan.mode === "guided" && plan.style === "volume";
+  if (!plan || plan.mode !== "guided" || plan.style !== "volume") return false;
+  return !plan.exercises.some((e) => (e.prescribed?.length ?? 0) > 0);
+}
+
+/** File weights stay as written when the gym can load them; otherwise the nearest load that exists. */
+export function roundImportedPlanLoad(load: number, spec: GymLoadSpec | null, setup: SetupType): number {
+  if (!spec) return load;
+  const zero = allowsZero(setup);
+  if (isGymLoad(spec, load, zero)) return load;
+  return roundToGymLoad(spec, load, { zero }).load ?? load;
+}
+
+export function prescribedSetsOf(plan: SingleWorkoutPlan | null | undefined, exerciseId: string): { load: number; reps: number }[] | null {
+  const rx = plan?.exercises.find((e) => e.exerciseId === exerciseId);
+  return rx?.prescribed?.length ? rx.prescribed : null;
+}
+
+/** Logger targets for a planned import: file sets, reps and weights, rounded only when the gym cannot load that weight. */
+export function plannedImportLoggerSets(
+  plan: SingleWorkoutPlan | null | undefined,
+  exerciseId: string,
+  spec: GymLoadSpec | null,
+  setup: SetupType,
+): { load: number; reps: number }[] | null {
+  const prescribed = prescribedSetsOf(plan, exerciseId);
+  if (!prescribed) return null;
+  return prescribed.map((s) => ({ load: roundImportedPlanLoad(s.load, spec, setup), reps: s.reps }));
 }
 
 /**
@@ -385,6 +414,18 @@ export function applyVolumeStyleSuggestion(
   return proposal;
 }
 
+function parsePrescribedSets(raw: unknown): { load: number; reps: number }[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: { load: number; reps: number }[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return undefined;
+    const row = item as { load?: unknown; reps?: unknown };
+    if (typeof row.load !== "number" || !Number.isFinite(row.load) || typeof row.reps !== "number" || !Number.isFinite(row.reps)) return undefined;
+    out.push({ load: row.load, reps: row.reps });
+  }
+  return out;
+}
+
 export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | null {
   try {
     const p: unknown = JSON.parse(raw ?? "null");
@@ -397,7 +438,8 @@ export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | 
       if (!e || typeof e !== "object") return null;
       const row = e as Partial<SingleWorkoutExerciseRx>;
       if (typeof row.exerciseId !== "string" || typeof row.sets !== "number" || typeof row.repMin !== "number" || typeof row.repMax !== "number") return null;
-      exercises.push({ exerciseId: row.exerciseId, sets: row.sets, repMin: row.repMin, repMax: row.repMax });
+      const prescribed = parsePrescribedSets(row.prescribed);
+      exercises.push({ exerciseId: row.exerciseId, sets: row.sets, repMin: row.repMin, repMax: row.repMax, ...(prescribed ? { prescribed } : {}) });
     }
     return {
       mode: v.mode,

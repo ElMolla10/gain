@@ -1,7 +1,10 @@
-import { parseImport, toKilograms } from "@gain/engine";
+import { findSpec, parseImport, toKilograms } from "@gain/engine";
 import { describe, expect, it } from "vitest";
 import { freshDb } from "./helpers";
 import type { MappingChoice, TitlePreview } from "../src/db/importRepo";
+import { applyVolumeStyleSuggestion, plannedImportLoggerSets, usesVolumeStyleLoads } from "../src/logic/singleWorkout";
+import { initialRows } from "../src/logic/workoutRows";
+import { topTrustedSet } from "../src/logic/lastTop";
 
 function acceptAll(titles: TitlePreview[]): Record<string, MappingChoice> {
   const out: Record<string, MappingChoice> = {};
@@ -102,6 +105,11 @@ describe("CSV import status", () => {
     expect(saved[0]!.name).toBe("Chest and Biceps");
     expect(saved[0]!.plan.exercises).toHaveLength(3);
     expect(saved[0]!.plan.exercises.map((e) => e.sets)).toEqual([2, 1, 1]);
+    expect(saved[0]!.plan.exercises.map((e) => e.prescribed)).toEqual([
+      [{ load: 25, reps: 8 }, { load: 25, reps: 8 }],
+      [{ load: 20, reps: 10 }],
+      [{ load: 15, reps: 12 }],
+    ]);
     expect((await programmes.getActive())?.programmeId).toBe(beforeActive?.programmeId);
     expect((await repos.getNextDay())!.day.id).toBe(beforeNext.day.id);
     const started = await workout.startSingleWorkout(gymId, saved[0]!.plan, saved[0]!.id);
@@ -125,6 +133,49 @@ describe("CSV import status", () => {
     const { db } = await setup();
     expect(() => parseImport(plannedCsv.replace(/planned/g, "later"))).toThrow(/unknown status "later"/i);
     expect(await count(db, "SELECT COUNT(*) AS n FROM session WHERE deleted_at IS NULL")).toBe(0);
+  });
+
+  it("starts a planned import from One-Offs with the file's weights and reps", async () => {
+    const { imports, gymId, savedOneOffs, programmes, workout, repos } = await setup();
+    const gym = await repos.loadGymFingerprint(gymId);
+    const lib = await programmes.listExercises();
+    const butterfly = lib.find((e) => e.nameEn === "Butterfly (Pec Deck)")!;
+    const history = await workout.startSingleWorkout(gymId, {
+      mode: "guided",
+      tired: false,
+      style: "intensity",
+      split: "custom",
+      muscles: [],
+      exercises: [{ exerciseId: butterfly.id, sets: 1, repMin: 6, repMax: 8 }],
+    });
+    await workout.logSet({ sessionId: history.sessionId, exerciseId: butterfly.id, load: 40, reps: 6 }, { gym, equipment: butterfly.equipment, setup: butterfly.setup });
+    await workout.finishSession(history.sessionId);
+
+    const parse = parseImport(plannedCsv);
+    const preview = await imports.preview(parse);
+    await imports.importHistory({ parse, gymId, mappings: acceptAll(preview.titles) });
+    const saved = (await savedOneOffs.list())[0]!;
+    const started = await workout.startSingleWorkout(gymId, saved.plan, saved.id);
+    const plan = (await workout.getSingleWorkoutPlan(started.sessionId))!;
+    expect(usesVolumeStyleLoads(plan)).toBe(false);
+
+    const rx = plan.exercises.find((e) => e.exerciseId === butterfly.id)!;
+    const ad = (await repos.adHocDayExercise(butterfly.id))!;
+    const spec = ad.loadSpec ?? findSpec(gym, ad.equipment);
+    const loggerSets = plannedImportLoggerSets(plan, butterfly.id, spec, ad.setup)!;
+    expect(loggerSets).toEqual([{ load: 25, reps: 8 }, { load: 25, reps: 8 }]);
+    const rows = initialRows([], rx.sets, loggerSets[0]!, () => "k", null, loggerSets);
+    expect(rows.map((r) => [r.ghostLoad, r.ghostReps])).toEqual([[25, 8], [25, 8]]);
+
+    const { proposal, line, lineId } = await workout.liveProposal(
+      { exerciseId: ad.exerciseId, name: ad.nameEn, measure: ad.measure, equipment: ad.equipment, setup: ad.setup, repMin: rx.repMin, repMax: rx.repMax, programmeRepMin: rx.repMin, programmeRepMax: rx.repMax, repCeiling: rx.repMax, isGoalLift: false, trackEffort: false, sets: rx.sets },
+      gym,
+    );
+    const lastTop = topTrustedSet((await workout.getHistory(line, lineId, true)).at(-1)?.sets);
+    const volumeWould = applyVolumeStyleSuggestion({ ...plan, style: "volume", exercises: plan.exercises.map(({ prescribed: _p, ...rest }) => rest) }, proposal, lastTop ? { load: lastTop.load, reps: lastTop.reps } : null, spec, ad.setup, rx.repMin);
+    expect(volumeWould.load).not.toBe(25);
+    expect(loggerSets[0]!.load).toBe(25);
+    expect(loggerSets[0]!.reps).toBe(8);
   });
 
   it("undo removes a planned import from One-Offs so the same file can be imported again", async () => {

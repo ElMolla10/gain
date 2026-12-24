@@ -72,7 +72,7 @@ export function HistoryScreen() {
               {sessions.slice(0, 5).map((s, i, arr) => {
                 const min = sessionMinutes(s.startedAt, s.finishedAt, s.imported, s.pausedMs);
                 const line = min !== null ? t("history.rowLine", { min, sets: s.workingSets }) : t("history.rowLineNoTime", { sets: s.workingSets });
-                const title = s.imported ? t("history.imported") : s.empty ? t("today.emptyWorkout.name") : s.dayName;
+                const title = s.imported ? t("history.imported") : s.empty ? t("today.emptyWorkout.name") : s.single ? t("single.name") : s.dayName;
                 const note = `${formatDay(s.finishedAt, lang)} · ${line}`;
                 return (
                   <ListRow

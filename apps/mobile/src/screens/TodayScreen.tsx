@@ -43,6 +43,8 @@ interface TodayData {
   openDayId: string | null;
   /** The open workout is an empty workout (started with "Start empty workout"): it belongs to no program day. */
   openEmpty: boolean;
+  /** The open workout is a generated single workout: it belongs to no program day. */
+  openSingle: boolean;
   /** Rest between sets in seconds (the time estimate counts it). */
   restSeconds: number;
   /** The targets already written for each day (after a finished workout, or once a day is started); none before that. */
@@ -186,7 +188,8 @@ export function TodayScreen() {
         const activeGymName = activeGymDetail?.name ?? null;
         const active = await repos.getLatestProgrammeVersion();
         if (alive) setPicked((cur) => initialSelection(marked, next.day.id, open?.dayId ?? null, cur));
-        return { versionId: next.versionId, isSample: active?.isSample ?? false, days: marked.map((d, i) => ({ ...d, list: lists[i]! })), suggestedId: next.day.id, openDayId: open?.dayId ?? null, openEmpty: !!open?.empty, restSeconds: (await loadRestSettings(repos)).seconds, targets, previews, activeGym, activeGymName, loadId, lastFinished, lighterUntil: lighterUntil(deloadState as { status: string; endsAt?: number } | null, Date.now()), openInfo };
+        const openSingle = open ? await workout.isSingleWorkoutDay(open.dayId).catch(() => false) : false;
+        return { versionId: next.versionId, isSample: active?.isSample ?? false, days: marked.map((d, i) => ({ ...d, list: lists[i]! })), suggestedId: next.day.id, openDayId: open?.dayId ?? null, openEmpty: !!open?.empty, openSingle, restSeconds: (await loadRestSettings(repos)).seconds, targets, previews, activeGym, activeGymName, loadId, lastFinished, lighterUntil: lighterUntil(deloadState as { status: string; endsAt?: number } | null, Date.now()), openInfo };
       }, (e) => diagnostics.record("error", "today load", e)).then((r) => alive && setState(r));
       return () => {
         alive = false;
@@ -302,7 +305,7 @@ export function TodayScreen() {
   const action = sessionAction(chosen.id, data.openDayId);
   const openDay = data.openDayId ? data.days.find((d) => d.id === data.openDayId) : undefined;
   // The open workout's name: its program day, or the localized "Empty workout".
-  const openName = data.openEmpty ? t("today.emptyWorkout.name") : openDay?.name;
+  const openName = data.openEmpty ? t("today.emptyWorkout.name") : data.openSingle ? t("single.name") : openDay?.name;
   const returnDay = openDay ?? chosen;
   const returnStage = returnPlan?.active ? returnPlan.stage : 1;
   const regularSets = returnDay.list.reduce((n, e) => n + e.sets, 0);

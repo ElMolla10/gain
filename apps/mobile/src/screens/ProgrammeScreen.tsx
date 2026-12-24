@@ -24,7 +24,7 @@ import { glyphFor, RackGlyph } from "../components/today/RackRow";
 type ProgrammeRouteParams = { activated?: boolean };
 
 type Nav = {
-  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "MusclePriority" | "Import" | "ShortWeek", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
+  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
   setParams: (params: Partial<ProgrammeRouteParams>) => void;
 };
 
@@ -118,6 +118,8 @@ export function ProgrammeScreen() {
           />
         ) : null}
         <EmptyState icon="plan" title={t("prog.none")} actionLabel={t("prog.switch.entry")} onAction={() => nav.navigate("ProgrammeSwitch")} />
+        <BigButton variant="secondary" label={t("single.entry")} onPress={() => nav.navigate("SingleWorkout")} />
+        <AppText style={{ color: p.muted, fontSize: ty.label, textAlign: "center" }}>{t("single.entry.note")}</AppText>
         <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
         <BigButton variant="secondary" label={t("prog.new")} onPress={() => nav.navigate("ProgrammeEdit")} />
         <BigButton variant="secondary" label={t("import.entry")} onPress={() => nav.navigate("Import")} />
@@ -216,6 +218,10 @@ export function ProgrammeScreen() {
 
       {/* Saved splits sit right under the current split's days, as a card like they are. */}
       <SavedSplitsCard count={data.savedCount} onPress={() => nav.navigate("ProgrammeSwitch")} />
+
+      {/* One-day workout: does not edit the split or the saved-splits card. */}
+      <BigButton variant="secondary" label={t("single.entry")} onPress={() => nav.navigate("SingleWorkout")} />
+      <AppText style={{ color: p.muted, fontSize: ty.label, textAlign: "center" }}>{t("single.entry.note")}</AppText>
 
       {/* Keep the active plan first. Editing and analysis are available after its days. */}
       <BigButton variant="secondary" icon="edit" label={t("prog.edit")} onPress={() => nav.navigate("ProgrammeEdit", { programmeId: data.programmeId })} />

@@ -56,6 +56,7 @@ import { attachLoads, resolveLoads } from "../db/exerciseGrid";
 import type { DayEx, Disp, ExInfo } from "../logic/workoutTypes";
 import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible, easeStageOf, reeaseRows, baseCountOf, type ReturnStage } from "../logic/returnToTraining";
 import { autoWarmupsFirst, isAutoWarmupKey, isAutoWarmupPlaceholder, refreshAutoWarmups, restoreAutoWarmups, warmupOffer, isIsolationPattern } from "../logic/warmups";
+import { prescribeAdHoc } from "../logic/singleWorkout";
 
 /** Settings key holding one exercise's own kg / lb choice. */
 const exerciseUnitKey = (exerciseId: string) => `exercise_unit:${exerciseId}`;
@@ -235,11 +236,12 @@ export function useWorkoutSession() {
       const states: Record<string, ExerciseState> = {};
       const stateList = await workout.listExerciseState(id);
       for (const st of stateList) states[st.slot] = st;
+      const singlePlan = await workout.getSingleWorkoutPlan(id);
       // Exercises added to this workout earlier (the workout was resumed) come back after the program's own.
       const addedSlots: DayEx[] = [];
       for (const st of stateList.filter((x) => x.added)) {
         const ad = await repos.adHocDayExercise(st.slot);
-        if (ad) addedSlots.push(ad);
+        if (ad) addedSlots.push(prescribeAdHoc(ad, singlePlan));
       }
       const slots = await attachLoads(db, gym, [...programmeSlots, ...addedSlots]);
       const info: Record<string, ExInfo> = {};
@@ -276,7 +278,8 @@ export function useWorkoutSession() {
       const dayRow = await db.get<{ name: string }>("SELECT name FROM programme_day WHERE id = ?", [dayId]).catch(() => null);
       // An empty workout ("Start empty workout") hangs on a hidden day: its stored name is never shown, the localized one is.
       const empty = await workout.isEmptyWorkoutDay(dayId).catch(() => false);
-      setLoaded({ sessionId: id, resumed, startedAt: session?.started_at ?? Date.now(), pausedMs: session?.paused_ms ?? 0, pausedAt: session?.paused_at ?? null, gym, slots, info, comebackStage: stage, tired: tired || parseReadiness(sessionRow?.readiness) === "fatigued", dayName: empty ? t("today.emptyWorkout.name") : dayRow?.name ?? undefined, empty });
+      const single = await workout.isSingleWorkoutDay(dayId).catch(() => false);
+      setLoaded({ sessionId: id, resumed, startedAt: session?.started_at ?? Date.now(), pausedMs: session?.paused_ms ?? 0, pausedAt: session?.paused_at ?? null, gym, slots, info, comebackStage: stage, tired: tired || parseReadiness(sessionRow?.readiness) === "fatigued", dayName: empty ? t("today.emptyWorkout.name") : single ? t("single.name") : dayRow?.name ?? undefined, empty });
       if (resumed) setResumeNote(true);
     })().catch((e) => {
       diagnostics.record("error", "open workout", e);
@@ -783,9 +786,10 @@ export function useWorkoutSession() {
       const states: Record<string, ExerciseState> = {};
       for (const st of stateList) states[st.slot] = st;
       const addedSlots: DayEx[] = [];
+      const singlePlan = await workout.getSingleWorkoutPlan(lo.sessionId);
       for (const st of stateList.filter((x) => x.added)) {
         const ad = await repos.adHocDayExercise(st.slot);
-        if (ad) addedSlots.push(ad);
+        if (ad) addedSlots.push(prescribeAdHoc(ad, singlePlan));
       }
       const next: Loaded = { ...lo, slots: await attachLoads(db, lo.gym, [...programmeSlots, ...addedSlots]) };
       const st = states[withId] ?? NO_STATE(withId);
@@ -811,9 +815,10 @@ export function useWorkoutSession() {
     const states: Record<string, ExerciseState> = {};
     for (const st of stateList) states[st.slot] = st;
     const addedSlots: DayEx[] = [];
+    const singlePlan = await workout.getSingleWorkoutPlan(lo.sessionId);
     for (const st of stateList.filter((x) => x.added)) {
       const ad = await repos.adHocDayExercise(st.slot);
-      if (ad) addedSlots.push(ad);
+      if (ad) addedSlots.push(prescribeAdHoc(ad, singlePlan));
     }
     const next: Loaded = { ...lo, slots: await attachLoads(db, lo.gym, [...programmeSlots, ...addedSlots]) };
     setExState(states);

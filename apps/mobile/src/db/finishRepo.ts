@@ -17,7 +17,7 @@ import { gridFor } from "./exerciseGrid";
 import type { WorkoutRepo } from "./workoutRepo";
 import { summarizeExercise, type ExerciseSummary } from "../logic/summary";
 import type { DecisionPayload } from "../logic/why";
-import { isEmptyWorkoutSql } from "./emptyWorkout";
+import { isOffProgramWorkoutSql } from "./singleWorkout";
 
 export type TargetStatus = "proposed" | "accepted" | "edited" | "rejected";
 
@@ -252,10 +252,10 @@ export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: Work
   } | null> {
     const finished = await workout.getSession(finishedSessionId);
     if (!finished || finished.status !== "finished") return null;
-    // An empty workout is no program day: forecast the day the rotation suggests next (the one writeNextSessionTargets planned), read-only.
+    // An empty workout or a generated single workout is no program day: forecast the day the rotation suggests next, read-only.
     // Without a program there is nothing to forecast.
-    const emptyWorkout = await db.get<{ empty: number }>(`SELECT ${isEmptyWorkoutSql("s")} AS empty FROM session s WHERE s.id = ?`, [finishedSessionId]);
-    if (Number(emptyWorkout?.empty ?? 0) === 1) {
+    const offProgram = await db.get<{ off: number }>(`SELECT ${isOffProgramWorkoutSql("s")} AS off FROM session s WHERE s.id = ?`, [finishedSessionId]);
+    if (Number(offProgram?.off ?? 0) === 1) {
       const next = await repos.getNextDay();
       if (!next) return null;
       const gym = await repos.loadGymFingerprint(finished.gym_id);

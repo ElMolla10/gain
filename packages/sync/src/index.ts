@@ -24,6 +24,7 @@ export const SYNC_TABLES = [
   "split_folder",
   "split_folder_item",
   "saved_one_off",
+  "training_style_setting",
   "programme_version",
   "programme_day",
   "programme_day_exercise",

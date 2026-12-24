@@ -15,7 +15,7 @@ import { volumeText } from "../logic/liveSummary";
 import { plannedWorkRows, sessionLineWarns } from "../logic/sessionLine";
 import { adjustTimer, startTimer, stopTimer } from "../logic/restTimer";
 import { radius, space, type as ty, useLogPalette } from "../theme";
-import { AppText, BigButton, QuietAction, ErrorState, IconButton, InlineStatus, LoadingState, Notice, Sheet } from "../ui";
+import { AppText, BigButton, Chip, QuietAction, ErrorState, IconButton, InlineStatus, LoadingState, Notice, Sheet } from "../ui";
 import { useWorkoutSession } from "../hooks/useWorkoutSession";
 import { useIsFocused } from "@react-navigation/native";
 import { useServices } from "../AppContext";
@@ -130,7 +130,7 @@ export function WorkoutScreen() {
   const {
     timerOpen, timerRunning, restOver, restPermDenied, navigation, setHelpOpen,
     setRestOver, setTimerOpen, timer, finishing, askFinish,
-    loaded, toggleDurationPause, setTired, summary, sets,
+    loaded, toggleDurationPause, setTired, setTrainingStyle, summary, sets,
     summaryOpen, setSummaryOpen, readiness, changeReadiness,
     previousSource, choosePreviousSource, finishFailed, doFinish,
     shown, setReorderOpen, exerciseProps, setAddOpen, removedSlots,
@@ -269,6 +269,13 @@ export function WorkoutScreen() {
           previousSource={previousSource}
           onPreviousSource={source => void choosePreviousSource(source)}
         >
+          <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.sm }}>
+            <AppText style={{ color: p.muted }}>{t("prog.style.label")}</AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              <Chip radio label={t("single.style.volume")} selected={loaded.trainingStyle === "volume"} onPress={() => void setTrainingStyle("volume")} />
+              <Chip radio label={t("single.style.intensity")} selected={loaded.trainingStyle === "intensity"} onPress={() => void setTrainingStyle("intensity")} />
+            </View>
+          </View>
           <View style={{ paddingHorizontal: space.lg }}><QuietAction icon="why" label={t("workout.help.button")} onPress={() => detailsAction.dismissThen(() => setHelpOpen(true))} /></View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space.xl, paddingHorizontal: space.lg, paddingBottom: space.xs }}>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: summaryOpen }} onPress={() => setSummaryOpen(open => !open)} style={{ minHeight: 48, justifyContent: "center" }}>

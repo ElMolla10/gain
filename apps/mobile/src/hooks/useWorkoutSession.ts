@@ -57,6 +57,7 @@ import type { DayEx, Disp, ExInfo } from "../logic/workoutTypes";
 import { RETURN_PLAN_KEY, comebackPrefill, comebackSets, parseReturnPlan, returnSessionKey, returnStage, storedSetCapForVisible, easeStageOf, reeaseRows, baseCountOf, type ReturnStage } from "../logic/returnToTraining";
 import { autoWarmupsFirst, isAutoWarmupKey, isAutoWarmupPlaceholder, refreshAutoWarmups, restoreAutoWarmups, warmupOffer, isIsolationPattern } from "../logic/warmups";
 import { applyVolumeStyleSuggestion, plannedImportLoggerSets, prescribeAdHoc } from "../logic/singleWorkout";
+import { overlayStyleOnSlots, type TrainingStyle } from "../logic/trainingStyle";
 
 /** Settings key holding one exercise's own kg / lb choice. */
 const exerciseUnitKey = (exerciseId: string) => `exercise_unit:${exerciseId}`;
@@ -172,15 +173,19 @@ export function useWorkoutSession() {
       const lastTop = topTrustedSet(last?.sets); // a flagged typo never becomes the prefill fallback
       const singlePlan = await workout.getSingleWorkoutPlan(sessionId);
       const importedSets = plannedImportLoggerSets(singlePlan, ex.exerciseId, ex.loadSpec ?? findSpec(gym, ex.equipment), ex.setup);
+      const sessionStyle = await workout.effectiveTrainingStyle(sessionId, dayId);
+      const previousStyle = sessionStyle ? await workout.previousStyleAppearance(ex.exerciseId) : null;
       const suggested = importedSets
         ? { ...proposal, status: "proposed" as const, load: importedSets[0]!.load, reps: importedSets[0]!.reps }
         : applyVolumeStyleSuggestion(
         singlePlan,
         proposal,
-        lastTop ? { load: lastTop.load, reps: lastTop.reps } : null,
+        lastTop ? { load: lastTop.load, reps: lastTop.reps } : previousStyle ? { load: previousStyle.load, reps: previousStyle.reps } : null,
         ex.loadSpec ?? findSpec(gym, ex.equipment),
         ex.setup,
         ex.repMin,
+        sessionStyle,
+        previousStyle,
       );
       const storedFresh = staleOffGridTarget(savedTarget, suggested) ? null : savedTarget;
       // Never invented: today's target, else last time's top set, else empty.
@@ -259,9 +264,12 @@ export function useWorkoutSession() {
         const ad = await repos.adHocDayExercise(st.slot);
         if (ad) addedSlots.push(prescribeAdHoc(ad, singlePlan));
       }
-      const slots = await attachLoads(db, gym, [...programmeSlots, ...addedSlots]);
+      const sessionStyle = await workout.effectiveTrainingStyle(id, dayId);
+      const loggedSets = await workout.listSessionSets(id);
+      const styled = overlayStyleOnSlots([...programmeSlots, ...addedSlots], sessionStyle, (exerciseId) => loggedSets.filter((s) => s.exerciseId === exerciseId && !s.warmup && !s.tags.includes("drop")).length);
+      const slots = await attachLoads(db, gym, styled);
       const info: Record<string, ExInfo> = {};
-      const all = await workout.listSessionSets(id);
+      const all = loggedSets;
       const initial: Record<string, SetRowDraft[]> = {};
       for (const slotEx of slots) {
         const st = states[slotEx.exerciseId];
@@ -295,7 +303,7 @@ export function useWorkoutSession() {
       // An empty workout ("Start empty workout") hangs on a hidden day: its stored name is never shown, the localized one is.
       const empty = await workout.isEmptyWorkoutDay(dayId).catch(() => false);
       const single = await workout.isSingleWorkoutDay(dayId).catch(() => false);
-      setLoaded({ sessionId: id, resumed, startedAt: session?.started_at ?? Date.now(), pausedMs: session?.paused_ms ?? 0, pausedAt: session?.paused_at ?? null, gym, slots, info, comebackStage: stage, tired: tired || parseReadiness(sessionRow?.readiness) === "fatigued", dayName: empty ? t("today.emptyWorkout.name") : single ? t("single.name") : dayRow?.name ?? undefined, empty });
+      setLoaded({ sessionId: id, resumed, startedAt: session?.started_at ?? Date.now(), pausedMs: session?.paused_ms ?? 0, pausedAt: session?.paused_at ?? null, gym, slots, info, comebackStage: stage, tired: tired || parseReadiness(sessionRow?.readiness) === "fatigued", dayName: empty ? t("today.emptyWorkout.name") : single ? t("single.name") : dayRow?.name ?? undefined, empty, trainingStyle: sessionStyle });
       if (resumed) setResumeNote(true);
     })().catch((e) => {
       diagnostics.record("error", "open workout", e);
@@ -807,7 +815,9 @@ export function useWorkoutSession() {
         const ad = await repos.adHocDayExercise(st.slot);
         if (ad) addedSlots.push(prescribeAdHoc(ad, singlePlan));
       }
-      const next: Loaded = { ...lo, slots: await attachLoads(db, lo.gym, [...programmeSlots, ...addedSlots]) };
+      const sessionStyle = await workout.effectiveTrainingStyle(lo.sessionId, dayId);
+      const logged = await workout.listSessionSets(lo.sessionId);
+      const next: Loaded = { ...lo, trainingStyle: sessionStyle, slots: await attachLoads(db, lo.gym, overlayStyleOnSlots([...programmeSlots, ...addedSlots], sessionStyle, (exerciseId) => logged.filter((s) => s.exerciseId === exerciseId && !s.warmup && !s.tags.includes("drop")).length)) };
       const st = states[withId] ?? NO_STATE(withId);
       setExState(states);
       setLoaded(next);
@@ -836,7 +846,9 @@ export function useWorkoutSession() {
       const ad = await repos.adHocDayExercise(st.slot);
       if (ad) addedSlots.push(prescribeAdHoc(ad, singlePlan));
     }
-    const next: Loaded = { ...lo, slots: await attachLoads(db, lo.gym, [...programmeSlots, ...addedSlots]) };
+    const sessionStyle = await workout.effectiveTrainingStyle(lo.sessionId, dayId);
+    const logged = await workout.listSessionSets(lo.sessionId);
+    const next: Loaded = { ...lo, trainingStyle: sessionStyle, slots: await attachLoads(db, lo.gym, overlayStyleOnSlots([...programmeSlots, ...addedSlots], sessionStyle, (exerciseId) => logged.filter((s) => s.exerciseId === exerciseId && !s.warmup && !s.tags.includes("drop")).length)) };
     setExState(states);
     setLoaded(next);
     // The original keeps only the sets that were logged; typed-but-unlogged rows go with the swap.
@@ -897,8 +909,10 @@ export function useWorkoutSession() {
       if (!ad) return;
       const states = await workout.listExerciseState(loaded.sessionId);
       const mine = states.find((x) => x.slot === exerciseId) ?? NO_STATE(exerciseId);
-      const attached = (await attachLoads(db, loaded.gym, [ad]))[0]!;
-      const lo: Loaded = { ...loaded, slots: loaded.slots.some((x) => x.exerciseId === exerciseId) ? loaded.slots : [...loaded.slots, attached] };
+      const sessionStyle = await workout.effectiveTrainingStyle(loaded.sessionId, dayId);
+      const styledAd = overlayStyleOnSlots([ad], sessionStyle)[0]!;
+      const attached = (await attachLoads(db, loaded.gym, [styledAd]))[0]!;
+      const lo: Loaded = { ...loaded, trainingStyle: sessionStyle, slots: loaded.slots.some((x) => x.exerciseId === exerciseId) ? loaded.slots : [...loaded.slots, attached] };
       setLoaded(lo);
       setState(exerciseId, mine);
       await showSlot(lo, exerciseId, mine);
@@ -1438,10 +1452,57 @@ export function useWorkoutSession() {
     setLoaded((prev) => (prev && prev !== "nogym" && prev.sessionId === sessionId ? { ...prev, info, tired: next } : prev));
   }
 
+  /** Change high volume / high intensity for the rest of this session. Logged sets stay; unlogged sets follow the new scheme. */
+  async function setTrainingStyle(next: TrainingStyle) {
+    if (!loaded || loaded === "nogym") return;
+    const sessionId = loaded.sessionId;
+    if (loaded.trainingStyle === next) return;
+    await workout.setSessionTrainingStyle(sessionId, next);
+    const programmeSlots = await repos.listDayExercises(dayId);
+    const stateList = await workout.listExerciseState(sessionId);
+    const states: Record<string, ExerciseState> = {};
+    for (const st of stateList) states[st.slot] = st;
+    const singlePlan = await workout.getSingleWorkoutPlan(sessionId);
+    const addedSlots: DayEx[] = [];
+    for (const st of stateList.filter((x) => x.added)) {
+      const ad = await repos.adHocDayExercise(st.slot);
+      if (ad) addedSlots.push(prescribeAdHoc(ad, singlePlan));
+    }
+    const all = await workout.listSessionSets(sessionId);
+    const loggedWorking = (exerciseId: string) => all.filter((s) => s.exerciseId === exerciseId && !s.warmup && !s.tags.includes("drop")).length;
+    const slots = await attachLoads(db, loaded.gym, overlayStyleOnSlots([...programmeSlots, ...addedSlots], next, loggedWorking));
+    for (const slot of slots) {
+      const st = states[slot.exerciseId];
+      if (st?.removed) continue;
+      await workout.patchExerciseState(sessionId, slot.exerciseId, { setCap: slot.sets });
+    }
+    const lo: Loaded = { ...loaded, slots, trainingStyle: next };
+    const info = { ...loaded.info };
+    const updates: Record<string, SetRowDraft[]> = {};
+    const ease = easeStageOf(lo);
+    for (const slotEx of slots) {
+      const st = states[slotEx.exerciseId];
+      if (st?.removed) continue;
+      const ex = makeDisp(slotEx, st);
+      info[ex.exerciseId] = await buildInfo(ex, sessionId, loaded.gym);
+      const prefill = info[ex.exerciseId]!.prefill;
+      const count = ease ? comebackSets(ex.sets, ease) : ex.sets;
+      const backoff = isTimed(ex.measure) ? null : backoffPrefill(ex.topSets, info[ex.exerciseId]!.last?.sets);
+      const adjustedBackoff = ease && backoff ? { ...backoff, last: backoff.last.map((p) => comebackPrefill(p, ex.loadSpec ?? findSpec(loaded.gym, ex.equipment), ex.setup, ex.measure, ease)) } : backoff;
+      const saved = all.filter((s) => s.exerciseId === ex.exerciseId).map(toSaved);
+      updates[ex.exerciseId] = initialRows(saved, count, prefill, () => Crypto.randomUUID(), adjustedBackoff, info[ex.exerciseId]!.prescribedSets);
+    }
+    setExState(states);
+    setRows((prev) => ({ ...prev, ...updates }));
+    rowsRef.current = { ...rowsRef.current, ...updates };
+    saveDrafts();
+    setLoaded(lo.sessionId === sessionId ? { ...lo, info } : lo);
+  }
+
   return { phase: "ready", current, activeRow, activeCanLog, activeLog, jumpExercise, saveNote,
     timerOpen, timerRunning, restOver, restPermDenied, navigation, setHelpOpen,
     setRestOver, setTimerOpen, timer, finishing, askFinish,
-    loaded, status, toggleDurationPause, setTired, summary, sets,
+    loaded, status, toggleDurationPause, setTired, setTrainingStyle, summary, sets,
     summaryOpen, setSummaryOpen, readiness, setReadiness, changeReadiness, workout,
     previousSource, choosePreviousSource, finishFailed, doFinish,
     shown, setReorderOpen, exerciseProps, setAddOpen, removedSlots,

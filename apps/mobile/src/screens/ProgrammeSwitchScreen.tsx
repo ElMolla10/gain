@@ -19,7 +19,8 @@ import { INSPIRED_SPLITS, inspiredName, inspiredToDraft, type InspiredSplit } fr
 import { instantiateTemplate, type Template } from "../logic/templates";
 import { useSheetAction } from "../hooks/useSheetAction";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
-import { AppText, ArDraftNote, BigButton, Card, Field, IconButton, QuietAction, LoadingState, Notice, RadioRow, Screen, SectionTitle, Sheet } from "../ui";
+import { AppText, ArDraftNote, BigButton, Card, Chip, Field, IconButton, QuietAction, LoadingState, Notice, RadioRow, Screen, SectionTitle, Sheet } from "../ui";
+import { chosenStyleOfPlan, type TrainingStyle } from "../logic/singleWorkout";
 
 type NameSheet = { kind: "newFolder" } | { kind: "renameFolder"; id: string; name: string } | { kind: "renameSplit"; id: string; name: string } | { kind: "renameOneOff"; id: string; name: string };
 type MenuRow = { icon: "edit" | "layers" | "trash" | "plus"; label: string; onPress: () => void; danger?: boolean; selected?: boolean };
@@ -202,6 +203,19 @@ export function ProgrammeSwitchScreen() {
     return splitsLabel(splits);
   };
 
+  async function setSavedStyle(row: SavedOneOff, style: TrainingStyle) {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await savedOneOffs.setTrainingStyle(row.id, style);
+      await reload();
+    } catch {
+      setMessage(t("single.saveFailed"));
+    }
+    setBusy(false);
+  }
+
   async function startSavedOneOff(row: SavedOneOff) {
     if (busy) return;
     setBusy(true);
@@ -300,6 +314,11 @@ export function ProgrammeSwitchScreen() {
                 {ex.sets} × {ex.repMin}–{ex.repMax}
               </AppText>
             ))}
+            <AppText style={{ fontWeight: "600" }}>{t("single.workoutSettings")}</AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              <Chip radio label={t("single.style.volume")} selected={chosenStyleOfPlan(row.plan) === "volume"} disabled={busy} onPress={() => void setSavedStyle(row, "volume")} />
+              <Chip radio label={t("single.style.intensity")} selected={chosenStyleOfPlan(row.plan) === "intensity"} disabled={busy} onPress={() => void setSavedStyle(row, "intensity")} />
+            </View>
             <BigButton label={t("single.startSaved")} disabled={busy} onPress={() => void startSavedOneOff(row)} />
           </View>
         ) : null}

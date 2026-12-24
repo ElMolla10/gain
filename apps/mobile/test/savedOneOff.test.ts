@@ -220,14 +220,14 @@ describe("finished single workouts update One-Offs when the session was changed"
 describe("migration 27: saved one-off workouts", () => {
   it("is the latest schema, adds an empty table, and resets the sync cursor once", async () => {
     const s = await setup();
-    expect(LATEST_VERSION).toBe(27);
+    expect(LATEST_VERSION).toBe(28);
     const old = await copyAtVersion(s.db, 26);
     expect(await old.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'saved_one_off'")).toEqual([]);
     await old.run("INSERT INTO sync_state (id, value) VALUES ('cursor', '42')");
-    expect(await migrate(old)).toEqual({ from: 26, to: 27 });
+    expect(await migrate(old)).toEqual({ from: 26, to: 28 });
     expect(await old.all("SELECT * FROM saved_one_off")).toEqual([]);
     expect(await old.get("SELECT value FROM sync_state WHERE id = 'cursor'")).toEqual({ value: "0" });
-    expect(await migrate(old)).toEqual({ from: 27, to: 27 });
-    expect(MIGRATIONS[MIGRATIONS.length - 1]!.version).toBe(27);
+    expect(await migrate(old)).toEqual({ from: 28, to: 28 });
+    expect(MIGRATIONS[MIGRATIONS.length - 1]!.version).toBe(28);
   });
 });

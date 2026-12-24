@@ -250,17 +250,41 @@ describe("volume style suggested loads", () => {
     expect(got.load).toBe(85);
   });
 
-  it("reduces a previous 8-rep weight about 7%", () => {
+  it("reduces a previous 8-rep weight about 15%", () => {
     const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 8, targetReps: 10, spec: BARBELL, setup: "free" });
     expect(got.reduced).toBe(true);
-    expect(got.load / 100).toBeGreaterThan(0.9);
-    expect(got.load / 100).toBeLessThan(0.96);
-    expect(got.load).toBe(92.5);
+    expect(got.load).toBe(85);
   });
 
-  it("leaves a previous 11-rep weight unchanged", () => {
+  it("still cuts about 15% when the previous reps were already high", () => {
     const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 11, targetReps: 10, spec: BARBELL, setup: "free" });
-    expect(got).toEqual({ load: 100, reduced: false });
+    expect(got).toEqual({ load: 85, reduced: true });
+  });
+
+  it("does not cut 15% again when the previous session was already high volume", () => {
+    const plan = volumePlan("bench");
+    const proposal = fakeProposal(85, 10);
+    const held = applyVolumeStyleSuggestion(plan, proposal, { load: 85, reps: 10 }, BARBELL, "free", 10, "volume", {
+      style: "volume", load: 85, reps: 10, completedWorkingReps: 40, lastVolumeCompletedReps: 40, lastIntensityLoad: 100,
+    });
+    expect(held.load).toBe(85);
+  });
+
+  it("applies only the extra 5% when both sessions are high volume and the last volume appearance had fewer than 20 reps", () => {
+    const got = volumeStyleWorkingLoad({ previousLoad: 85, previousReps: 10, targetReps: 10, spec: BARBELL, setup: "free", applyCut: false, shortVolume: true });
+    expect(got.load).toBe(80);
+    expect(got.reduced).toBe(true);
+  });
+
+  it("restores an intensity load after a high-volume session instead of progressing from the lighter volume weight", () => {
+    const plan: SingleWorkoutPlan = { ...volumePlan("bench"), style: "intensity", exercises: [{ exerciseId: "bench", sets: 3, repMin: 4, repMax: 6 }] };
+    const proposal = fakeProposal(85, 10);
+    const restored = applyVolumeStyleSuggestion(plan, proposal, { load: 85, reps: 10 }, BARBELL, "free", 4, "intensity", {
+      style: "volume", load: 85, reps: 10, completedWorkingReps: 40, lastVolumeCompletedReps: 40, lastIntensityLoad: 100,
+    });
+    expect(restored.load).toBe(100);
+    expect(restored.reps).toBe(4);
+    expect(restored.reason.key).toBe("volume_style_restore");
   });
 
   it("rounds to a real gym load and never back up to the previous weight", () => {
@@ -362,7 +386,7 @@ describe("volume style suggested loads", () => {
       { exerciseId: ad.exerciseId, name: ad.nameEn, measure: ad.measure, equipment: ad.equipment, setup: ad.setup, repMin: 4, repMax: 6, programmeRepMin: 4, programmeRepMax: 6, repCeiling: 6, isGoalLift: false, trackEffort: false, sets: 3 },
       ctx.gym,
     )).proposal;
-    expect(applyVolumeStyleSuggestion(intensity, intensityProposal, { load: 100, reps: 5 }, BARBELL, "free", 4).load).toBe(intensityProposal.load);
+    expect(applyVolumeStyleSuggestion(intensity, intensityProposal, { load: 85, reps: 10 }, BARBELL, "free", 4, "intensity", { style: "volume", load: 85, reps: 10, completedWorkingReps: 40, lastVolumeCompletedReps: 40, lastIntensityLoad: 100 }).load).toBe(100);
     await ctx.workout.finishSession(startedIntensity.sessionId);
   });
 });

@@ -33,7 +33,9 @@ import { orderSlots, validReorder } from "../logic/superset";
 import { asSessionFeel, type SessionFeel } from "./sessionFeel";
 import { EMPTY_WORKOUT_DAY_NAME, EMPTY_WORKOUT_DAY_POSITION, isEmptyWorkoutSql } from "./emptyWorkout";
 import { SINGLE_WORKOUT_DAY_NAME, SINGLE_WORKOUT_DAY_POSITION, isSingleWorkoutSql, singleWorkoutPlanKey, singleWorkoutSavedKey } from "./singleWorkout";
-import { parseSingleWorkoutPlan, type SingleWorkoutPlan } from "../logic/singleWorkout";
+import { applyStyleToPlan, chosenStyleOfPlan, parseSingleWorkoutPlan, type PreviousStyleAppearance, type SingleWorkoutPlan, type TrainingStyle } from "../logic/singleWorkout";
+import { topTrustedSet } from "../logic/lastTop";
+import { createTrainingStyleRepo } from "./trainingStyleRepo";
 
 /** No per-exercise opt-out by default. Whether rest runs at all is the `rest_auto` setting (off by default, see restOffFor). */
 export const DEFAULT_EXERCISE_REST_OFF = false;
@@ -182,6 +184,7 @@ export class ExerciseHasSets extends Error {
 }
 
 export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (sessionId: string) => Promise<void> } = {}) {
+  const styles = createTrainingStyleRepo(db, deps);
   const { newId, now } = deps;
 
   /** Resume the open session for this program day if there is one, otherwise create it. Never creates a second one. */
@@ -197,6 +200,8 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
       if (open) {
         if (open.status === "planned") {
           await db.run("UPDATE session SET status = 'in_progress', started_at = ?, updated_at = ? WHERE id = ?", [t, t, open.id]);
+          const plannedStyle = (await styles.styleForDay(dayId)).effective;
+          if (plannedStyle && !(await styles.get("session", open.id))) await styles.set("session", open.id, plannedStyle);
         }
         return { id: open.id, resumed: true };
       }
@@ -208,6 +213,8 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
          VALUES (?, ?, ?, ?, 'in_progress', ?, ?, ?)`,
         [id, day.programme_version_id, dayId, gymId, t, t, t],
       );
+      const startedStyle = (await styles.styleForDay(dayId)).effective;
+      if (startedStyle) await styles.set("session", id, startedStyle);
       return { id, resumed: false };
     });
   }
@@ -318,13 +325,20 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
     const { dayId } = await ensureSingleWorkoutDay();
     const { id, resumed } = await startOrResumeSession(dayId, gymId);
     if (!resumed) {
-      for (const ex of plan.exercises) {
+      let started = plan;
+      if (savedOneOffId) {
+        const savedStyle = await styles.styleForSavedOneOff(savedOneOffId);
+        if (savedStyle) started = applyStyleToPlan(plan, savedStyle);
+      }
+      for (const ex of started.exercises) {
         await addExercise(id, ex.exerciseId);
         await patchExerciseState(id, ex.exerciseId, { setCap: ex.sets });
       }
-      await saveSingleWorkoutPlan(id, plan);
+      await saveSingleWorkoutPlan(id, started);
       if (savedOneOffId) await saveSingleWorkoutSavedId(id, savedOneOffId);
-      if (plan.tired) await setSessionTired(id, true);
+      const chosen = chosenStyleOfPlan(started);
+      if (chosen) await styles.set("session", id, chosen);
+      if (started.tired) await setSessionTired(id, true);
     }
     return { dayId, sessionId: id, resumed };
   }
@@ -378,6 +392,20 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
     await db.run("UPDATE session SET tired = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [tired ? 1 : 0, now(), sessionId]);
   }
 
+  async function getSessionTrainingStyle(sessionId: string): Promise<TrainingStyle | null> {
+    return styles.get("session", sessionId);
+  }
+
+  async function setSessionTrainingStyle(sessionId: string, style: TrainingStyle): Promise<void> {
+    await styles.set("session", sessionId, style);
+    const plan = await getSingleWorkoutPlan(sessionId);
+    if (plan) await saveSingleWorkoutPlan(sessionId, applyStyleToPlan(plan, style));
+  }
+
+  async function effectiveTrainingStyle(sessionId: string, dayId: string): Promise<TrainingStyle | null> {
+    return styles.effectiveForSession(sessionId, dayId);
+  }
+
   /** How the session felt (Finish). Anything but smooth / target / heavy clears it. Bumps updated_at so it syncs (last write wins). */
   async function setSessionFeel(sessionId: string, feel: SessionFeel | null): Promise<void> {
     const stored = asSessionFeel(feel);
@@ -428,8 +456,8 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
   async function finishSession(sessionId: string): Promise<void> {
     const t = now();
     await db.transaction(async () => {
-      const s = await db.get<{ paused_ms: number; paused_at: number | null }>(
-        "SELECT paused_ms, paused_at FROM session WHERE id = ? AND status = 'in_progress' AND deleted_at IS NULL",
+      const s = await db.get<{ paused_ms: number; paused_at: number | null; programme_day_id: string }>(
+        "SELECT paused_ms, paused_at, programme_day_id FROM session WHERE id = ? AND status = 'in_progress' AND deleted_at IS NULL",
         [sessionId],
       );
       if (!s) return;
@@ -437,8 +465,75 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
         "UPDATE session SET status = 'finished', finished_at = ?, local_calendar_date = ?, paused_ms = ?, paused_at = NULL, updated_at = ? WHERE id = ? AND status = 'in_progress'",
         [t, logicalTrainingDateFromMs(t), foldPausedMs(s.paused_ms ?? 0, s.paused_at, t), t, sessionId],
       );
+      const style = await styles.effectiveForSession(sessionId, s.programme_day_id);
+      if (style) await styles.set("session", sessionId, style);
     });
     if (hooks.afterFinish) await hooks.afterFinish(sessionId);
+  }
+
+  async function workingRepsOf(sessionId: string, exerciseId: string): Promise<number> {
+    const sets = await db.all<{ reps: number; is_warmup: number; tags_json: string }>(
+      "SELECT reps, is_warmup, tags_json FROM workout_set WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL",
+      [sessionId, exerciseId],
+    );
+    let total = 0;
+    for (const set of sets) {
+      if (set.is_warmup === 1) continue;
+      let tags: string[] = [];
+      try {
+        const parsed: unknown = JSON.parse(set.tags_json);
+        if (Array.isArray(parsed)) tags = parsed.filter((x): x is string => typeof x === "string");
+      } catch {
+        tags = [];
+      }
+      if (tags.includes("drop")) continue;
+      total += Number(set.reps) || 0;
+    }
+    return total;
+  }
+
+  /** Last finished appearance of this exercise, with the style stored for that session. */
+  async function previousStyleAppearance(exerciseId: string): Promise<PreviousStyleAppearance | null> {
+    const sessions = await db.all<{ id: string; programme_day_id: string }>(
+      `SELECT s.id, s.programme_day_id FROM session s
+        WHERE s.status = 'finished' AND s.deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM workout_set ws WHERE ws.session_id = s.id AND ws.exercise_id = ? AND ws.deleted_at IS NULL)
+        ORDER BY s.finished_at DESC, s.id DESC`,
+      [exerciseId],
+    );
+    if (sessions.length === 0) return null;
+    const styleOf = async (session: { id: string; programme_day_id: string }) =>
+      (await styles.get("session", session.id)) ?? (await styles.effectiveForSession(session.id, session.programme_day_id));
+    const topOf = async (sessionId: string) => topTrustedSet((await listSessionSets(sessionId, exerciseId)).filter((s) => !s.warmup && !s.tags.includes("drop")));
+    let previous: PreviousStyleAppearance | null = null;
+    for (const session of sessions) {
+      const top = await topOf(session.id);
+      if (!top) continue;
+      previous = {
+        style: await styleOf(session),
+        load: top.load,
+        reps: top.reps,
+        completedWorkingReps: await workingRepsOf(session.id, exerciseId),
+        lastVolumeCompletedReps: null,
+        lastIntensityLoad: null,
+      };
+      break;
+    }
+    if (!previous) return null;
+    let lastVolumeCompletedReps = previous.style === "volume" ? previous.completedWorkingReps : null;
+    let lastIntensityLoad = previous.style !== "volume" ? previous.load : null;
+    if (lastVolumeCompletedReps == null || lastIntensityLoad == null) {
+      for (const session of sessions) {
+        const style = await styleOf(session);
+        if (style === "volume" && lastVolumeCompletedReps == null) lastVolumeCompletedReps = await workingRepsOf(session.id, exerciseId);
+        if (style !== "volume" && lastIntensityLoad == null) {
+          const top = await topOf(session.id);
+          if (top) lastIntensityLoad = top.load;
+        }
+        if (lastVolumeCompletedReps != null && lastIntensityLoad != null) break;
+      }
+    }
+    return { ...previous, lastVolumeCompletedReps, lastIntensityLoad };
   }
 
   /**
@@ -963,6 +1058,11 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
     getSession,
     setSessionReadiness,
     setSessionTired,
+    getSessionTrainingStyle,
+    setSessionTrainingStyle,
+    effectiveTrainingStyle,
+    previousStyleAppearance,
+    styles,
     setSessionFeel,
     getHealthExport,
     setHealthUuid,

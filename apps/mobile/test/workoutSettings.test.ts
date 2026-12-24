@@ -16,8 +16,8 @@ vi.mock("react", async importOriginal => {
 vi.mock("react-native", () => ({ Modal: "Modal", View: "View", ScrollView: "ScrollView", Platform: { OS: "android" } }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 vi.mock("../src/i18n", () => ({ useI18n: () => ({ t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => translate(state.lang, key, params) }) }));
-vi.mock("../src/theme", () => ({ space: { sm: 8, md: 12, lg: 16 }, type: { section: 20 }, usePalette: () => ({ bg: "bg", muted: "muted", border: "border" }) }));
-vi.mock("../src/ui", () => ({ AppText: "AppText", BigButton: "BigButton", Stepper: "Stepper" }));
+vi.mock("../src/theme", () => ({ space: { sm: 8, md: 12, lg: 16 }, type: { section: 20, label: 13 }, usePalette: () => ({ bg: "bg", muted: "muted", border: "border" }) }));
+vi.mock("../src/ui", () => ({ AppText: "AppText", BigButton: "BigButton", Stepper: "Stepper", Chip: "Chip" }));
 type Node = ReactElement<Record<string, any>>;
 function nodes(value: unknown): Node[] {
   if (Array.isArray(value)) return value.flatMap(nodes);
@@ -54,6 +54,17 @@ describe("whole-workout set settings", () => {
     expect(props.onCancel).toHaveBeenCalledTimes(2);
     expect(props.onDone).not.toHaveBeenCalled();
     expect(props.day.exercises[0]!.sets).toBe(4);
+  });
+  it("offers high volume and high intensity and applies the scheme before Done", () => {
+    const { props, render } = fixture();
+    const chips = render().filter(n => n.type as unknown === "Chip");
+    expect(chips.map(n => n.props.label)).toEqual(["High volume, low intensity", "High intensity, low volume"]);
+    chips[0]!.props.onPress();
+    expect(props.onDone).not.toHaveBeenCalled();
+    render().find(n => n.props.label === "Done")!.props.onPress();
+    const saved = props.onDone.mock.calls[0]![0] as DraftDay;
+    expect(saved.trainingStyle).toBe("volume");
+    expect(saved.exercises.every(e => e.sets === 4 && e.repMin === 10 && e.repMax === 12)).toBe(true);
   });
   it("shows Arabic settings and actions", () => {
     state.lang = "ar";

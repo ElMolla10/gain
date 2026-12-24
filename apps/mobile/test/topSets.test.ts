@@ -30,6 +30,7 @@ describe("migration 10: top set + back-offs (upgrade from schema 9 with real dat
     delete before.split_folder; // schema 26 adds the saved-split folder tables
     delete before.split_folder_item;
     delete before.saved_one_off; // schema 27 adds saved one-off workouts
+    delete before.training_style_setting; // schema 28 adds training style settings
     expect((before.workout_set ?? []).length).toBeGreaterThan(1000); // the real 70-workout export is in there
     const old = await copyAtVersion(cur.db, 9);
     expect((await old.get<{ user_version: number }>("PRAGMA user_version"))!.user_version).toBe(9);

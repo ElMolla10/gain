@@ -1,5 +1,6 @@
 import type { Db, Deps } from "./driver";
 import type { Repos } from "./repos";
+import { createTrainingStyleRepo } from "./trainingStyleRepo";
 
 /** The current split cannot be deleted: the lifter switches to another split first. Nothing is written. */
 export class CurrentSplitDelete extends Error {
@@ -48,6 +49,7 @@ const nameKey = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCase()
  * so workout history is kept.
  */
 export function createSplitLibraryRepo(db: Db, deps: Deps, repos: Repos) {
+  const styles = createTrainingStyleRepo(db, deps);
   const { newId, now } = deps;
 
   async function activeProgrammeId(): Promise<string | null> {
@@ -169,12 +171,14 @@ export function createSplitLibraryRepo(db: Db, deps: Deps, repos: Repos) {
       while (taken.has(nameKey(name))) name = copyLabel(src.name, ++n);
       const copyId = newId();
       await db.run("INSERT INTO programme (id, name, is_sample, created_at, updated_at) VALUES (?, ?, 0, ?, ?)", [copyId, name, t, t]);
+      await styles.copy("programme", programmeId, copyId);
       const versionId = newId();
       await db.run("INSERT INTO programme_version (id, programme_id, version, created_at, updated_at) VALUES (?, ?, 1, ?, ?)", [versionId, copyId, t, t]);
       const days = await db.all<{ id: string; name: string; position: number }>("SELECT id, name, position FROM programme_day WHERE programme_version_id = ? AND deleted_at IS NULL ORDER BY position", [v.id]);
       for (const d of days) {
         const dayId = newId();
         await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [dayId, versionId, d.name, d.position, t, t]);
+        await styles.copy("programme_day", d.id, dayId);
         const ex = await db.all<{ exercise_id: string; position: number; sets: number; rep_min: number; rep_max: number; rep_ceiling: number | null; top_sets: number | null; is_goal_lift: number; track_effort: number }>(
           "SELECT exercise_id, position, sets, rep_min, rep_max, rep_ceiling, top_sets, is_goal_lift, track_effort FROM programme_day_exercise WHERE programme_day_id = ? AND deleted_at IS NULL ORDER BY position",
           [d.id],

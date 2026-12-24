@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "../src/db/libraryDraft";
 import { TIMED_LIBRARY } from "../src/db/library/measures";
@@ -121,5 +123,32 @@ describe("inspired splits: copying into the lifter's splits", () => {
     expect(active.map((p) => p.programmeId)).toEqual([mine.programmeId]);
     expect(active[0]!.name).toBe("Mine");
     expect(list.filter((p) => p.name.startsWith("Inspired by ")).length).toBe(INSPIRED_SPLITS.length);
+  });
+});
+
+describe("inspired splits: extras added after the 12", () => {
+  it("adds Lee Labrada, Hunter Labrada, Shaun Clarida and Samson Dauda", () => {
+    const ids = INSPIRED_SPLITS.map((s) => s.id);
+    for (const id of ["inspired_lee_labrada", "inspired_hunter_labrada", "inspired_shaun_clarida", "inspired_samson_dauda"]) expect(ids).toContain(id);
+    expect(ids.length).toBe(16);
+  });
+  it("credits only Lee Labrada's own exercises, and not his full-body circuit day", () => {
+    const lee = INSPIRED_SPLITS.find((s) => s.id === "inspired_lee_labrada")!;
+    expect(lee.exercises).toBe("partial");
+    expect(lee.schedule.filter((d) => d.exercisesFrom === "gain").map((d) => d.en)).toEqual(["Full body"]);
+    for (const id of ["inspired_hunter_labrada", "inspired_shaun_clarida", "inspired_samson_dauda"]) {
+      const s = INSPIRED_SPLITS.find((x) => x.id === id)!;
+      expect(s.exercises, id).toBe("structure");
+      expect(s.schedule.every((d) => d.exercisesFrom === "gain"), id).toBe(true);
+    }
+  });
+});
+
+describe("inspired splits: opening a split shows its exercises", () => {
+  it("lists each session's exercises with sets and reps", () => {
+    const src = readFileSync(join(__dirname, "../src/components/InspiredSplitsList.tsx"), "utf8");
+    expect(src).toMatch(/d\.exercises\.map\(/);
+    expect(src).toMatch(/insp\.setsReps/);
+    expect(src).toMatch(/CATALOG_BY_KEY/);
   });
 });

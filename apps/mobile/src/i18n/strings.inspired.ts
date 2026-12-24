@@ -14,6 +14,7 @@ export const enInspired = {
   "insp.add": "Add to my splits",
   "insp.added": "Saved \"{name}\" to your splits. Your current split did not change.",
   "insp.source": "Source",
+  "insp.setsReps": "{s} × {r} reps",
   "insp.error": "Could not save this split. Try again.",
   /** Source pages, shown as a link the lifter can open. Kept with the strings so app code holds no outside hosts. */
   "insp.src.inspired_dorian_yates": "https://www.setforset.com/blogs/news/dorian-yates-workout",
@@ -28,6 +29,10 @@ export const enInspired = {
   "insp.src.inspired_mohamed_makkawy": "https://fitnessvolt.com/mohamed-makkawy/",
   "insp.src.inspired_nasser_el_sonbaty": "https://fitnessvolt.com/nasser-el-sonbaty/",
   "insp.src.inspired_sam_sulek": "https://www.setforset.com/blogs/news/sam-sulek-training-program",
+  "insp.src.inspired_lee_labrada": "https://fitnessvolt.com/lee-labrada-current-training-split-to-stay-in-shape-65/",
+  "insp.src.inspired_hunter_labrada": "https://fitnessvolt.com/hunter-labrada-creatine-training-split/",
+  "insp.src.inspired_shaun_clarida": "https://fitnessvolt.com/shaun-clarida-shares-training-split-for-2026-mr-olympia/",
+  "insp.src.inspired_samson_dauda": "https://fitnessvolt.com/samson-dauda-current-diet-and-off-season-training-split/",
 } as const;
 
 export const arInspired: Record<keyof typeof enInspired, string> = {
@@ -42,6 +47,7 @@ export const arInspired: Record<keyof typeof enInspired, string> = {
   "insp.add": "ضيف لتقسيماتي",
   "insp.added": "اتحفظ \"{name}\" في تقسيماتك. تقسيمك الحالي ما اتغيرش.",
   "insp.source": "المصدر",
+  "insp.setsReps": "{s} × {r} عدّات",
   "insp.error": "ما قدرناش نحفظ التقسيمة دي. جرب تاني.",
   "insp.src.inspired_dorian_yates": "https://www.setforset.com/blogs/news/dorian-yates-workout",
   "insp.src.inspired_arnold": "https://www.setforset.com/blogs/news/arnold-split",
@@ -55,4 +61,8 @@ export const arInspired: Record<keyof typeof enInspired, string> = {
   "insp.src.inspired_mohamed_makkawy": "https://fitnessvolt.com/mohamed-makkawy/",
   "insp.src.inspired_nasser_el_sonbaty": "https://fitnessvolt.com/nasser-el-sonbaty/",
   "insp.src.inspired_sam_sulek": "https://www.setforset.com/blogs/news/sam-sulek-training-program",
+  "insp.src.inspired_lee_labrada": "https://fitnessvolt.com/lee-labrada-current-training-split-to-stay-in-shape-65/",
+  "insp.src.inspired_hunter_labrada": "https://fitnessvolt.com/hunter-labrada-creatine-training-split/",
+  "insp.src.inspired_shaun_clarida": "https://fitnessvolt.com/shaun-clarida-shares-training-split-for-2026-mr-olympia/",
+  "insp.src.inspired_samson_dauda": "https://fitnessvolt.com/samson-dauda-current-diet-and-off-season-training-split/",
 };

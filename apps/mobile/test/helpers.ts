@@ -18,6 +18,8 @@ import { createShortWeekRepo } from "../src/db/shortWeekRepo";
 import { createWeeklyRepo } from "../src/db/weeklyRepo";
 import { createWeeklyPlanRepo } from "../src/db/weeklyPlanRepo";
 import { createWorkoutRepo } from "../src/db/workoutRepo";
+import { createSplitLibraryRepo } from "../src/db/splitLibraryRepo";
+import { createSavedOneOffRepo } from "../src/db/savedOneOffRepo";
 import { openNodeDb } from "./nodeDriver";
 
 export function testDeps(start = 1_700_000_000_000): Deps & { tick: (ms?: number) => void } {
@@ -30,7 +32,9 @@ export async function freshDb() {
   await migrate(db);
   const deps = testDeps();
   const repos = createRepos(db, deps);
-  const workout = createWorkoutRepo(db, deps);
+  const splitLibrary = createSplitLibraryRepo(db, deps, repos);
+  const savedOneOffs = createSavedOneOffRepo(db, deps, repos, splitLibrary);
+  const workout = createWorkoutRepo(db, deps, { afterFinish: (sessionId) => savedOneOffs.applyAfterSession(sessionId) });
   const finish = createFinishRepo(db, deps, repos, workout);
   const gyms = createGymRepo(db, deps, repos, finish);
   const programmes = createProgrammeRepo(db, deps, repos, finish);
@@ -41,10 +45,10 @@ export async function freshDb() {
   const shortWeek = createShortWeekRepo(db, deps, repos, programmes, goals);
   const weeklyPlan = createWeeklyPlanRepo(db, deps, repos, goals, programmes, finish, shortWeek);
   const rejections = createRejectionRepo(db, deps);
-  const history = createHistoryRepo(db, deps, repos, finish);
+  const history = createHistoryRepo(db, deps, repos, finish, { afterSingleWorkoutEdit: (sessionId) => savedOneOffs.applyAfterSession(sessionId) });
   const achievements = createAchievementRepo(db, deps, repos);
   const deload = createDeloadRepo(db, deps, repos, programmes, history, finish, shortWeek);
   const decisions = createDecisionRepo(db);
   const data = createDataRepo(db, deps);
-  return { db, deps, repos, workout, finish, gyms, programmes, onboarding, imports, goals, weekly, weeklyPlan, shortWeek, deload, rejections, history, achievements, decisions, data };
+  return { db, deps, repos, workout, finish, gyms, programmes, onboarding, imports, goals, weekly, weeklyPlan, shortWeek, deload, rejections, history, achievements, decisions, data, splitLibrary, savedOneOffs };
 }

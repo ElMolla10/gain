@@ -54,6 +54,7 @@ describe("local ML evaluation persistence and matching", () => {
     delete after.lift_pin;
     delete after.split_folder; // schema 26 adds the saved-split folder tables
     delete after.split_folder_item;
+    delete after.saved_one_off; // schema 27 adds saved one-off workouts
     after.exercise_line = (after.exercise_line as Record<string, unknown>[]).map(({ load_spec_json: _l, ...rest }) => rest);
     after.workout_set = (after.workout_set as Record<string, unknown>[]).map(({ identity_reliable: _ir, ...rest }) => rest);
     after.session = (after.session as Record<string, unknown>[]).map(({ paused_ms: _p, paused_at: _a, local_calendar_date: _d, readiness: _r, feel: _f, health_uuid: _h, tired: _t, ...rest }) => rest);

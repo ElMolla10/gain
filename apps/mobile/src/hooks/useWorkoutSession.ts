@@ -171,6 +171,7 @@ export function useWorkoutSession() {
       const savedTarget = ex.exerciseId === ex.slot ? await finish.getTargetForExercise(sessionId, ex.exerciseId) : null;
       const lastTop = topTrustedSet(last?.sets); // a flagged typo never becomes the prefill fallback
       const singlePlan = await workout.getSingleWorkoutPlan(sessionId);
+      const lastVolumeReps = await workout.lastVolumeStyleCompletedReps(ex.exerciseId);
       const suggested = applyVolumeStyleSuggestion(
         singlePlan,
         proposal,
@@ -178,6 +179,7 @@ export function useWorkoutSession() {
         ex.loadSpec ?? findSpec(gym, ex.equipment),
         ex.setup,
         ex.repMin,
+        lastVolumeReps,
       );
       const storedFresh = staleOffGridTarget(savedTarget, suggested) ? null : savedTarget;
       // Never invented: today's target, else last time's top set, else empty.

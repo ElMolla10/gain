@@ -200,21 +200,21 @@ describe("migration 26: folders for saved splits", () => {
     await s.make("Push Pull Legs", false);
     await s.make("Upper Lower", true);
     await s.train();
-    expect(LATEST_VERSION).toBe(26);
+    expect(LATEST_VERSION).toBeGreaterThanOrEqual(26);
     const before = (await s.programmes.listProgrammes()).map((p) => [p.programmeId, p.name, p.isActive]).sort();
     expect(before.length).toBeGreaterThanOrEqual(3);
 
     const old = await copyAtVersion(s.db, 25);
     expect(await old.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'split_folder%'")).toEqual([]);
     await old.run("INSERT INTO sync_state (id, value) VALUES ('cursor', '42')");
-    expect(await migrate(old)).toEqual({ from: 25, to: 26 });
+    expect(await migrate(old, MIGRATIONS.filter((m) => m.version <= 26))).toEqual({ from: 25, to: 26 });
     expect(await old.all("SELECT * FROM split_folder")).toEqual([]);
     expect(await old.all("SELECT * FROM split_folder_item")).toEqual([]);
     const after = (await old.all<{ id: string; name: string }>("SELECT id, name FROM programme WHERE deleted_at IS NULL AND kind = 'user'")).map((r) => [r.id, r.name]).sort();
     expect(after).toEqual(before.map(([id, name]) => [id, name]).sort());
     // Sync reads from the start once, so folder rows an older version skipped are fetched.
     expect(await old.get("SELECT value FROM sync_state WHERE id = 'cursor'")).toEqual({ value: "0" });
-    expect(await migrate(old)).toEqual({ from: 26, to: 26 });
-    expect(MIGRATIONS[MIGRATIONS.length - 1]!.version).toBe(26);
+    expect(await migrate(old, MIGRATIONS.filter((m) => m.version <= 26))).toEqual({ from: 26, to: 26 });
+    expect(MIGRATIONS.some((m) => m.version === 26)).toBe(true);
   });
 });

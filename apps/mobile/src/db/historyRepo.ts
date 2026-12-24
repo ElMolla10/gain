@@ -114,7 +114,7 @@ export interface LiftItem {
 export const MAX_LOAD_KG = 2000;
 
 /** Past sessions, per-lift trends, and correcting a logged set. Reads finished sessions only; edits resync planned targets. */
-export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: FinishRepo) {
+export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: FinishRepo, hooks: { afterSingleWorkoutEdit?: (sessionId: string) => Promise<void> } = {}) {
   const { now } = deps;
 
   async function listSessions(limit = 30, offset = 0): Promise<SessionListItem[]> {
@@ -396,12 +396,48 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
     if (active) await finish.refreshPlannedSessions(active);
   }
 
-  async function afterHistoryChange(): Promise<void> {
+  async function afterHistoryChange(sessionId?: string): Promise<void> {
     await resync();
     const raw = await repos.getSetting("week_starts_on");
     const v = raw === null || raw === "" ? Number.NaN : Number(raw);
     const startsOn = Number.isInteger(v) && v >= 0 && v <= 6 ? v : 1;
     await syncAchievements(db, deps, { weekStartsOn: startsOn, backfill: false });
+    if (sessionId && hooks.afterSingleWorkoutEdit) await hooks.afterSingleWorkoutEdit(sessionId);
+  }
+
+  async function markShownRemoved(sessionId: string, exerciseId: string): Promise<void> {
+    const t = now();
+    const rows = await db.all<{ id: string; slot: string; replaced_by: string | null }>(
+      "SELECT id, slot_exercise_id AS slot, replaced_by FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL",
+      [sessionId],
+    );
+    const row = rows.find((r) => (r.replaced_by ?? r.slot) === exerciseId);
+    if (row) await db.run("UPDATE session_exercise SET removed = 1, updated_at = ? WHERE id = ?", [t, row.id]);
+  }
+
+  async function markShownSwapped(sessionId: string, exerciseId: string, withExerciseId: string): Promise<void> {
+    const t = now();
+    const rows = await db.all<{ id: string; slot: string; replaced_by: string | null }>(
+      "SELECT id, slot_exercise_id AS slot, replaced_by FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL",
+      [sessionId],
+    );
+    const row = rows.find((r) => (r.replaced_by ?? r.slot) === exerciseId);
+    if (row) await db.run("UPDATE session_exercise SET replaced_by = ?, removed = 0, updated_at = ? WHERE id = ?", [withExerciseId, t, row.id]);
+  }
+
+  async function syncSetCapFromLogged(sessionId: string, exerciseId: string): Promise<void> {
+    const n = await db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM workout_set WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL AND is_warmup = 0",
+      [sessionId, exerciseId],
+    );
+    const count = Number(n?.n ?? 0);
+    if (count < 1) return;
+    const rows = await db.all<{ id: string; slot: string; replaced_by: string | null }>(
+      "SELECT id, slot_exercise_id AS slot, replaced_by FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL",
+      [sessionId],
+    );
+    const row = rows.find((r) => (r.replaced_by ?? r.slot) === exerciseId);
+    if (row) await db.run("UPDATE session_exercise SET set_cap = ?, updated_at = ? WHERE id = ?", [count, now(), row.id]);
   }
 
   /**
@@ -482,12 +518,18 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
   /** Remove a logged set from a finished session (soft delete, kept for sync). */
   async function removeSet(setId: string): Promise<void> {
     const t = now();
+    const row = await db.get<{ session_id: string; exercise_id: string }>(
+      "SELECT session_id, exercise_id FROM workout_set WHERE id = ? AND deleted_at IS NULL AND session_id IN (SELECT id FROM session WHERE status = 'finished' AND deleted_at IS NULL)",
+      [setId],
+    );
+    if (!row) throw new HistoryInvalid("missing");
     const r = await db.run(
       "UPDATE workout_set SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND session_id IN (SELECT id FROM session WHERE status = 'finished' AND deleted_at IS NULL)",
       [t, t, setId],
     );
     if (r.changes === 0) throw new HistoryInvalid("missing");
-    await afterHistoryChange();
+    await syncSetCapFromLogged(row.session_id, row.exercise_id);
+    await afterHistoryChange(row.session_id);
   }
 
   /** The exercise + gym + setup line, created on first use (same rule as the logger). */
@@ -584,7 +626,8 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
         }
       }
     });
-    await afterHistoryChange();
+    await markShownSwapped(sessionId, exerciseId, withExerciseId);
+    await afterHistoryChange(sessionId);
   }
 
   /** Reorder the exercises of a finished workout (display order only). Every shown exercise gets a position. */
@@ -609,6 +652,7 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
         }
       }
     });
+    await afterHistoryChange(sessionId);
   }
 
   /** Write (or clear, with empty text) the note of an exercise in a finished workout. A pending marker is kept. */
@@ -685,9 +729,12 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
         [sessionId, exerciseId],
       );
       if (row) {
-        if (row.note === HISTORY_PENDING_NOTE || row.note?.startsWith(pendingPrefix)) return;
+        if (row.note === HISTORY_PENDING_NOTE || row.note?.startsWith(pendingPrefix)) {
+          await db.run("UPDATE session_exercise SET removed = 0, updated_at = ? WHERE id = ?", [t, row.id]);
+          return;
+        }
         const own = row.note && row.note !== "" ? pendingPrefix + row.note : HISTORY_PENDING_NOTE;
-        await db.run("UPDATE session_exercise SET note = ?, updated_at = ? WHERE id = ?", [own, t, row.id]);
+        await db.run("UPDATE session_exercise SET note = ?, removed = 0, updated_at = ? WHERE id = ?", [own, t, row.id]);
       } else {
         const pos = await db.get<{ p: number | null }>("SELECT MAX(position) AS p FROM session_exercise WHERE session_id = ?", [sessionId]);
         await db.run(
@@ -696,6 +743,7 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
         );
       }
     });
+    await afterHistoryChange(sessionId);
   }
 
   /**
@@ -780,7 +828,8 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
       await clearPending(sessionId, exerciseId, t);
       return setId;
     });
-    await afterHistoryChange();
+    if (!v.warmup) await syncSetCapFromLogged(sessionId, exerciseId);
+    await afterHistoryChange(sessionId);
     return { id };
   }
 
@@ -803,7 +852,8 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
       await clearPending(sessionId, exerciseId, t);
       return rows.map((r) => r.id);
     });
-    await afterHistoryChange();
+    await markShownRemoved(sessionId, exerciseId);
+    await afterHistoryChange(sessionId);
     return ids;
   }
 
@@ -819,7 +869,17 @@ export function createHistoryRepo(db: Db, deps: Deps, repos: Repos, finish: Fini
         );
       }
     });
-    await afterHistoryChange();
+    const first = await db.get<{ session_id: string; exercise_id: string }>("SELECT session_id, exercise_id FROM workout_set WHERE id = ?", [setIds[0]!]);
+    if (first) {
+      await db.run(
+        "UPDATE session_exercise SET removed = 0, updated_at = ? WHERE session_id = ? AND deleted_at IS NULL AND COALESCE(replaced_by, slot_exercise_id) = ?",
+        [now(), first.session_id, first.exercise_id],
+      );
+      await syncSetCapFromLogged(first.session_id, first.exercise_id);
+      await afterHistoryChange(first.session_id);
+    } else {
+      await afterHistoryChange();
+    }
   }
 
   async function weekExerciseSets(fromMs: number, toMs: number): Promise<{ exerciseId: string; pattern: string; seedKey: string | null; equipment: import("@gain/engine").EquipmentType; sets: LoggedSet[] }[]> {

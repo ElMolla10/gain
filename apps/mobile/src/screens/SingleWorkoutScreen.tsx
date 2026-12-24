@@ -13,6 +13,7 @@ import { EN_DASH } from "../logic/bidiText";
 import { comebackLoad } from "../logic/returnToTraining";
 import {
   applyVolumeStyleSuggestion,
+  defaultSavedOneOffName,
   generateSingleWorkout,
   previewSets,
   recentGroupsFromSessions,
@@ -41,7 +42,7 @@ interface PreviewRow {
 }
 
 export function SingleWorkoutScreen() {
-  const { db, repos, workout, programmes } = useServices();
+  const { db, repos, workout, programmes, savedOneOffs } = useServices();
   const { t, lang, unit } = useI18n();
   const p = usePalette();
   const nav = useNavigation<Nav>();
@@ -60,6 +61,7 @@ export function SingleWorkoutScreen() {
   const [busy, setBusy] = useState(false);
   const [openDayId, setOpenDayId] = useState<string | null>(null);
   const [gymReady, setGymReady] = useState(true);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [lib, gymId, open] = await Promise.all([programmes.listExercises(), repos.getActiveGymId(), workout.getOpenSession()]);
@@ -116,6 +118,7 @@ export function SingleWorkoutScreen() {
         const history = await workout.getHistory(line, lineId, true);
         const latest = history.at(-1);
         const lastTop = topTrustedSet(latest?.sets.filter((s) => !s.warmup && !s.tags?.includes("drop")));
+        const lastVolumeReps = await workout.lastVolumeStyleCompletedReps(rx.exerciseId);
         const suggested = applyVolumeStyleSuggestion(
           next,
           proposal,
@@ -123,6 +126,7 @@ export function SingleWorkoutScreen() {
           ad.loadSpec ?? findSpec(gym, ad.equipment),
           ad.setup,
           rx.repMin,
+          lastVolumeReps,
         );
         let load = suggested.status === "proposed" ? suggested.load : null;
         if (load === null) {
@@ -192,6 +196,7 @@ export function SingleWorkoutScreen() {
       }
       setPlan(got);
       setVariant(nextVariant);
+      setSavedNote(null);
       await buildPreview(got);
     },
     [muscles, style, tired, include, exclude, library, programmes, repos, recentGroups, buildPreview, t],
@@ -207,6 +212,7 @@ export function SingleWorkoutScreen() {
   function toggleMuscle(g: LibraryGroup) {
     setMuscles((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
     setPlan(null);
+    setSavedNote(null);
   }
 
   async function start() {
@@ -228,6 +234,35 @@ export function SingleWorkoutScreen() {
     }
   }
 
+  function saveDateLabel(): string {
+    const d = new Date();
+    return `${d.getDate()} ${t(`date.month.${d.getMonth() + 1}` as StringKey)}`;
+  }
+
+  function defaultName(next: SingleWorkoutPlan): string {
+    return defaultSavedOneOffName(next, {
+      date: saveDateLabel(),
+      muscles: next.muscles.map((g) => t(`group.${g}` as StringKey)).join(lang === "ar" ? "، " : ", "),
+      random: t("single.preview.random"),
+      crazy: t("single.preview.crazy"),
+      split: t(`single.split.${next.split}` as StringKey),
+    });
+  }
+
+  async function saveForLater() {
+    if (!plan || busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await savedOneOffs.save(plan, defaultName(plan), t("single.oneOffs"));
+      setSavedNote(t("single.saved", { folder: t("single.oneOffs") }));
+    } catch {
+      setMessage(t("single.saveFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const namesOf = (ids: string[]) =>
     ids
       .map((id) => {
@@ -242,6 +277,7 @@ export function SingleWorkoutScreen() {
         plan ? (
           <>
             <BigButton hero label={t("single.start")} disabled={busy || !gymReady} onPress={() => void start()} />
+            <BigButton variant="secondary" label={t("single.save")} disabled={busy} onPress={() => void saveForLater()} />
             <BigButton variant="secondary" label={t("single.again")} disabled={busy} onPress={() => void runGenerate(plan.mode, variant + 1)} />
           </>
         ) : undefined
@@ -255,6 +291,7 @@ export function SingleWorkoutScreen() {
       {openDayId ? <Notice kind="warn">{t("single.openWorkout")}</Notice> : null}
       {!gymReady ? <Notice kind="warn">{t("single.noGym")}</Notice> : null}
       {message ? <Notice kind="error">{message}</Notice> : null}
+      {savedNote ? <Notice kind="info">{savedNote}</Notice> : null}
 
       <BigButton variant="secondary" label={t("single.crazy")} onPress={() => void runGenerate("crazy", 0)} />
       <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("single.crazy.note")}</AppText>
@@ -268,14 +305,14 @@ export function SingleWorkoutScreen() {
 
       <SectionTitle>{t("single.q.style")}</SectionTitle>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-        <Chip radio label={t("single.style.intensity")} selected={style === "intensity"} onPress={() => { setStyle("intensity"); setPlan(null); }} />
-        <Chip radio label={t("single.style.volume")} selected={style === "volume"} onPress={() => { setStyle("volume"); setPlan(null); }} />
+        <Chip radio label={t("single.style.intensity")} selected={style === "intensity"} onPress={() => { setStyle("intensity"); setPlan(null); setSavedNote(null); }} />
+        <Chip radio label={t("single.style.volume")} selected={style === "volume"} onPress={() => { setStyle("volume"); setPlan(null); setSavedNote(null); }} />
       </View>
 
       <SectionTitle>{t("single.q.tired")}</SectionTitle>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-        <Chip radio label={t("single.tired.yes")} selected={tired === true} onPress={() => { setTired(true); setPlan(null); }} />
-        <Chip radio label={t("single.tired.no")} selected={tired === false} onPress={() => { setTired(false); setPlan(null); }} />
+        <Chip radio label={t("single.tired.yes")} selected={tired === true} onPress={() => { setTired(true); setPlan(null); setSavedNote(null); }} />
+        <Chip radio label={t("single.tired.no")} selected={tired === false} onPress={() => { setTired(false); setPlan(null); setSavedNote(null); }} />
       </View>
 
       <SectionTitle>{t("single.q.likes")}</SectionTitle>
@@ -320,6 +357,7 @@ export function SingleWorkoutScreen() {
           if (pick === "exclude") setExclude((cur) => (cur.includes(id) ? cur : [...cur, id]));
           setPick(null);
           setPlan(null);
+          setSavedNote(null);
         }}
         onCreate={async (input) => programmes.createExercise(input)}
       />

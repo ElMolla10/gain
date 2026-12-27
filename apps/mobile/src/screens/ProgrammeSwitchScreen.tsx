@@ -432,6 +432,7 @@ export function ProgrammeSwitchScreen() {
       {/* Name sheet: new folder, rename folder, rename split. */}
       <Sheet visible={!!nameSheet} title={t(nameSheet?.kind === "renameFolder" ? "split.lib.renameFolder" : nameSheet?.kind === "renameSplit" ? "split.lib.renameSplit" : nameSheet?.kind === "renameOneOff" ? "single.renameOneOff" : "split.lib.newFolder")} onClose={() => setNameSheet(null)}>
         <Field
+          wrap
           label={t(nameSheet?.kind === "renameSplit" ? "split.lib.splitName" : nameSheet?.kind === "renameOneOff" ? "single.oneOffName" : "split.lib.folderName")}
           value={nameText}
           onChangeText={(v) => { setNameText(v); setNameError(null); }}

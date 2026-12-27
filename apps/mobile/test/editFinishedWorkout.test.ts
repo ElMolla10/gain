@@ -333,6 +333,8 @@ describe("edit a finished workout: empty workouts, imports, downstream", () => {
     for (const k of ["history.addSet", "history.addExercise", "history.removeExercise", "history.swapExercise", "history.reorder", "history.note", "history.setType"]) {
       expect(f).toContain(k);
     }
+    expect(f).toContain("rankSimilarExercises");
+    expect(f).toContain("ranked={swapRanked}");
     // no control edits the workout time
     expect(f).not.toMatch(/setStartedAt|setFinishedAt|editTime/);
   });

@@ -45,6 +45,13 @@ export interface ImportedWorkout {
    * which is how Hevy, Strong, FitNotes and generic CSV files without that column already import.
    */
   status?: ImportWorkoutStatus;
+  /**
+   * Optional name for a saved split, from a `split` (or `split name`) column. Omitted when the column is absent or the
+   * cell is blank. Used only when one import has several planned workouts.
+   */
+  split?: string;
+  /** First data-row index in the file (0-based among parsed workouts' first appearance). Used to keep split days in file order. */
+  fileIndex?: number;
 }
 
 /** Missing status (no column) is completed history. */
@@ -90,6 +97,7 @@ function detectDelimiter(text: string): "," | ";" {
 const normHeader = (h: string): string => h.trim().toLowerCase().replace(/\s+/g, " ");
 
 const STATUS_HEADER = "status";
+const SPLIT_HEADERS = new Set(["split", "split name"]);
 
 /** Reads one `status` cell. Empty or unknown values are rejected; nothing is treated as completed by guesswork. */
 export function readImportStatus(raw: string, rowNumber: number): ImportWorkoutStatus {
@@ -114,8 +122,38 @@ function statusColumnIndex(header: string[]): number {
   return header.findIndex((h) => normHeader(h) === STATUS_HEADER);
 }
 
+function splitColumnIndex(header: string[]): number {
+  return header.findIndex((h) => SPLIT_HEADERS.has(normHeader(h)));
+}
+
+function assignWorkoutSplit(w: ImportedWorkout, raw: string, rowNumber: number): void {
+  const name = raw.trim().replace(/\s+/g, " ");
+  if (!name) return;
+  if (w.split === undefined) {
+    w.split = name;
+    return;
+  }
+  if (w.split !== name) {
+    throw new HevyParseError(`row ${rowNumber}: workout "${w.title}" has conflicting split names. Use one split name for every row of that workout`);
+  }
+}
+
+function assignFileIndex(w: ImportedWorkout, index: number): void {
+  if (w.fileIndex === undefined) w.fileIndex = index;
+}
+
 /** When the file has a `status` column, stamp each parsed workout. Rows the parser already skipped (bad dates) are ignored. */
 function stampWorkoutStatus(
+  text: string,
+  delimiter: string,
+  workouts: ImportedWorkout[],
+  keyOfRow: (row: string[], header: string[]) => string | null,
+): void {
+  stampWorkoutMeta(text, delimiter, workouts, keyOfRow);
+}
+
+/** Stamp status, optional split name, and file order from the original CSV. */
+function stampWorkoutMeta(
   text: string,
   delimiter: string,
   workouts: ImportedWorkout[],
@@ -125,18 +163,24 @@ function stampWorkoutStatus(
   if (rows.length === 0) return;
   const header = (rows[0] ?? []).map((h) => h.trim());
   const statusIdx = statusColumnIndex(header);
-  if (statusIdx < 0) return;
+  const splitIdx = splitColumnIndex(header);
   const byKey = new Map(workouts.map((w) => [w.key, w]));
+  let fileIndex = 0;
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r]!;
     const key = keyOfRow(row, header.map(normHeader));
     if (!key) continue;
     const w = byKey.get(key);
     if (!w) continue;
-    assignWorkoutStatus(w, readImportStatus(row[statusIdx] ?? "", r + 1), r + 1);
+    assignFileIndex(w, fileIndex);
+    if (w.fileIndex === fileIndex) fileIndex++;
+    if (statusIdx >= 0) assignWorkoutStatus(w, readImportStatus(row[statusIdx] ?? "", r + 1), r + 1);
+    if (splitIdx >= 0) assignWorkoutSplit(w, row[splitIdx] ?? "", r + 1);
   }
-  for (const w of workouts) {
-    if (w.status === undefined) throw new HevyParseError(`Workout "${w.title}" is missing a status. Use completed or planned`);
+  if (statusIdx >= 0) {
+    for (const w of workouts) {
+      if (w.status === undefined) throw new HevyParseError(`Workout "${w.title}" is missing a status. Use completed or planned`);
+    }
   }
 }
 
@@ -255,7 +299,9 @@ function parseColumnar(
   const warnings: string[] = [];
   const byKey = new Map<string, ImportedWorkout>();
   const statusIdx = statusColumnIndex(header);
+  const splitIdx = splitColumnIndex(header);
   let rowCount = 0;
+  let fileIndex = 0;
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r]!;
     const start = parseFlexibleDate(row[mapping.date] ?? "");
@@ -267,10 +313,11 @@ function parseColumnar(
     const key = workoutKey(source, title, start);
     let w = byKey.get(key);
     if (!w) {
-      w = { source, title, startTime: start, endTime: null, key, exercises: [] };
+      w = { source, title, startTime: start, endTime: null, key, exercises: [], fileIndex: fileIndex++ };
       byKey.set(key, w);
     }
     if (statusIdx >= 0) assignWorkoutStatus(w, readImportStatus(row[statusIdx] ?? "", r + 1), r + 1);
+    if (splitIdx >= 0) assignWorkoutSplit(w, row[splitIdx] ?? "", r + 1);
     const exTitle = (row[mapping.exercise] ?? "").trim();
     if (!exTitle) {
       warnings.push(`row ${r + 1}: no exercise name; skipped`);
@@ -349,7 +396,7 @@ function parseHevy(text: string): ImportParse {
       return timed.length > 0 ? { title: e.title, sets, timed, skippedRows: skipped } : { title: e.title, sets, skippedRows: skipped };
     }),
   }));
-  stampWorkoutStatus(text, ",", workouts, (row, header) => {
+  stampWorkoutMeta(text, ",", workouts, (row, header) => {
     const iTitle = header.indexOf("title");
     const iStart = header.indexOf("start_time");
     if (iTitle < 0 || iStart < 0) return null;
@@ -487,7 +534,7 @@ function parseStrong(text: string): ImportParse {
     ex.sets.push(set);
   }
   const workouts = [...byKey.values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
-  stampWorkoutStatus(text, delimiter, workouts, (row, header) => {
+  stampWorkoutMeta(text, delimiter, workouts, (row, header) => {
     const iDate = header.indexOf("date");
     const iName = header.indexOf("workout name");
     if (iDate < 0 || iName < 0) return null;

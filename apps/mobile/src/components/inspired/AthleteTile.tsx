@@ -108,7 +108,7 @@ function tileBody(theme: InspiredTheme, copy: { person: string; tag: string; ses
             <AthletePhoto theme={theme} crop="tile" style={{ width: "100%", aspectRatio: 4 / 3.2 }} />
             <View style={{ padding: 10, gap: 2 }}>
               <Text style={{ color: theme.secondary, fontSize: 9.5, fontWeight: "700" }}>{tag}</Text>
-              <Text style={{ fontFamily: font, color: theme.text, fontSize: 20, textTransform: "uppercase", lineHeight: 20 }}>{person}</Text>
+              <Text style={{ fontFamily: font, color: theme.text, fontSize: 20, textTransform: "uppercase", lineHeight: 27 }}>{person}</Text>
               <Text style={{ color: theme.muted, fontSize: 12 }}>{sessions}</Text>
             </View>
           </View>

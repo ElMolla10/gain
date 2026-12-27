@@ -85,6 +85,17 @@ describe("inspired designs: unique athlete pages", () => {
     expect(read("src/components/inspired/AthleteTile.tsx")).toContain("royal-timeline");
   });
 
+  it("keeps Shaun Clarida name line boxes tall enough for Teko and Cairo capitals", () => {
+    const page = read("src/components/inspired/AthletePage.tsx");
+    const tile = read("src/components/inspired/AthleteTile.tsx");
+    expect(page).toContain('fontSize: 42, color: theme.text, textTransform: "uppercase", lineHeight: 57');
+    expect(page).not.toContain('fontSize: 42, color: theme.text, textTransform: "uppercase", lineHeight: 40');
+    expect(tile).toContain('fontSize: 20, textTransform: "uppercase", lineHeight: 27');
+    expect(tile).not.toContain('fontSize: 20, textTransform: "uppercase", lineHeight: 20');
+    expect(57).toBeGreaterThanOrEqual(42 * 1.35);
+    expect(27).toBeGreaterThanOrEqual(20 * 1.35);
+  });
+
   it("Arabic copy uses تسخين and never إحماء, and English says program never programme", () => {
     for (const s of INSPIRED_SPLITS) {
       expect(inspiredNote(s.noteEn, s.noteAr, "ar")).not.toMatch(/إحماء/);

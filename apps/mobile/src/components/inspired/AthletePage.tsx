@@ -336,7 +336,7 @@ function hero(ctx: Ctx) {
             <Text style={{ fontFamily: theme.fontMono, color: theme.secondary, fontSize: 12, fontWeight: "700" }}>{sessions}</Text>
           </View>
           <AthletePhoto theme={theme} style={{ width: "100%", aspectRatio: 16 / 10 }} />
-          <Text style={{ fontFamily: font, fontSize: 42, color: theme.text, textTransform: "uppercase", lineHeight: 40 }}>{person}</Text>
+          <Text style={{ fontFamily: font, fontSize: 42, color: theme.text, textTransform: "uppercase", lineHeight: 57 }}>{person}</Text>
           <Text style={{ color: theme.body, fontSize: 15, lineHeight: 22 }}>{note}</Text>
           <Honesty theme={theme} text={honesty} />
         </View>

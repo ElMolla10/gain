@@ -51,16 +51,16 @@ export function SportEntryCard({ onPress }: { onPress: () => void }) {
         }}
       >
         <SportEntryArt mirrored={isRTL} />
-        <View pointerEvents="none" style={{ position: "absolute", start: 0, top: 0, bottom: 0, width: 6, backgroundColor: RAIL }} />
-        <View pointerEvents="none" style={{ position: "absolute", start: 9, top: 0, bottom: 0, width: 1.5, backgroundColor: "rgba(246,231,210,0.35)" }} />
+        {/* start/end do not flip on every renderer, so the rail and arrow follow isRTL explicitly. */}
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, width: 6, backgroundColor: RAIL, ...(isRTL ? { right: 0 } : { left: 0 }) }} />
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, width: 1.5, backgroundColor: "rgba(246,231,210,0.35)", ...(isRTL ? { right: 9 } : { left: 9 }) }} />
         <View
           style={{
             zIndex: 1,
             alignSelf: "flex-start",
             paddingTop: arabic ? 22 : 20,
             paddingBottom: arabic ? 22 : 20,
-            paddingStart: 26,
-            paddingEnd: 18,
+            ...(isRTL ? { paddingRight: 26, paddingLeft: 18 } : { paddingLeft: 26, paddingRight: 18 }),
             maxWidth: "66%",
             gap: 8,
           }}
@@ -109,7 +109,7 @@ export function SportEntryCard({ onPress }: { onPress: () => void }) {
             position: "absolute",
             zIndex: 1,
             bottom: 12,
-            end: 12,
+            ...(isRTL ? { left: 12 } : { right: 12 }),
             width: 48,
             height: 48,
             borderRadius: 24,

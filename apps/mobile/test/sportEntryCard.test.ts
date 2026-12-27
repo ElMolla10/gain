@@ -50,7 +50,7 @@ describe("Train for your sport entry card on Plan", () => {
   it("uses the copper rail, chalk line, display fonts, pill, and mirrored end-side arrow", () => {
     expect(card).toContain("width: 6, backgroundColor: RAIL");
     expect(card).toContain('const RAIL = "#F08A3C"');
-    expect(card).toContain("start: 9");
+    expect(card).toContain("isRTL ? { right: 9 } : { left: 9 }");
     expect(card).toContain("rgba(246,231,210,0.35)");
     expect(card).toContain("BebasNeue_Regular");
     expect(card).toContain("Lalezar_Regular");
@@ -60,7 +60,7 @@ describe("Train for your sport entry card on Plan", () => {
     expect(card).toContain("rgba(240,138,60,0.14)");
     expect(card).toContain('const PILL_TEXT = "#FFD9B0"');
     expect(card).toContain("width: 40, height: 40, borderRadius: 20");
-    expect(card).toContain("end: 12");
+    expect(card).toContain("isRTL ? { left: 12 } : { right: 12 }");
     expect(card).toContain('stroke={CHEVRON}');
     expect(card).toContain('const CHEVRON = "#1C100A"');
     expect(card).toContain("isRTL ? { transform: [{ scaleX: -1 }] }");

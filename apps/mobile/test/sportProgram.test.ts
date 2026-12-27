@@ -12,8 +12,11 @@ import {
   SPORTS,
   SPORT_IDS,
   isSportProgramSuggestion,
+  sportPowerFit,
+  sportStylePlan,
   sportFocusOffer,
   suggestedLiftingDays,
+  suggestedTrainingStyle,
   suggestSportProgram,
   type SportDays,
 } from "../src/logic/sportProgram";
@@ -146,16 +149,144 @@ describe("generated programs follow the chosen muscle path", () => {
     expect(got.priorities.calves).toBe("priority");
   });
 
-  it("every generated exercise is in the library, drafts validate, and intensity is the default at 3+ sport days", () => {
+  it("every generated exercise is in the library, drafts validate, and 3+ sport days stamp intensity", () => {
     for (const id of SPORT_IDS) {
       for (const days of DAYS) {
         const got = mustSuggest({ sportId: id, sportDays: days });
         expect(validateDraft(got.draft), `${id} ${days}`).toEqual([]);
         for (const key of keysOf(got.draft)) expect(CATALOG_BY_KEY.has(key), `${id} ${key}`).toBe(true);
         if (days >= 3) expect(got.trainingStyle).toBe("intensity");
-        expect(got.draft.trainingStyle).toBe(got.trainingStyle);
+        expect(got.draft.trainingStyle ?? null).toBe(got.trainingStyle);
       }
     }
+  });
+});
+
+describe("gym style rule", () => {
+  const HIGH = SPORT_IDS.filter((id) => SPORTS[id].recoveryTier === "high");
+  const NOT_HIGH = SPORT_IDS.filter((id) => SPORTS[id].recoveryTier !== "high");
+
+  it("lets an explicit lifter style win, and shows the sport suggestion as information only", () => {
+    for (const style of ["intensity", "volume"] as const) {
+      expect(suggestedTrainingStyle("boxing", 4, style)).toBe(style);
+      const got = mustSuggest({ sportId: "boxing", sportDays: 4, trainingStyle: style });
+      expect(got.trainingStyle).toBe(style);
+      expect(got.userStyle).toBe(style);
+      expect(got.sportSuggestion).toBe("intensity");
+      expect(got.styleChoice).toBe(style);
+      expect(got.draft.trainingStyle).toBe(style);
+      expect(got.styleReason).toMatch(/information only/i);
+      expect(got.styleReason).toMatch(/Boxing/);
+      expect(got.decision.inputs.userStyle).toBe(style);
+      expect(got.decision.inputs.styleChoice).toBe(style);
+      expect(got.decision.inputs.sportSuggestion).toBe("intensity");
+    }
+    const volume = mustSuggest({ sportId: "running", sportDays: 4, trainingStyle: "volume" });
+    expect(volume.volumeNote).toMatch(/soreness/i);
+    const intensity = mustSuggest({ sportId: "running", sportDays: 4, trainingStyle: "intensity" });
+    expect(intensity.volumeNote).toBeNull();
+  });
+
+  it("leaves the style unset at 1 sport day and offers intensity", () => {
+    for (const id of SPORT_IDS) {
+      expect(suggestedTrainingStyle(id, 1)).toBeNull();
+      const got = mustSuggest({ sportId: id, sportDays: 1 });
+      expect(got.trainingStyle).toBeNull();
+      expect(got.liftersChoice).toBe(true);
+      expect(got.styleChoice).toBe("lifters_choice");
+      expect(got.sportSuggestion).toBe("intensity");
+      expect(got.draft.trainingStyle ?? null).toBeNull();
+      expect(got.styleReason).toMatch(/offered/i);
+      expect(got.decision.inputs.userStyle).toBeNull();
+      expect(got.decision.inputs.styleChoice).toBe("lifters_choice");
+      expect(got.decision.inputs.trainingStyle).toBeNull();
+    }
+  });
+
+  it("suggests intensity at 2 sport days for high-recovery sports", () => {
+    expect(HIGH).toEqual(["football", "basketball", "boxing", "mma", "handball"]);
+    for (const id of HIGH) {
+      expect(suggestedTrainingStyle(id, 2)).toBe("intensity");
+      const got = mustSuggest({ sportId: id, sportDays: 2 });
+      expect(got.trainingStyle).toBe("intensity");
+      expect(got.liftersChoice).toBe(false);
+      expect(got.styleChoice).toBe("intensity");
+      expect(got.draft.trainingStyle).toBe("intensity");
+      expect(got.styleReason).toMatch(new RegExp(got.focus.sportName));
+    }
+  });
+
+  it("leaves the style unset at 2 sport days for moderate and low recovery sports", () => {
+    expect(NOT_HIGH.length).toBeGreaterThan(0);
+    for (const id of NOT_HIGH) {
+      expect(suggestedTrainingStyle(id, 2)).toBeNull();
+      const got = mustSuggest({ sportId: id, sportDays: 2 });
+      expect(got.trainingStyle).toBeNull();
+      expect(got.liftersChoice).toBe(true);
+      expect(got.styleChoice).toBe("lifters_choice");
+      expect(got.sportSuggestion).toBe("intensity");
+      expect(got.draft.trainingStyle ?? null).toBeNull();
+      expect(got.styleReason).toMatch(/offered/i);
+    }
+    expect(mustSuggest({ sportId: "running", sportDays: 2 }).trainingStyle).toBeNull();
+    expect(mustSuggest({ sportId: "tennis", sportDays: 2 }).trainingStyle).toBeNull();
+    expect(mustSuggest({ sportId: "cycling", sportDays: 2 }).trainingStyle).toBeNull();
+  });
+
+  it("suggests intensity at 3 or more sport days with a reason that names the sport", () => {
+    for (const id of SPORT_IDS) {
+      for (const days of [3, 4, 5, 6, 7] as const) {
+        const got = mustSuggest({ sportId: id, sportDays: days });
+        expect(got.trainingStyle).toBe("intensity");
+        expect(got.sportSuggestion).toBe("intensity");
+        expect(got.styleChoice).toBe("intensity");
+        expect(got.styleReason).toContain(got.focus.sportName);
+        expect(got.decision.inputs.styleReason).toBe(got.styleReason);
+        expect(got.decision.inputs.sportId).toBe(id);
+        expect(got.decision.inputs.sportDays).toBe(days);
+        expect(got.decision.inputs.recoveryTier).toBe(SPORTS[id].recoveryTier);
+      }
+    }
+    const running = mustSuggest({ sportId: "running", sportDays: 3 });
+    expect(running.styleReason).toMatch(/running economy/i);
+    expect(running.styleReason).not.toMatch(/power work is not a separate/i);
+    const boxing = mustSuggest({ sportId: "boxing", sportDays: 3 });
+    expect(boxing.styleReason).toMatch(/strength base/i);
+    expect(boxing.styleReason).toMatch(/Explosive power work is not a separate GAIN style/);
+    const swim = mustSuggest({ sportId: "swimming", sportDays: 3 });
+    expect(swim.styleReason).toMatch(/strength base/i);
+    expect(sportPowerFit("swimming")).toBe("partial");
+    expect(sportPowerFit("running")).toBe("none");
+    expect(sportPowerFit("boxing")).toBe("strength_base");
+  });
+
+  it("never suggests volume as the sport default", () => {
+    for (const id of SPORT_IDS) {
+      for (const days of DAYS) {
+        const plan = sportStylePlan(id, days, "en");
+        expect(plan.sportSuggestion).toBe("intensity");
+        expect(plan.sportSuggestion).not.toBe("volume");
+        if (plan.appliedStyle && plan.userStyle == null) expect(plan.appliedStyle).toBe("intensity");
+        const got = mustSuggest({ sportId: id, sportDays: days });
+        expect(got.sportSuggestion).toBe("intensity");
+        if (got.userStyle == null && got.trainingStyle != null) expect(got.trainingStyle).toBe("intensity");
+      }
+    }
+  });
+
+  it("suggests intensity for boxing four days a week, with a boxing reason, without changing lifting days", () => {
+    const got = mustSuggest({ sportId: "boxing", sportDays: 4 });
+    expect(got.trainingStyle).toBe("intensity");
+    expect(got.liftingDays).toBe(suggestedLiftingDays("boxing", 4));
+    expect(got.split).toBe("full_body_ab");
+    expect(got.styleReason).toMatch(/Boxing/);
+    expect(got.styleReason).toMatch(/punching power|strength base/i);
+    expect(got.decision.inputs.styleChoice).toBe("intensity");
+    expect(got.decision.appliedWithoutTap).toBe(false);
+    const ar = mustSuggest({ sportId: "boxing", sportDays: 4, lang: "ar" });
+    expect(ar.styleReason).toMatch(AR);
+    expect(ar.styleReason).toMatch(/الملاكمة/);
+    expect(ar.liftingDays).toBe(got.liftingDays);
   });
 });
 

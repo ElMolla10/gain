@@ -68,6 +68,9 @@ describe("sport program UI wiring", () => {
     expect(plan).toMatch(/SportProgram/);
     const screen = read("src/screens/SportProgramScreen.tsx");
     expect(screen).toMatch(/suggestSportProgram/);
+    expect(screen).toMatch(/sportStylePlan/);
+    expect(screen).toMatch(/sport\.style\.title/);
+    expect(screen).toMatch(/chooseStyle/);
     expect(screen).toMatch(/SPORT_DAY_CHOICES/);
     expect(screen).toMatch(/activate: false/);
     expect(screen).toMatch(/createProgramme/);

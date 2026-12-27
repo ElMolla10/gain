@@ -33,7 +33,7 @@ import {
 export { SPORT_IDS, SPORTS, isSportDays, isSportId } from "./sportCatalog";
 export type { RecoveryTier, SportDays, SportFocusMuscle, SportId, SportProfile } from "./sportCatalog";
 
-export const SPORT_PROGRAM_RULE_VERSION = "sport-program-v1";
+export const SPORT_PROGRAM_RULE_VERSION = "sport-program-v2";
 
 export type MuscleFocusMode = "sport" | "custom";
 export type SeasonHint = "off" | "in";
@@ -69,11 +69,107 @@ export function inferredSeason(sportDays: SportDays): SeasonHint {
   return sportDays <= 2 ? "off" : "in";
 }
 
-export function suggestedTrainingStyle(tier: RecoveryTier, sportDays: SportDays, userStyle?: TrainingStyle | null): TrainingStyle {
-  if (userStyle === "volume" || userStyle === "intensity") return userStyle;
-  if (sportDays >= 3) return "intensity";
-  if (sportDays === 2 && tier === "high") return "intensity";
-  return "intensity";
+/** Sport performance suggestion. Never volume: the 15 sports map to heavy, low-rep strength. */
+export const SPORT_STYLE_SUGGESTION: TrainingStyle = "intensity";
+
+export type SportStyleChoice = TrainingStyle | "lifters_choice";
+export type SportPowerFit = "none" | "partial" | "strength_base";
+
+export interface SportStylePlan {
+  sportId: SportId;
+  recoveryTier: RecoveryTier;
+  sportDays: SportDays;
+  userStyle: TrainingStyle | null;
+  /** Style stamped onto the draft preview. Null leaves the stored prescription as written. */
+  appliedStyle: TrainingStyle | null;
+  /** Always intensity when a sport style is named. Never volume. */
+  sportSuggestion: TrainingStyle;
+  /** True when the sport rule does not stamp a style onto the draft. */
+  liftersChoice: boolean;
+  styleChoice: SportStyleChoice;
+  powerFit: SportPowerFit;
+  reason: string;
+}
+
+const STYLE_REASON_KEY: Record<SportId, StringKey> = {
+  football: "sport.style.reason.football",
+  cricket: "sport.style.reason.cricket",
+  basketball: "sport.style.reason.basketball",
+  tennis: "sport.style.reason.tennis",
+  volleyball: "sport.style.reason.volleyball",
+  table_tennis: "sport.style.reason.table_tennis",
+  badminton: "sport.style.reason.badminton",
+  running: "sport.style.reason.running",
+  swimming: "sport.style.reason.swimming",
+  cycling: "sport.style.reason.cycling",
+  boxing: "sport.style.reason.boxing",
+  mma: "sport.style.reason.mma",
+  handball: "sport.style.reason.handball",
+  padel: "sport.style.reason.padel",
+  squash: "sport.style.reason.squash",
+};
+
+/** Running and cycling are good intensity fits. Swimming is partial. Every other sport needs the strength-base / power note. */
+export function sportPowerFit(sportId: SportId): SportPowerFit {
+  if (sportId === "running" || sportId === "cycling") return "none";
+  if (sportId === "swimming") return "partial";
+  return "strength_base";
+}
+
+/** True when the sport rule stamps intensity. 1 day never does; 2 days only for high-recovery sports. */
+export function sportStampsIntensity(sportId: SportId, sportDays: SportDays): boolean {
+  if (sportDays >= 3) return true;
+  if (sportDays === 2 && SPORTS[sportId].recoveryTier === "high") return true;
+  return false;
+}
+
+function parseUserStyle(userStyle?: TrainingStyle | null): TrainingStyle | null {
+  return userStyle === "volume" || userStyle === "intensity" ? userStyle : null;
+}
+
+/**
+ * Deterministic gym-style rule for a declared sport.
+ * A lifter's explicit intensity or volume always wins. Otherwise 1 sport day, and 2 days for
+ * moderate/low recovery, leave the style unset. High-recovery 2-day sports and every 3+ day
+ * sport suggest intensity. Volume is never the sport default.
+ */
+export function suggestedTrainingStyle(sportId: SportId, sportDays: SportDays, userStyle?: TrainingStyle | null): TrainingStyle | null {
+  const chosen = parseUserStyle(userStyle);
+  if (chosen) return chosen;
+  return sportStampsIntensity(sportId, sportDays) ? SPORT_STYLE_SUGGESTION : null;
+}
+
+export function sportStylePlan(
+  sportId: SportId,
+  sportDays: SportDays,
+  lang: Lang,
+  userStyle?: TrainingStyle | null,
+): SportStylePlan {
+  const sport = SPORTS[sportId];
+  const chosen = parseUserStyle(userStyle);
+  const stamps = sportStampsIntensity(sportId, sportDays);
+  const appliedStyle = suggestedTrainingStyle(sportId, sportDays, chosen);
+  const liftersChoice = chosen == null && !stamps;
+  const sportName = translate(lang, `sport.name.${sportId}` as StringKey);
+  const sportReason = translate(lang, STYLE_REASON_KEY[sportId], { sport: sportName });
+  let reason = sportReason;
+  if (chosen) {
+    reason = `${translate(lang, "sport.style.infoOnly")} ${sportReason}`;
+  } else if (liftersChoice) {
+    reason = `${translate(lang, "sport.style.offer", { sport: sportName })} ${sportReason}`;
+  }
+  return {
+    sportId,
+    recoveryTier: sport.recoveryTier,
+    sportDays,
+    userStyle: chosen,
+    appliedStyle,
+    sportSuggestion: SPORT_STYLE_SUGGESTION,
+    liftersChoice,
+    styleChoice: chosen ?? (stamps ? SPORT_STYLE_SUGGESTION : "lifters_choice"),
+    powerFit: sportPowerFit(sportId),
+    reason,
+  };
 }
 
 export function sessionMinutesFor(sportDays: SportDays): number {
@@ -127,7 +223,11 @@ export interface SportDecisionInputs {
   season: SeasonHint;
   split: SplitId;
   volumeBudget: number;
-  trainingStyle: TrainingStyle;
+  trainingStyle: TrainingStyle | null;
+  userStyle: TrainingStyle | null;
+  sportSuggestion: TrainingStyle;
+  styleChoice: SportStyleChoice;
+  styleReason: string;
   muscleFocus: MuscleFocusMode;
   aestheticMuscle: LibraryGroup | null;
   priorities: MusclePriorities;
@@ -143,13 +243,18 @@ export interface SportProgramSuggestion {
   split: SplitId;
   season: SeasonHint;
   volumeBudget: number;
-  trainingStyle: TrainingStyle;
+  trainingStyle: TrainingStyle | null;
+  userStyle: TrainingStyle | null;
+  sportSuggestion: TrainingStyle;
+  styleChoice: SportStyleChoice;
+  liftersChoice: boolean;
   sessionMinutes: number;
   muscleFocus: MuscleFocusMode;
   priorities: MusclePriorities;
   focus: SportFocusOffer;
   reason: string;
   styleNote: string | null;
+  styleReason: string;
   volumeNote: string | null;
   acceptNote: string;
   decision: {
@@ -487,7 +592,8 @@ export function suggestSportProgram(input: SportProgramInput, lib: LibraryLookup
   const split = splitFor(sport, liftingDays);
   const budget = volumeBudget(sport.recoveryTier, sportDays);
   const season = inferredSeason(sportDays);
-  const style = suggestedTrainingStyle(sport.recoveryTier, sportDays, input.trainingStyle ?? null);
+  const stylePlan = sportStylePlan(sport.id, sportDays, input.lang, input.trainingStyle ?? null);
+  const style = stylePlan.appliedStyle;
   const minutes = sessionMinutesFor(sportDays);
   const equipmentList = input.equipment && input.equipment.length > 0 ? input.equipment : [...GYM_EQUIPMENT];
   const equipment = new Set(equipmentList);
@@ -532,6 +638,10 @@ export function suggestSportProgram(input: SportProgramInput, lib: LibraryLookup
     split,
     volumeBudget: budget,
     trainingStyle: style,
+    userStyle: stylePlan.userStyle,
+    sportSuggestion: stylePlan.sportSuggestion,
+    styleChoice: stylePlan.styleChoice,
+    styleReason: stylePlan.reason,
     muscleFocus,
     aestheticMuscle: muscleFocus === "sport" ? (input.aestheticMuscle ?? null) : null,
     priorities,
@@ -547,13 +657,18 @@ export function suggestSportProgram(input: SportProgramInput, lib: LibraryLookup
     season,
     volumeBudget: budget,
     trainingStyle: style,
+    userStyle: stylePlan.userStyle,
+    sportSuggestion: stylePlan.sportSuggestion,
+    styleChoice: stylePlan.styleChoice,
+    liftersChoice: stylePlan.liftersChoice,
     sessionMinutes: minutes,
     muscleFocus,
     priorities,
     focus,
     reason,
-    styleNote: sportDays >= 3 ? translate(input.lang, "sport.suggest.style") : null,
-    volumeNote: style === "volume" && sportDays >= 3 ? translate(input.lang, "sport.suggest.volumeNote") : null,
+    styleNote: stylePlan.reason,
+    styleReason: stylePlan.reason,
+    volumeNote: stylePlan.userStyle === "volume" && sportDays >= 3 ? translate(input.lang, "sport.suggest.volumeNote") : null,
     acceptNote: translate(input.lang, "sport.suggest.accept"),
     decision: {
       ruleVersion: SPORT_PROGRAM_RULE_VERSION,

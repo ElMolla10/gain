@@ -14,8 +14,7 @@ import { markGoalLift } from "../logic/onboarding";
 import { countKey } from "../logic/achievementCopy";
 import { activeTemplates } from "../buildConfig";
 import { TemplateBrowser } from "../components/TemplateBrowser";
-import { InspiredSplitsList } from "../components/InspiredSplitsList";
-import { INSPIRED_SPLITS, inspiredName, inspiredToDraft, type InspiredSplit } from "../logic/inspiredSplitCopy";
+import { InspiredDoorway } from "../components/inspired/InspiredDoorway";
 import { instantiateTemplate, type Template } from "../logic/templates";
 import { useSheetAction } from "../hooks/useSheetAction";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
@@ -52,7 +51,7 @@ export function ProgrammeSwitchScreen() {
   const { programmes, splitLibrary, savedOneOffs, repos, onboarding, workout } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
-  const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate" | "Workout" | "OneOffEdit", params?: { programmeId?: string; saveToLibrary?: boolean; dayId?: string; oneOffId?: string }) => void }>();
+  const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate" | "Workout" | "OneOffEdit" | "InspiredAthletes", params?: { programmeId?: string; saveToLibrary?: boolean; dayId?: string; oneOffId?: string }) => void }>();
   const [list, setList] = useState<ProgrammeInfo[] | null>(null);
   const [library, setLibrary] = useState<SplitLibrary>({ folders: [], folderOf: {} });
   const [oneOffs, setOneOffs] = useState<SavedOneOff[]>([]);
@@ -60,8 +59,6 @@ export function ProgrammeSwitchScreen() {
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [inspiredOpen, setInspiredOpen] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [folderMenuFor, setFolderMenuFor] = useState<string | null>(null);
   const [oneOffMenuFor, setOneOffMenuFor] = useState<string | null>(null);
@@ -134,28 +131,6 @@ export function ProgrammeSwitchScreen() {
       ceilingFor: (key) => ceilingForName(lib.find((e) => e.seedKey === key)?.nameEn ?? key, ceilings),
     });
     await programmes.createProgramme(goalExerciseId ? markGoalLift(draft, goalExerciseId) : draft, { activate: true });
-  }
-
-  /** Saves a copy of an inspired split into the lifter's splits. Never activates it, so the current split stays current. */
-  async function addInspired(s: InspiredSplit) {
-    if (busy) return;
-    setBusy(true);
-    setMessage(null);
-    setSaved(null);
-    try {
-      const [seedKeys, ceilings, exercises] = await Promise.all([programmes.seedKeyMap(), repos.getRepCeilingDefaults(), programmes.listExercises()]);
-      const draft = inspiredToDraft(s, { byKey: seedKeys }, {
-        lang,
-        ceilingFor: (key) => ceilingForName(exercises.find((e) => e.seedKey === key)?.nameEn ?? key, ceilings),
-      });
-      await programmes.createProgramme(draft, { activate: false });
-      setSaved(t("insp.added", { name: inspiredName(s, lang) }));
-      await reload();
-    } catch {
-      setMessage(t("insp.error"));
-    } finally {
-      setBusy(false);
-    }
   }
 
   function openName(sheet: NameSheet) {
@@ -405,13 +380,7 @@ export function ProgrammeSwitchScreen() {
         </View>
       ) : null}
 
-      <QuietAction label={t("insp.section")} expanded={inspiredOpen} onPress={() => setInspiredOpen(!inspiredOpen)} />
-      {inspiredOpen ? (
-        <View style={{ gap: space.sm }}>
-          {saved ? <Notice kind="info">{saved}</Notice> : null}
-          <InspiredSplitsList splits={INSPIRED_SPLITS} disabled={busy} onAdd={(s) => void addInspired(s)} />
-        </View>
-      ) : null}
+      <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
       <ArDraftNote />
 
       {/* Split menu: Rename, Duplicate, Delete, Move to folder. */}

@@ -146,7 +146,7 @@ describe("inspired splits: extras added after the 12", () => {
 
 describe("inspired splits: opening a split shows its exercises", () => {
   it("lists each session's exercises with sets and reps", () => {
-    const src = readFileSync(join(__dirname, "../src/components/InspiredSplitsList.tsx"), "utf8");
+    const src = readFileSync(join(__dirname, "../src/components/inspired/AthletePage.tsx"), "utf8");
     expect(src).toMatch(/d\.exercises\.map\(/);
     expect(src).toMatch(/insp\.setsReps/);
     expect(src).toMatch(/CATALOG_BY_KEY/);

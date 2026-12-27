@@ -79,6 +79,8 @@ import { SaveWorkoutDayScreen } from "./src/screens/SaveWorkoutDayScreen";
 import { SessionDetailScreen } from "./src/screens/SessionDetailScreen";
 import { ProgrammeEditScreen } from "./src/screens/ProgrammeEditScreen";
 import { ProgrammeSwitchScreen } from "./src/screens/ProgrammeSwitchScreen";
+import { InspiredAthletesScreen } from "./src/screens/InspiredAthletesScreen";
+import { InspiredAthleteScreen } from "./src/screens/InspiredAthleteScreen";
 import { ProgrammeScreen } from "./src/screens/ProgrammeScreen";
 import { ProgrammeExposureScreen } from "./src/screens/ProgrammeMoreScreens";
 import { StoppedSuggestionsScreen } from "./src/screens/StoppedSuggestionsScreen";
@@ -208,6 +210,8 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
           <Stack.Screen name="ProgrammeEdit" component={ProgrammeEditScreen} options={{ title: t("prog.edit.title") }} />
           <Stack.Screen name="ProgrammeExposure" component={ProgrammeExposureScreen} options={{ title: t("prog.exposure.title") }} />
           <Stack.Screen name="ProgrammeSwitch" component={ProgrammeSwitchScreen} options={{ title: t("prog.switch.title") }} />
+          <Stack.Screen name="InspiredAthletes" component={InspiredAthletesScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="InspiredAthlete" component={InspiredAthleteScreen} options={{ headerShown: false }} />
           <Stack.Screen name="Setup" component={SetupRoute} options={{ title: t("ob.welcome") }} />
           <Stack.Screen name="Import" component={ImportScreen} options={{ title: t("import.title") }} />
           <Stack.Screen name="Goals" component={GoalsScreen} options={{ title: t("goals.title") }} />

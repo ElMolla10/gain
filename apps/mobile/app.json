@@ -60,7 +60,28 @@
             "./assets/fonts/IBMPlexSans_700Bold.ttf",
             "./assets/fonts/IBMPlexSansArabic_400Regular.ttf",
             "./assets/fonts/IBMPlexSansArabic_600SemiBold.ttf",
-            "./assets/fonts/IBMPlexSansArabic_700Bold.ttf"
+            "./assets/fonts/IBMPlexSansArabic_700Bold.ttf",
+            "./assets/fonts/Anton-Regular.ttf",
+            "./assets/fonts/Fraunces-Bold.ttf",
+            "./assets/fonts/CormorantGaramond-Bold.ttf",
+            "./assets/fonts/IBMPlexMono-Regular.ttf",
+            "./assets/fonts/IBMPlexMono-SemiBold.ttf",
+            "./assets/fonts/BigShouldersDisplay-Bold.ttf",
+            "./assets/fonts/Cinzel-Bold.ttf",
+            "./assets/fonts/PlayfairDisplay-Bold.ttf",
+            "./assets/fonts/SpaceMono-Bold.ttf",
+            "./assets/fonts/Syne-Bold.ttf",
+            "./assets/fonts/Unbounded-Bold.ttf",
+            "./assets/fonts/CinzelDecorative-Bold.ttf",
+            "./assets/fonts/DMSerifDisplay-Regular.ttf",
+            "./assets/fonts/ChakraPetch-Bold.ttf",
+            "./assets/fonts/JetBrainsMono-SemiBold.ttf",
+            "./assets/fonts/Oswald-Bold.ttf",
+            "./assets/fonts/Teko-Bold.ttf",
+            "./assets/fonts/AbrilFatface-Regular.ttf",
+            "./assets/fonts/Lalezar-Regular.ttf",
+            "./assets/fonts/ElMessiri-Bold.ttf",
+            "./assets/fonts/Cairo-Bold.ttf"
           ]
         }
       ]

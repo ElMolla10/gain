@@ -1,5 +1,6 @@
+import type { EquipmentType } from "@gain/engine";
 import { useFocusEffect, useNavigation, usePreventRemove, useRoute, type NavigationAction } from "@react-navigation/native";
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Alert, View } from "react-native";
 import { useServices } from "../AppContext";
 import { ExercisePicker } from "../components/ExercisePicker";
@@ -17,6 +18,7 @@ import {
   swapOneOffExercise,
   type SingleWorkoutPlan,
 } from "../logic/singleWorkout";
+import { rankSimilarExercises } from "../logic/substitutions";
 import { space, type as ty, usePalette } from "../theme";
 import { AppText, ArDraftNote, BigButton, Card, IconButton, LoadingState, Notice, QuietAction, Screen, Stepper } from "../ui";
 
@@ -25,7 +27,7 @@ import { AppText, ArDraftNote, BigButton, Card, IconButton, LoadingState, Notice
  * Nothing here starts a session, writes history, or changes the current split.
  */
 export function OneOffEditScreen() {
-  const { programmes, savedOneOffs } = useServices();
+  const { programmes, savedOneOffs, repos } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
   const nav = useNavigation<{ goBack: () => void; dispatch: (action: NavigationAction) => void }>();
@@ -34,6 +36,7 @@ export function OneOffEditScreen() {
   const [plan, setPlan] = useState<SingleWorkoutPlan | null>(null);
   const [initial, setInitial] = useState<SingleWorkoutPlan | null>(null);
   const [library, setLibrary] = useState<LibraryExercise[]>([]);
+  const [gymEquipment, setGymEquipment] = useState<EquipmentType[]>([]);
   const [pick, setPick] = useState<"add" | { swap: number } | null>(null);
   const [reorderOpen, setReorderOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -42,15 +45,20 @@ export function OneOffEditScreen() {
   const saved = useRef(false);
 
   const load = useCallback(async () => {
-    const [lib, got] = await Promise.all([programmes.listExercises(), params.oneOffId ? savedOneOffs.get(params.oneOffId) : Promise.resolve(null)]);
+    const [lib, got, gymId] = await Promise.all([
+      programmes.listExercises(),
+      params.oneOffId ? savedOneOffs.get(params.oneOffId) : Promise.resolve(null),
+      repos.getActiveGymId(),
+    ]);
     setLibrary(lib);
+    setGymEquipment(gymId ? (await repos.loadGymFingerprint(gymId)).loads.map((l) => l.equipment) : []);
     setRow((cur) => cur ?? got);
     if (got) {
       setPlan((cur) => cur ?? got.plan);
       setInitial((cur) => cur ?? got.plan);
     }
     setReady(true);
-  }, [programmes, savedOneOffs, params.oneOffId]);
+  }, [programmes, savedOneOffs, repos, params.oneOffId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -71,6 +79,19 @@ export function OneOffEditScreen() {
     const ex = library.find((e) => e.id === id);
     return ex ? exerciseLabels(ex, lang).primary : id;
   };
+
+  const taken = plan?.exercises.map((e) => e.exerciseId) ?? [];
+  const swapping = pick && pick !== "add" && plan ? plan.exercises[pick.swap] : undefined;
+  const swappingLib = swapping ? library.find((e) => e.id === swapping.exerciseId) : undefined;
+  const ranked = useMemo(() => {
+    if (!swappingLib) return undefined;
+    return rankSimilarExercises({
+      current: swappingLib,
+      library,
+      gymEquipment,
+      exclude: taken,
+    });
+  }, [swappingLib, library, gymEquipment, plan]);
 
   async function save() {
     if (!row || !plan || busy) return;
@@ -100,8 +121,6 @@ export function OneOffEditScreen() {
       </Screen>
     );
   }
-
-  const taken = plan.exercises.map((e) => e.exerciseId);
 
   return (
     <Screen footer={<BigButton label={t("single.editSave")} disabled={busy} onPress={() => void save()} />}>
@@ -135,8 +154,9 @@ export function OneOffEditScreen() {
       <ExercisePicker
         visible={pick !== null}
         exercises={library}
-        exclude={pick && pick !== "add" ? taken.filter((_, i) => i !== pick.swap) : taken}
+        exclude={taken}
         title={pick === "add" ? t("prog.ex.add") : t("single.editSwap")}
+        ranked={ranked}
         onClose={() => setPick(null)}
         onPick={(id) => {
           if (pick === "add") setPlan(addOneOffExercise(plan, id));

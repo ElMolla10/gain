@@ -10,7 +10,7 @@ import { computeExposure } from "../logic/exposure";
 import {
   addDay, addExercise, reorderDays, newExerciseFor, removeDay, removeExercise, renameDay, renameProgramme, reorderExercises, swapExercise, updateExercise, type ProgrammeDraft,
 } from "../logic/programmeDraft";
-import { substitutionCandidates } from "../logic/substitutions";
+import { rankSimilarExercises, substitutionCandidates } from "../logic/substitutions";
 import { space, type as ty, usePalette } from "../theme";
 import { AppText, BigButton, Card, Chip, Field, IconButton, QuietAction, Stepper } from "../ui";
 import { EffectView, ExposureView } from "./ExposureView";
@@ -83,6 +83,19 @@ export function ProgrammeEditorView(props: {
       exclude: dayIds,
     }).slice(0, 8);
   }, [swapFor, props.gymEquipment, props.library, d, byId]);
+  const swapPickRanked = useMemo(() => {
+    if (!swapPick) return undefined;
+    const curId = d.days[swapPick.day]?.exercises[swapPick.index]?.exerciseId;
+    const cur = curId ? byId.get(curId) : undefined;
+    if (!cur) return undefined;
+    const dayIds = d.days[swapPick.day]?.exercises.map((x) => x.exerciseId) ?? [];
+    return rankSimilarExercises({
+      current: cur,
+      library: props.library,
+      gymEquipment: props.gymEquipment ?? [],
+      exclude: dayIds,
+    });
+  }, [swapPick, props.gymEquipment, props.library, d, byId]);
 
   const confirmRemoveExercise = (dayIndex: number, exerciseIndex: number) => {
     const exercise = d.days[dayIndex]?.exercises[exerciseIndex];
@@ -349,6 +362,7 @@ export function ProgrammeEditorView(props: {
         visible={swapPick !== null}
         exercises={props.library}
         exclude={swapPick !== null ? d.days[swapPick.day]?.exercises.map((e) => e.exerciseId) : []}
+        ranked={swapPickRanked}
         onClose={() => setSwapPick(null)}
         onCreate={async (input) => {
           const id = await props.onCreateExercise(input);

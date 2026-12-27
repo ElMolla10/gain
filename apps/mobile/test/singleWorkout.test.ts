@@ -208,6 +208,8 @@ describe("single workout UI copy and placement", () => {
     expect(edit).toContain("removeOneOffExercise");
     expect(edit).toContain("setOneOffSets");
     expect(edit).toContain("reorderOneOffExercises");
+    expect(edit).toContain("rankSimilarExercises");
+    expect(edit).toContain("ranked={ranked}");
   });
 
   it("has English and Arabic strings", () => {

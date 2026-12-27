@@ -54,6 +54,8 @@ describe("compact Edit Program exercise rows", () => {
     expect(editor).toContain("updateExercise(d, di, ei");
     expect(editor).toContain("<ExerciseReorderModal");
     expect(editor).toContain("<ExercisePicker");
+    expect(editor).toContain("rankSimilarExercises");
+    expect(editor).toContain("ranked={swapPickRanked}");
   });
 
   it("has English and Arabic disclosure instructions", () => {

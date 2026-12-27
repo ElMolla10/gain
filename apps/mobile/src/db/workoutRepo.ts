@@ -328,7 +328,8 @@ export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (se
       let started = plan;
       if (savedOneOffId) {
         const savedStyle = await styles.styleForSavedOneOff(savedOneOffId);
-        if (savedStyle) started = applyStyleToPlan(plan, savedStyle);
+        // Keep the saved plan's sets and reps so a pre-start edit is what the session uses.
+        if (savedStyle) started = { ...plan, style: savedStyle, styleChosen: true };
       }
       for (const ex of started.exercises) {
         await addExercise(id, ex.exerciseId);

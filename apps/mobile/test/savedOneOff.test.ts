@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LATEST_VERSION, MIGRATIONS, migrate } from "../src/db/migrations";
-import { generateSingleWorkout, usesVolumeStyleLoads, type SingleWorkoutPlan } from "../src/logic/singleWorkout";
+import { addOneOffExercise, generateSingleWorkout, removeOneOffExercise, reorderOneOffExercises, setOneOffSets, STYLE_SCHEME, swapOneOffExercise, usesVolumeStyleLoads, type SingleWorkoutPlan } from "../src/logic/singleWorkout";
 import { copyAtVersion } from "./realData";
 import { freshDb } from "./helpers";
 
@@ -214,6 +214,80 @@ describe("finished single workouts update One-Offs when the session was changed"
     expect(await s.workout.discardEmptySession(started.sessionId)).toBe(true);
     expect(await s.saved.list()).toEqual([]);
     expect(await s.workout.getOpenSession()).toBeNull();
+  });
+});
+
+describe("edit a saved one-off before starting it", () => {
+  it("saves swap, sets, add, remove and reorder on that saved one-off without starting a session", async () => {
+    const s = await setup();
+    const beforeActive = await s.programmes.getActive();
+    const beforeNext = (await s.repos.getNextDay())!;
+    const plan = planOf(s, { tired: false });
+    const row = await s.saved.save(plan, "Edit me", "One-Offs");
+    const swapTo = s.lib.find((e) => e.measure === "reps" && !plan.exercises.some((rx) => rx.exerciseId === e.id) && s.equipment.includes(e.equipment))!;
+    const extra = s.lib.find((e) => e.measure === "reps" && e.id !== swapTo.id && !plan.exercises.some((rx) => rx.exerciseId === e.id) && s.equipment.includes(e.equipment))!;
+
+    let edited = swapOneOffExercise(plan, 0, swapTo.id);
+    edited = setOneOffSets(edited, 0, 2);
+    edited = addOneOffExercise(edited, extra.id);
+    edited = removeOneOffExercise(edited, 1);
+    edited = reorderOneOffExercises(edited, [...edited.exercises.map((e) => e.exerciseId)].reverse());
+    await s.saved.updatePlan(row.id, edited);
+
+    expect(await s.workout.getOpenSession()).toBeNull();
+    expect(await s.db.all("SELECT id FROM session WHERE deleted_at IS NULL")).toEqual([]);
+    const kept = (await s.saved.get(row.id))!;
+    expect(kept.name).toBe("Edit me");
+    expect(kept.folderId).toBe(row.folderId);
+    expect(kept.plan.exercises).toEqual(edited.exercises);
+    expect(kept.plan.mode).toBe(plan.mode);
+    expect(kept.plan.style).toBe(plan.style);
+    expect((await s.programmes.getActive())?.programmeId).toBe(beforeActive?.programmeId);
+    expect((await s.repos.getNextDay())!.day.id).toBe(beforeNext.day.id);
+  });
+
+  it("starts the edited saved one-off with the edited exercises and sets", async () => {
+    const s = await setup();
+    const plan = planOf(s, { tired: false });
+    const row = await s.saved.save(plan, "Start edited", "One-Offs");
+    const swapTo = s.lib.find((e) => e.measure === "reps" && !plan.exercises.some((rx) => rx.exerciseId === e.id) && s.equipment.includes(e.equipment))!;
+    const edited = setOneOffSets(swapOneOffExercise(plan, 0, swapTo.id), 0, 2);
+    await s.saved.updatePlan(row.id, edited);
+
+    const loaded = (await s.saved.get(row.id))!;
+    expect(loaded.plan.exercises[0]).toMatchObject({ exerciseId: swapTo.id, sets: 2 });
+    const started = await s.workout.startSingleWorkout(s.gymId, loaded.plan, loaded.id);
+    expect(started.resumed).toBe(false);
+    const state = await s.workout.listExerciseState(started.sessionId);
+    expect(state.map((x) => x.slot).sort()).toEqual(edited.exercises.map((e) => e.exerciseId).sort());
+    expect(state.find((x) => x.slot === swapTo.id)?.setCap).toBe(2);
+    expect(await s.workout.getSingleWorkoutPlan(started.sessionId)).toEqual(edited);
+    expect(await s.workout.isSingleWorkoutDay(started.dayId)).toBe(true);
+    expect(await s.workout.effectiveTrainingStyle(started.sessionId, started.dayId)).toBe("volume");
+  });
+
+  it("adds a new exercise with the saved one-off's current training-style scheme", async () => {
+    const s = await setup();
+    const plan = planOf(s, { tired: false, style: "intensity" });
+    const extra = s.lib.find((e) => e.measure === "reps" && !plan.exercises.some((rx) => rx.exerciseId === e.id) && s.equipment.includes(e.equipment))!;
+    const added = addOneOffExercise(plan, extra.id);
+    expect(added.exercises.at(-1)).toMatchObject({ exerciseId: extra.id, ...STYLE_SCHEME.intensity });
+    const volume = await s.saved.setTrainingStyle((await s.saved.save(plan, "Style add", "One-Offs")).id, "volume");
+    expect(addOneOffExercise(volume.plan, extra.id).exercises.at(-1)).toMatchObject({ exerciseId: extra.id, ...STYLE_SCHEME.volume });
+  });
+
+  it("rewrites an untouched older 4 × 10–12 volume one-off to 3 × 8–10 and keeps a custom set count", async () => {
+    const s = await setup();
+    const plan = planOf(s, { tired: false });
+    const row = await s.saved.save(plan, "Old volume", "One-Offs");
+    const stale = {
+      ...plan,
+      exercises: plan.exercises.map((e, i) => ({ ...e, sets: i === 0 ? 2 : 4, repMin: 10, repMax: 12 })),
+    };
+    await s.saved.updatePlan(row.id, stale);
+    const loaded = (await s.saved.get(row.id))!;
+    expect(loaded.plan.exercises[0]).toMatchObject({ sets: 2, repMin: 10, repMax: 12 });
+    expect(loaded.plan.exercises.slice(1).every((e) => e.sets === 3 && e.repMin === 8 && e.repMax === 10)).toBe(true);
   });
 });
 

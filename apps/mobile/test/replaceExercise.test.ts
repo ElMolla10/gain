@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CATALOG } from "../src/db/libraryDraft";
+import { measureOfKey } from "../src/db/library/measures";
 import type { LibraryExercise } from "../src/db/programmeRepo";
 import { ExerciseAlreadyInWorkout } from "../src/db/workoutRepo";
+import { metaOf } from "../src/logic/exerciseSearch";
 import { orderSlots } from "../src/logic/superset";
 import { rankForAdding, rankSimilarExercises } from "../src/logic/substitutions";
 import { freshDb } from "./helpers";
@@ -54,6 +57,61 @@ describe("similar exercises for the Replace picker", () => {
     const ranked = rankForAdding({ today: [bench], library, gymEquipment: ["barbell", "dumbbell", "cable"], exclude: ["bench"] });
     expect(ids(ranked).slice(0, 2)).toEqual(["cable_fly", "db_bench"]);
     expect(ranked.map((r) => r.similar)).toEqual([true, true, true, false, false, false]);
+  });
+});
+
+describe("Most similar stand-ins across the shipped library", () => {
+  const FULL_GYM: LibraryExercise["equipment"][] = ["dumbbell", "barbell", "plate", "cable", "machine", "assisted"];
+  const catalog: LibraryExercise[] = CATALOG.map((e) => ({
+    id: e.key, seedKey: e.key, nameEn: e.en, nameAr: e.ar, aliasesAr: e.aliasesAr,
+    pattern: e.pattern, equipment: e.equipment, setup: e.setup, measure: measureOfKey(e.key), isCustom: false,
+  }));
+  const byKey = new Map(catalog.map((e) => [e.seedKey!, e]));
+  const mostSimilar = (key: string, gym: LibraryExercise["equipment"][] = FULL_GYM) => {
+    const current = byKey.get(key)!;
+    return rankSimilarExercises({ current, library: catalog, gymEquipment: gym })
+      .filter((r) => r.similar && r.inGym)
+      .slice(0, 8);
+  };
+  const names = (key: string, gym?: LibraryExercise["equipment"][]) => mostSimilar(key, gym).map((r) => r.ex.nameEn);
+
+  it("ranks a close variation on other available equipment above a different movement on the same gear", () => {
+    const hammers = names("cable_rope_hammer_curl");
+    expect(hammers).toEqual(expect.arrayContaining([
+      "Hammer Curl (Cable)", "Hammer Curl", "Incline Hammer Curl (Dumbbell)", "Seated Hammer Curl (Dumbbell)", "Cross Body Hammer Curl",
+    ]));
+    expect(hammers.filter((n) => /hammer/i.test(n)).length).toBeGreaterThanOrEqual(4);
+    expect(new Set(mostSimilar("cable_rope_hammer_curl").map((r) => r.ex.equipment)).size).toBeGreaterThan(1);
+
+    expect(names("bench_press")).toEqual(expect.arrayContaining(["Dumbbell Bench Press", "Bench Press (Smith Machine)"]));
+    expect(names("lat_pulldown")).toEqual(expect.arrayContaining(["Lat Pulldown (Machine)", "Lat Pulldown (Plate Loaded)"]));
+    expect(names("romanian_deadlift")).toEqual(expect.arrayContaining(["Dumbbell Romanian Deadlift", "Romanian Deadlift (Smith Machine)"]));
+    expect(names("cable_fly")).toEqual(expect.arrayContaining(["Chest Fly (Dumbbell)", "Pec Deck (machine fly)"]));
+    expect(names("preacher_curl_cable")).toEqual(expect.arrayContaining(["Preacher Curl (Dumbbell)", "Preacher Curl (Barbell)", "Preacher Curl (Machine)"]));
+    expect(names("back_squat")).toEqual(expect.arrayContaining(["Squat (Smith Machine)", "Squat (Machine)"]));
+    expect(names("hack_squat")).toEqual(expect.arrayContaining(["Hack Squat (Barbell)", "Hack Squat (Smith Machine)"]));
+    expect(names("triceps_pushdown")).toEqual(expect.arrayContaining(["Triceps Rope Pushdown", "Triceps Pushdown (Band)"]));
+    expect(names("lateral_raise_db")).toEqual(expect.arrayContaining(["Cable Lateral Raise", "Lateral Raise (Machine)"]));
+    expect(names("leg_curl")).toEqual(expect.arrayContaining(["Leg Curl (Dumbbell)", "Standing Leg Curl (Cable)"]));
+    expect(names("skullcrusher")).toEqual(expect.arrayContaining(["Skullcrusher (Barbell)", "Skullcrusher (Dumbbell)"]));
+  });
+
+  it("keeps a closer dumbbell stand-in out of Most similar when the gym has no dumbbells, and never hides the rest of the library", () => {
+    const noDb: LibraryExercise["equipment"][] = ["barbell", "plate", "cable", "machine", "assisted"];
+    const top = names("cable_rope_hammer_curl", noDb);
+    expect(top.some((n) => /hammer curl/i.test(n) && !/cable/i.test(n))).toBe(false);
+    expect(top).toContain("Hammer Curl (Cable)");
+    const ranked = rankSimilarExercises({ current: byKey.get("cable_rope_hammer_curl")!, library: catalog, gymEquipment: noDb });
+    expect(ranked).toHaveLength(catalog.length - 1);
+    expect(ranked.find((r) => r.ex.seedKey === "hammer_curl")).toMatchObject({ similar: true, inGym: false });
+    expect(ranked.map((r) => r.ex.nameEn)).toContain("Hammer Curl");
+  });
+
+  it("still prefers the same gear when two stand-ins are the same movement", () => {
+    const top = mostSimilar("cable_rope_hammer_curl");
+    expect(top[0]?.ex.nameEn).toBe("Hammer Curl (Cable)");
+    expect(top.findIndex((r) => r.ex.nameEn === "Hammer Curl (Cable)")).toBeLessThan(top.findIndex((r) => r.ex.seedKey === "hammer_curl"));
+    expect(metaOf(top[0]!.ex).gear).toBe("cable");
   });
 });
 

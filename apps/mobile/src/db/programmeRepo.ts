@@ -504,22 +504,28 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     });
   }
 
-  /** A new program (e.g. from a template or built from scratch). It becomes the active one unless told otherwise. */
-  async function createProgramme(draft: ProgrammeDraft, opts: { activate?: boolean; alsoInTransaction?: (programmeId: string, versionId: string) => Promise<void> } = {}): Promise<{ programmeId: string; versionId: string }> {
+  /** Writes a new program. The caller holds the transaction when this runs inside a larger import. Never activates. */
+  async function createProgrammeNow(draft: ProgrammeDraft, opts: { alsoInTransaction?: (programmeId: string, versionId: string) => Promise<void> } = {}): Promise<{ programmeId: string; versionId: string }> {
     const problems = validateDraft(draft);
     if (problems.length > 0) throw new DraftInvalid(problems);
+    const t = now();
+    const programmeId = newId();
+    await db.run("INSERT INTO programme (id, name, is_sample, created_at, updated_at) VALUES (?, ?, 0, ?, ?)", [programmeId, draft.name.trim(), t, t]);
+    const versionId = await insertVersion(programmeId, 1, draft);
+    if (opts.alsoInTransaction) await opts.alsoInTransaction(programmeId, versionId);
+    return { programmeId, versionId };
+  }
+
+  /** A new program (e.g. from a template or built from scratch). It becomes the active one unless told otherwise. */
+  async function createProgramme(draft: ProgrammeDraft, opts: { activate?: boolean; alsoInTransaction?: (programmeId: string, versionId: string) => Promise<void> } = {}): Promise<{ programmeId: string; versionId: string }> {
     const activate = opts.activate ?? true;
     const ids = await db.transaction(async () => {
-      const t = now();
-      const programmeId = newId();
-      await db.run("INSERT INTO programme (id, name, is_sample, created_at, updated_at) VALUES (?, ?, 0, ?, ?)", [programmeId, draft.name.trim(), t, t]);
-      const versionId = await insertVersion(programmeId, 1, draft);
+      const created = await createProgrammeNow(draft, { alsoInTransaction: opts.alsoInTransaction });
       if (activate) {
-        await repos.setSetting("active_programme_id", programmeId);
-        await voidStalePlanned(versionId);
+        await repos.setSetting("active_programme_id", created.programmeId);
+        await voidStalePlanned(created.versionId);
       }
-      if (opts.alsoInTransaction) await opts.alsoInTransaction(programmeId, versionId);
-      return { programmeId, versionId };
+      return created;
     });
     const open = await db.get<{ id: string }>("SELECT id FROM session WHERE status = 'in_progress' AND deleted_at IS NULL LIMIT 1");
     if (activate && !open) await replan();
@@ -694,6 +700,6 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     if (!open) await replan();
   }
 
-  return { listExercises, createExercise, updateExercise, setExerciseMeasure, setExerciseLoads, setLineLoads, getExercisePrescription, setExercisePrescription, setMachineLoadKind, getExerciseLoads: repos.getExerciseLoads, seedKeyMap, getActive, loadDraft, listVersions, listProgrammes, exposureOf, createProgramme, saveNewVersion, previewWorkoutDay, saveWorkoutAsDay, setActiveProgramme, styles };
+  return { listExercises, createExercise, updateExercise, setExerciseMeasure, setExerciseLoads, setLineLoads, getExercisePrescription, setExercisePrescription, setMachineLoadKind, getExerciseLoads: repos.getExerciseLoads, seedKeyMap, getActive, loadDraft, listVersions, listProgrammes, exposureOf, createProgramme, createProgrammeNow, saveNewVersion, previewWorkoutDay, saveWorkoutAsDay, setActiveProgramme, styles };
 }
 export type ProgrammeRepo = ReturnType<typeof createProgrammeRepo>;

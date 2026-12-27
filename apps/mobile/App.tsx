@@ -92,6 +92,7 @@ import { ProgramGenerateScreen } from "./src/screens/ProgramGenerateScreen";
 import { SingleWorkoutScreen } from "./src/screens/SingleWorkoutScreen";
 import { OneOffEditScreen } from "./src/screens/OneOffEditScreen";
 import { MusclePriorityScreen } from "./src/screens/MusclePriorityScreen";
+import { SportProgramScreen } from "./src/screens/SportProgramScreen";
 import { TodayScreen } from "./src/screens/TodayScreen";
 import { SyncScreen } from "./src/screens/SyncScreen";
 import { createAutoSync } from "./src/sync/auto";
@@ -235,6 +236,7 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
           <Stack.Screen name="SingleWorkout" component={SingleWorkoutScreen} options={{ title: t("single.title") }} />
           <Stack.Screen name="OneOffEdit" component={OneOffEditScreen} options={{ title: t("single.editTitle") }} />
           <Stack.Screen name="MusclePriority" component={MusclePriorityScreen} options={{ title: t("coach.priority.title") }} />
+          <Stack.Screen name="SportProgram" component={SportProgramScreen} options={{ headerShown: false }} />
         </Stack.Navigator>
       </NavigationContainer>
       <StatusBar style={isDark ? "light" : "dark"} />

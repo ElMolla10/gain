@@ -20,10 +20,10 @@ export function InspiredAthletesScreen() {
       <MidnightClouds />
       <View style={{ paddingTop: insets.top, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, minHeight: 54 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("prog.switch.title")} onPress={() => nav.goBack()} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("prog.title")} onPress={() => nav.goBack()} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
             <Icon name="chevron" color="#F2F7FF" size={22} back />
           </Pressable>
-          <Text style={{ color: "#A8BFE2", fontSize: 14, fontWeight: "500" }}>{t("prog.switch.title")}</Text>
+          <Text style={{ color: "#A8BFE2", fontSize: 14, fontWeight: "500" }}>{t("prog.title")}</Text>
         </View>
         <View style={{ backgroundColor: "rgba(18,35,65,0.72)", borderWidth: 1, borderColor: "rgba(160,198,255,0.24)", borderRadius: 999, paddingHorizontal: 11, paddingVertical: 4, marginEnd: 6 }}>
           <Text style={{ color: "#CFE2FF", fontSize: 12, fontWeight: "600" }}>{t("insp.count", { n: INSPIRED_SPLITS.length })}</Text>

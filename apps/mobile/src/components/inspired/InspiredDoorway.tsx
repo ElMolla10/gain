@@ -5,7 +5,7 @@ import { INSPIRED_SPLITS } from "../../logic/inspiredSplitCopy";
 import { AppText } from "../../ui";
 import { MidnightClouds } from "./MidnightClouds";
 
-/** Midnight-cloud doorway on Saved splits. Opens the designed athletes list. */
+/** Midnight-cloud doorway on the Plan tab. Opens the designed athletes list. */
 export function InspiredDoorway({ onPress }: { onPress: () => void }) {
   const { t } = useI18n();
   return (

@@ -14,7 +14,6 @@ import { markGoalLift } from "../logic/onboarding";
 import { countKey } from "../logic/achievementCopy";
 import { activeTemplates } from "../buildConfig";
 import { TemplateBrowser } from "../components/TemplateBrowser";
-import { InspiredDoorway } from "../components/inspired/InspiredDoorway";
 import { instantiateTemplate, type Template } from "../logic/templates";
 import { useSheetAction } from "../hooks/useSheetAction";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
@@ -51,7 +50,7 @@ export function ProgrammeSwitchScreen() {
   const { programmes, splitLibrary, savedOneOffs, repos, onboarding, workout } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
-  const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate" | "Workout" | "OneOffEdit" | "InspiredAthletes", params?: { programmeId?: string; saveToLibrary?: boolean; dayId?: string; oneOffId?: string }) => void }>();
+  const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate" | "Workout" | "OneOffEdit", params?: { programmeId?: string; saveToLibrary?: boolean; dayId?: string; oneOffId?: string }) => void }>();
   const [list, setList] = useState<ProgrammeInfo[] | null>(null);
   const [library, setLibrary] = useState<SplitLibrary>({ folders: [], folderOf: {} });
   const [oneOffs, setOneOffs] = useState<SavedOneOff[]>([]);
@@ -380,7 +379,6 @@ export function ProgrammeSwitchScreen() {
         </View>
       ) : null}
 
-      <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
       <ArDraftNote />
 
       {/* Split menu: Rename, Duplicate, Delete, Move to folder. */}

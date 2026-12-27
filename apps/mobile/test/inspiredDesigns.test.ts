@@ -69,10 +69,13 @@ describe("inspired designs: unique athlete pages", () => {
     expect(read("assets/fonts/OFL-DISPLAY.txt")).toMatch(/SIL Open Font License/);
   });
 
-  it("opens the designed list from Saved splits and each athlete page from a tile", () => {
+  it("opens the designed list from Plan and each athlete page from a tile", () => {
     expect(read("App.tsx")).toContain('name="InspiredAthletes"');
     expect(read("App.tsx")).toContain('name="InspiredAthlete"');
-    expect(read("src/screens/ProgrammeSwitchScreen.tsx")).toContain('navigate("InspiredAthletes")');
+    expect(read("src/screens/ProgrammeScreen.tsx")).toContain('navigate("InspiredAthletes")');
+    expect(read("src/screens/ProgrammeScreen.tsx")).toContain("<InspiredDoorway");
+    expect(read("src/screens/ProgrammeSwitchScreen.tsx")).not.toContain("InspiredDoorway");
+    expect(read("src/screens/ProgrammeSwitchScreen.tsx")).not.toContain("InspiredAthletes");
     expect(read("src/screens/InspiredAthletesScreen.tsx")).toContain("AthleteTile");
     expect(read("src/screens/InspiredAthletesScreen.tsx")).toContain("MidnightClouds");
     expect(read("src/screens/InspiredAthleteScreen.tsx")).toContain("AthletePage");

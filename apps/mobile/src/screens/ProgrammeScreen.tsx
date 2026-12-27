@@ -17,6 +17,7 @@ import { resolveRepTop } from "@gain/engine";
 import type { RepCeilings } from "@gain/engine";
 import { PlanDayStrip } from "../components/PlanDayStrip";
 import { SavedSplitsCard } from "../components/SavedSplitsCard";
+import { InspiredDoorway } from "../components/inspired/InspiredDoorway";
 import { PlanMuscleRadar } from "../components/PlanMuscleRadar";
 import type { ExposureRow } from "../logic/exposure";
 import { glyphFor, RackGlyph } from "../components/today/RackRow";
@@ -24,7 +25,7 @@ import { glyphFor, RackGlyph } from "../components/today/RackRow";
 type ProgrammeRouteParams = { activated?: boolean };
 
 type Nav = {
-  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
+  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout" | "InspiredAthletes", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
   setParams: (params: Partial<ProgrammeRouteParams>) => void;
 };
 
@@ -118,6 +119,7 @@ export function ProgrammeScreen() {
           />
         ) : null}
         <EmptyState icon="plan" title={t("prog.none")} actionLabel={t("prog.switch.entry")} onAction={() => nav.navigate("ProgrammeSwitch")} />
+        <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
         <BigButton variant="secondary" label={t("single.entry")} onPress={() => nav.navigate("SingleWorkout")} />
         <AppText style={{ color: p.muted, fontSize: ty.label, textAlign: "center" }}>{t("single.entry.note")}</AppText>
         <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
@@ -142,6 +144,8 @@ export function ProgrammeScreen() {
         <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{data.name}</AppText>
         {data.isSample ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("prog.sampleTag")}</AppText> : null}
       </View>
+      {/* Inspired by athletes sits on Plan itself, above the day list, so it is visible without opening Saved splits. */}
+      <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
       <PlanDayStrip
         days={data.draft.days.map((d) => ({
           name: d.name,

@@ -52,6 +52,20 @@ describe("2.1 Plan tab (P-1, P-2, P-6, P-7)", () => {
   });
 });
 
+describe("Inspired by athletes entry on Plan", () => {
+  const f = src("screens/ProgrammeScreen.tsx");
+  const populated = f.slice(f.indexOf("<Screen tab>"));
+  it("shows the midnight-cloud doorway on Plan above the day list, and not on Saved splits", () => {
+    expect(populated).toContain("<InspiredDoorway");
+    expect(populated.indexOf("<InspiredDoorway")).toBeLessThan(populated.indexOf("<PlanDayStrip"));
+    expect(populated.indexOf("<InspiredDoorway")).toBeLessThan(populated.indexOf("data.draft.days.map((day, i)"));
+    expect(populated).toMatch(/<InspiredDoorway onPress=\{\(\) => nav\.navigate\("InspiredAthletes"\)\}/);
+    expect(src("screens/ProgrammeSwitchScreen.tsx")).not.toContain("InspiredDoorway");
+    expect(src("components/inspired/InspiredDoorway.tsx")).toContain("MidnightClouds");
+    expect(src("components/inspired/InspiredDoorway.tsx")).toContain('t("insp.section")');
+  });
+});
+
 describe("Saved splits entry on Plan", () => {
   const f = src("screens/ProgrammeScreen.tsx");
   const card = src("components/SavedSplitsCard.tsx");

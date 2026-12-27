@@ -184,6 +184,7 @@ describe("Page 11: The Vault Importer & Cloud Sync", () => {
       emptyWorkouts: 0,
       newSets: 180,
       plannedWorkouts: 0,
+      plannedSplitName: null,
       firstDate: "2026-09-01",
       lastDate: "2026-10-15",
       titles: [],

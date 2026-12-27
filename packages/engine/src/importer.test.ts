@@ -106,6 +106,30 @@ describe("CSV status column", () => {
   });
 });
 
+describe("optional split column", () => {
+  it("reads a filled split name and leaves a blank or missing column unset", () => {
+    const named = parseImport("workout,exercise,date,weight,reps,status,split\nPush,Bench Press (Barbell),2026-03-04,60,8,planned,Boxing\nPull,Barbell Row,2026-03-06,50,8,planned,Boxing\n");
+    expect(named.workouts.map((w) => w.split)).toEqual(["Boxing", "Boxing"]);
+    const blank = parseImport("workout,exercise,date,weight,reps,status,split\nPush,Bench Press (Barbell),2026-03-04,60,8,planned,\n");
+    expect(blank.workouts[0]!.split).toBeUndefined();
+    const missing = parseImport("workout,exercise,date,weight,reps,status\nPush,Bench Press (Barbell),2026-03-04,60,8,planned\n");
+    expect(missing.workouts[0]!.split).toBeUndefined();
+  });
+  it("reads the optional split column on a Hevy file and keeps file order", () => {
+    const header = "title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe,status,split";
+    const r = parseImport(`${header}\nLater,2026-12-31 10:00:00,,,Squat (Barbell),,,0,normal,,5,,,,planned,Boxing\nEarlier,2026-12-27 10:00:00,,,Pull Up,,,0,normal,,5,,,,planned,Boxing\n`);
+    expect(r.workouts.map((w) => [w.title, w.split, w.fileIndex])).toEqual([
+      ["Earlier", "Boxing", 1],
+      ["Later", "Boxing", 0],
+    ]);
+  });
+  it("rejects conflicting split names on one workout", () => {
+    expect(() =>
+      parseImport("workout,exercise,date,weight,reps,status,split\nPush,Bench Press (Barbell),2026-03-04,60,8,planned,Boxing\nPush,Overhead Press (Barbell),2026-03-04,40,8,planned,Other\n"),
+    ).toThrow(/conflicting split names/i);
+  });
+});
+
 describe("Hevy through the common parser (real export fixture)", () => {
   const r = parseImport(hevyReal);
   it("reads every workout and set; weights are kg as stated by the column", () => {

@@ -137,7 +137,7 @@ export function ProgrammeEditorView(props: {
 
   return (
     <View style={{ gap: space.md }}>
-      <Field label={t("prog.name")} value={d.name} onChangeText={(s) => props.onChange(renameProgramme(d, s))} />
+      <Field wrap label={t("prog.name")} value={d.name} onChangeText={(s) => props.onChange(renameProgramme(d, s))} />
       <View style={{ gap: space.sm }}>
         <AppText style={{ fontWeight: "600" }}>{t("prog.style.program")}</AppText>
         <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("prog.style.programHint")}</AppText>
@@ -150,7 +150,7 @@ export function ProgrammeEditorView(props: {
       {d.days.map((day, di) => (
         <Card key={di} style={{ gap: space.md }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-            <View style={{ flex: 1 }}><Field label={t("prog.day.name")} value={day.name} onChangeText={(s) => props.onChange(renameDay(d, di, s))} /></View>
+            <View style={{ flex: 1 }}><Field wrap label={t("prog.day.name")} value={day.name} onChangeText={(s) => props.onChange(renameDay(d, di, s))} /></View>
             <IconButton icon="settings" label={t("prog.workout.settings", { workout: day.name })} onPress={() => setSettingsDay(di)} />
           </View>
           {day.exercises.length > 1 ? <BigButton variant="secondary" label={t("prog.reorder.button")} onPress={() => setReorderDay(di)} /> : null}

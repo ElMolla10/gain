@@ -64,8 +64,9 @@ describe("sport program UI wiring", () => {
   it("opens from Plan next to Build me a program and keeps accept from changing the current program until the tap", () => {
     const plan = read("src/screens/ProgrammeScreen.tsx");
     expect(plan).toMatch(/coach\.build/);
-    expect(plan).toMatch(/sport\.ui\.entry/);
+    expect(plan).toMatch(/SportEntryCard/);
     expect(plan).toMatch(/SportProgram/);
+    expect(read("src/components/sport/SportEntryCard.tsx")).toMatch(/sport\.ui\.entry/);
     const screen = read("src/screens/SportProgramScreen.tsx");
     expect(screen).toMatch(/suggestSportProgram/);
     expect(screen).toMatch(/sportStylePlan/);

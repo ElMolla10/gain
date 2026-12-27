@@ -5,6 +5,7 @@ import { Icon, type IconName } from "./components/Icon";
 import { familyFor, hasArabic, ltrAllowed, scaleFor, textOf } from "./fonts";
 import { useI18n } from "./i18n";
 import { adjustKeyboardInsets, numberPadAccessory } from "./numberPad";
+import { singleLineName, wrappingFieldHeight } from "./logic/fieldLayout";
 import { choiceListMaxHeight, hasCollapsibleContent, sheetMaxHeight, sheetRelease } from "./logic/sheetLayout";
 import { clampStep, parseTyped, REPEAT_DELAY_MS, REPEAT_EVERY_MS } from "./logic/stepper";
 import { INPUT_HEIGHT, MIN_TOUCH, PRIMARY_HEIGHT, radius, space, type as ty, usePalette } from "./theme";
@@ -221,6 +222,8 @@ export function Field(props: {
   keyboardType?: KeyboardTypeOptions;
   numeric?: boolean;
   multiline?: boolean;
+  /** Name fields: wrap a long value and grow the box so every line stays visible (English and Arabic). */
+  wrap?: boolean;
   hint?: string;
   /** A concrete problem with the value; shown under the field in the danger colour with an icon. */
   error?: string;
@@ -228,10 +231,18 @@ export function Field(props: {
   search?: { clearLabel: string };
 }) {
   const p = usePalette();
-  const { direction, t } = useI18n();
-  const font = useInputFont();
+  const { direction, t, lang } = useI18n();
+  const inputFont = useInputFont();
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<null | TextInput>(null);
+  const wraps = !!props.wrap || !!props.multiline;
+  const arabic = lang === "ar" || hasArabic(props.value);
+  const scaled = scaleFor(ty.body, arabic);
+  // Arabic names keep the Arabic face even when the rest of the UI is English.
+  const font = props.wrap ? { fontFamily: familyFor({ weight: "400", arabic }) } : inputFont;
+  // Wrapping names need room above and below each line; notes keep the existing multiline padding.
+  const padV = props.wrap ? space.sm : 0;
+  const [boxHeight, setBoxHeight] = useState<number>(INPUT_HEIGHT);
   return (
     <View style={{ gap: space.xs }}>
       <AppText style={{ fontWeight: "600", fontSize: ty.label }}>{props.label}</AppText>
@@ -246,22 +257,32 @@ export function Field(props: {
         ref={inputRef}
         accessibilityLabel={props.label}
         value={props.value}
-        onChangeText={props.onChangeText}
+        onChangeText={(s) => props.onChangeText(props.wrap ? singleLineName(s) : s)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         placeholder={props.placeholder}
         placeholderTextColor={p.muted}
         keyboardType={props.keyboardType ?? (props.numeric ? "decimal-pad" : "default")}
         {...(props.numeric || props.keyboardType === "number-pad" || props.keyboardType === "decimal-pad" || props.keyboardType === "numeric" ? numberPadAccessory(t) : {})}
-        multiline={props.multiline}
+        multiline={wraps}
+        scrollEnabled={props.wrap ? false : undefined}
+        blurOnSubmit={props.wrap ? true : undefined}
+        textAlignVertical={props.wrap ? "center" : props.multiline ? "top" : undefined}
+        onContentSizeChange={props.wrap ? (e) => {
+          // iOS reports the text size without the wrap padding, so add it back before growing the box.
+          const next = wrappingFieldHeight(e.nativeEvent.contentSize.height + padV * 2, INPUT_HEIGHT);
+          setBoxHeight((h) => (h === next ? h : next));
+        } : undefined}
         style={{
           ...font,
           minHeight: INPUT_HEIGHT,
+          ...(props.wrap ? { height: Math.max(INPUT_HEIGHT, boxHeight) } : {}),
           borderWidth: focused ? 2 : 1.5,
           borderColor: props.error ? p.danger : focused ? p.accent : p.edge,
           borderRadius: radius.input,
           paddingHorizontal: space.md,
-          fontSize: ty.body,
+          ...(props.wrap ? { paddingVertical: padV } : {}),
+          fontSize: props.wrap ? scaled.fontSize : ty.body,
           color: p.text,
           backgroundColor: p.card,
           textAlign: props.numeric ? "left" : direction === "rtl" ? "right" : "left",

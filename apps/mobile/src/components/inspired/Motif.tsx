@@ -1,14 +1,14 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
-import Svg, { Circle, Defs, Line, Path, Pattern, Polygon, Rect } from "react-native-svg";
+import Svg, { Circle, Defs, G, Line, Mask, Path, Pattern, Polygon, RadialGradient, Rect, Stop } from "react-native-svg";
 import type { InspiredLayoutKind } from "../../logic/inspiredThemes";
 
 /** Geometric motif drawn over each athlete photo, matching the round-2 mockups. */
-export function Motif({ kind, accent, secondary }: { kind: InspiredLayoutKind; accent: string; secondary: string }) {
+export function Motif({ kind, accent, secondary, crop = "hero" }: { kind: InspiredLayoutKind; accent: string; secondary: string; crop?: "hero" | "tile" }) {
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Svg width="100%" height="100%" viewBox={viewBox(kind)} preserveAspectRatio="none">
-        {draw(kind, accent, secondary)}
+        {draw(kind, accent, secondary, crop)}
       </Svg>
     </View>
   );
@@ -46,7 +46,7 @@ function viewBox(kind: InspiredLayoutKind): string {
   }
 }
 
-function draw(kind: InspiredLayoutKind, a: string, s: string) {
+function draw(kind: InspiredLayoutKind, a: string, s: string, crop: "hero" | "tile") {
   switch (kind) {
     case "industrial-ledger":
       return (
@@ -61,18 +61,37 @@ function draw(kind: InspiredLayoutKind, a: string, s: string) {
           <Polygon points="330,0 412,0 412,110" fill={a} fillOpacity={0.22} />
         </>
       );
-    case "magazine-poster":
+    case "magazine-poster": {
+      // Fade the gold arcs where they cross Arnold's face. Hero and tile use the approved radial masks.
+      const maskId = crop === "tile" ? "arn-tile-mask" : "arn-hero-mask";
+      const cx = crop === "tile" ? "56%" : "50%";
+      const cy = crop === "tile" ? "42%" : "48%";
+      const rx = crop === "tile" ? "26%" : "17%";
+      const ry = crop === "tile" ? "34%" : "33%";
       return (
         <>
-          <Circle cx="206" cy="250" r="195" fill="none" stroke={a} strokeOpacity={0.32} strokeWidth={2} />
-          <Circle cx="206" cy="250" r="145" fill="none" stroke={a} strokeOpacity={0.42} strokeWidth={1.5} />
-          <Circle cx="206" cy="250" r="95" fill="none" stroke={a} strokeOpacity={0.28} strokeWidth={1.2} />
-          <Line x1="206" y1="250" x2="20" y2="30" stroke={a} strokeOpacity={0.18} strokeWidth={1.5} />
-          <Line x1="206" y1="250" x2="110" y2="10" stroke={a} strokeOpacity={0.18} strokeWidth={1.5} />
-          <Line x1="206" y1="250" x2="302" y2="10" stroke={a} strokeOpacity={0.18} strokeWidth={1.5} />
-          <Line x1="206" y1="250" x2="392" y2="30" stroke={a} strokeOpacity={0.18} strokeWidth={1.5} />
+          <Defs>
+            <RadialGradient id={`${maskId}-g`} cx={cx} cy={cy} rx={rx} ry={ry}>
+              <Stop offset="0%" stopColor="#000" />
+              <Stop offset="72%" stopColor="#000" />
+              <Stop offset="94%" stopColor="#fff" />
+            </RadialGradient>
+            <Mask id={maskId}>
+              <Rect width="412" height="260" fill={`url(#${maskId}-g)`} />
+            </Mask>
+          </Defs>
+          <G mask={`url(#${maskId})`}>
+            <Circle cx="206" cy="250" r="195" fill="none" stroke={a} strokeOpacity={0.32} strokeWidth={2} />
+            <Circle cx="206" cy="250" r="145" fill="none" stroke={a} strokeOpacity={0.42} strokeWidth={1.5} />
+            <Circle cx="206" cy="250" r="95" fill="none" stroke={a} strokeOpacity={0.28} strokeWidth={1.2} />
+            <Line x1="206" y1="250" x2="20" y2="30" stroke={a} strokeOpacity={0.18} strokeWidth={1.5} />
+            <Line x1="206" y1="250" x2="110" y2="10" stroke={a} strokeOpacity={0.18} strokeWidth={1.5} />
+            <Line x1="206" y1="250" x2="302" y2="10" stroke={a} strokeOpacity={0.18} strokeWidth={1.5} />
+            <Line x1="206" y1="250" x2="392" y2="30" stroke={a} strokeOpacity={0.18} strokeWidth={1.5} />
+          </G>
         </>
       );
+    }
     case "chemist-split":
       return (
         <>

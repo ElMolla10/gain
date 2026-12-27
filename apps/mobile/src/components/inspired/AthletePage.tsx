@@ -153,7 +153,7 @@ function hero(ctx: Ctx) {
       return (
         <View style={{ paddingHorizontal: 16, gap: 12 }}>
           <View style={{ flexDirection: "row", gap: 14 }}>
-            <AthletePhoto theme={theme} radius={4} style={{ width: "46%", minHeight: 200, borderWidth: 1, borderColor: theme.accent }} />
+            <AthletePhoto theme={theme} radius={4} style={{ width: "46%", aspectRatio: 1, borderWidth: 1, borderColor: theme.accent }} />
             <View style={{ flex: 1, justifyContent: "center", gap: 8 }}>
               <Text style={{ fontFamily: theme.fontMono, color: theme.accentText, fontSize: 11, letterSpacing: 1 }}>{tag}</Text>
               <Text style={{ fontFamily: font, color: theme.text, fontSize: 34, lineHeight: 36 }}>{person}</Text>

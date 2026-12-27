@@ -61,7 +61,7 @@ export const INSPIRED_THEMES: Record<string, InspiredTheme> = {
     fontDisplayEn: "Fraunces_Bold", fontDisplayAr: "ElMessiri_Bold",
     bg: "#15100A", card: "#221A10", border: "#61491F", accent: "#F0B429", accentText: "#FFD36B", secondary: "#D9A44B",
     text: "#FDF8EE", body: "#EFE3CC", muted: "#D4C1A0", ctaBg: "#F0B429", ctaInk: "#15100A",
-    photo: "02-arnold-schwarzenegger.jpg", heroPos: { x: 0.42, y: 0 }, tilePos: { x: 0.42, y: 0 },
+    photo: "02-arnold-schwarzenegger-flex.png", heroPos: { x: 0.42, y: 0 }, tilePos: { x: 0.42, y: 0 },
   },
   inspired_frank_zane: {
     id: "inspired_frank_zane", num: "03", slug: "frank-zane", initials: "FZ",
@@ -69,7 +69,7 @@ export const INSPIRED_THEMES: Record<string, InspiredTheme> = {
     fontDisplayEn: "CormorantGaramond_Bold", fontDisplayAr: "ElMessiri_Bold", fontMono: "IBMPlexMono_SemiBold",
     bg: "#0A1618", card: "#122427", border: "#2B565C", accent: "#6FE3D2", accentText: "#8DF2E3", secondary: "#B8DCD7",
     text: "#F3F1EA", body: "#DCE9E7", muted: "#9EC4C0", ctaBg: "#B7F51B", ctaInk: "#0A1618",
-    photo: "03-frank-zane.jpg", heroPos: { x: 0.5, y: 0 }, tilePos: { x: 0.5, y: 0 },
+    photo: "03-frank-zane-color.png", heroPos: { x: 0.5, y: 0 }, tilePos: { x: 0.5, y: 0 },
   },
   inspired_jay_cutler: {
     id: "inspired_jay_cutler", num: "04", slug: "jay-cutler", initials: "JC",
@@ -109,7 +109,7 @@ export const INSPIRED_THEMES: Record<string, InspiredTheme> = {
     fontDisplayEn: "Syne_Bold", fontDisplayAr: "ElMessiri_Bold",
     bg: "#141311", card: "#1E1C19", border: "#4D4538", accent: "#DFC9A4", accentText: "#ECDCBF", secondary: "#A2B596",
     text: "#F7F4EE", body: "#E5E0D7", muted: "#C2BBB0", ctaBg: "#DFC9A4", ctaInk: "#141311",
-    photo: "08-chris-bumstead.jpg", heroPos: { x: 0.5, y: 0.08 }, tilePos: { x: 0.5, y: 0.06 },
+    photo: "08-chris-bumstead-stage.png", heroPos: { x: 0.5, y: 0.08 }, tilePos: { x: 0.5, y: 0.06 },
   },
   inspired_big_ramy: {
     id: "inspired_big_ramy", num: "09", slug: "big-ramy", initials: "BR",

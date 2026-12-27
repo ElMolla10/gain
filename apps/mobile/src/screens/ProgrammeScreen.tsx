@@ -18,6 +18,7 @@ import type { RepCeilings } from "@gain/engine";
 import { PlanDayStrip } from "../components/PlanDayStrip";
 import { SavedSplitsCard } from "../components/SavedSplitsCard";
 import { InspiredDoorway } from "../components/inspired/InspiredDoorway";
+import { SportEntryCard } from "../components/sport/SportEntryCard";
 import { PlanMuscleRadar } from "../components/PlanMuscleRadar";
 import type { ExposureRow } from "../logic/exposure";
 import { glyphFor, RackGlyph } from "../components/today/RackRow";
@@ -123,7 +124,7 @@ export function ProgrammeScreen() {
         <BigButton variant="secondary" label={t("single.entry")} onPress={() => nav.navigate("SingleWorkout")} />
         <AppText style={{ color: p.muted, fontSize: ty.label, textAlign: "center" }}>{t("single.entry.note")}</AppText>
         <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
-        <BigButton variant="secondary" label={t("sport.ui.entry")} onPress={() => nav.navigate("SportProgram")} />
+        <SportEntryCard onPress={() => nav.navigate("SportProgram")} />
         <BigButton variant="secondary" label={t("prog.new")} onPress={() => nav.navigate("ProgrammeEdit")} />
         <BigButton variant="secondary" label={t("import.entry")} onPress={() => nav.navigate("Import")} />
       </Screen>
@@ -231,7 +232,7 @@ export function ProgrammeScreen() {
       {/* Keep the active plan first. Editing and analysis are available after its days. */}
       <BigButton variant="secondary" icon="edit" label={t("prog.edit")} onPress={() => nav.navigate("ProgrammeEdit", { programmeId: data.programmeId })} />
       <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
-      <BigButton variant="secondary" label={t("sport.ui.entry")} onPress={() => nav.navigate("SportProgram")} />
+      <SportEntryCard onPress={() => nav.navigate("SportProgram")} />
       <QuietAction label={t("prog.ruleMore")} expanded={ruleOpen} onPress={() => setRuleOpen(true)} />
       {/* Plan 10x: weekly volume radar */}
       <PlanMuscleRadar rows={exposure} onOpenExposure={() => nav.navigate("ProgrammeExposure")} />

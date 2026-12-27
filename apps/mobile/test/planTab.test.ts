@@ -52,6 +52,18 @@ describe("2.1 Plan tab (P-1, P-2, P-6, P-7)", () => {
   });
 });
 
+describe("Train for your sport entry on Plan", () => {
+  const f = src("screens/ProgrammeScreen.tsx");
+  it("uses the sport entry card under Build me a program, with and without an active plan", () => {
+    expect(f).not.toMatch(/BigButton[^>]*label=\{t\("sport\.ui\.entry"\)\}/);
+    expect(f.match(/<SportEntryCard onPress=\{\(\) => nav\.navigate\("SportProgram"\)\} \/>/g)).toHaveLength(2);
+    const empty = f.slice(0, f.indexOf("<Screen tab>"));
+    const populated = f.slice(f.indexOf("<Screen tab>"));
+    expect(empty.indexOf('label={t("coach.build")}')).toBeLessThan(empty.indexOf("<SportEntryCard"));
+    expect(populated.indexOf('label={t("coach.build")}')).toBeLessThan(populated.indexOf("<SportEntryCard"));
+  });
+});
+
 describe("Inspired by athletes entry on Plan", () => {
   const f = src("screens/ProgrammeScreen.tsx");
   const populated = f.slice(f.indexOf("<Screen tab>"));

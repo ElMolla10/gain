@@ -3,7 +3,7 @@ import type { Repos } from "./repos";
 import type { SplitLibraryRepo } from "./splitLibraryRepo";
 import { isSingleWorkoutSql, singleWorkoutPlanKey, singleWorkoutSavedKey } from "./singleWorkout";
 import { orderSlots } from "../logic/superset";
-import { applyStyleToPlan, chosenStyleOfPlan, defaultSavedOneOffName, parseSingleWorkoutPlan, sameSingleWorkoutStructure, type SingleWorkoutExerciseRx, type SingleWorkoutPlan, type TrainingStyle } from "../logic/singleWorkout";
+import { applyStyleToPlan, chosenStyleOfPlan, defaultSavedOneOffName, parseSingleWorkoutPlan, sameSingleWorkoutStructure, STYLE_SCHEME, type SingleWorkoutExerciseRx, type SingleWorkoutPlan, type TrainingStyle } from "../logic/singleWorkout";
 import { createTrainingStyleRepo } from "./trainingStyleRepo";
 import { arDate, enDate } from "../i18n/strings.date";
 import { arProgramme, enProgramme } from "../i18n/strings.programme";
@@ -108,10 +108,22 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
       const style = await styles.styleForSavedOneOff(r.id, r.plan_json);
       // Keep stored sets and reps: a pre-start edit or a finished session may have changed them.
       // Choosing a style still rewrites the scheme through setTrainingStyle.
+      // An untouched older high-volume default (4 × 10–12) is rewritten to the current 3 × 8–10 scheme.
+      const styled = style ? { ...plan, style, styleChosen: true } : plan;
+      const next = style === "volume"
+        ? {
+            ...styled,
+            exercises: styled.exercises.map((e) => (
+              e.prescribed?.length || e.sets !== 4 || e.repMin !== 10 || e.repMax !== 12
+                ? e
+                : { ...e, ...STYLE_SCHEME.volume }
+            )),
+          }
+        : styled;
       out.push({
         id: r.id,
         name: r.name,
-        plan: style ? { ...plan, style, styleChosen: true } : plan,
+        plan: next,
         createdAt: Number(r.created_at),
         folderId: r.folder_id,
       });

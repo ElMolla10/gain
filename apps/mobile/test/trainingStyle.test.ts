@@ -31,7 +31,7 @@ describe("training style resolution", () => {
     expect(resolveTrainingStyle(null, null)).toBeNull();
     const day = { exerciseId: "bench", sets: 5, repMin: 8, repMax: 10, measure: "reps" as const };
     expect(applyStyleToSlot(day, null)).toEqual(day);
-    expect(applyStyleToSlot(day, "volume")).toMatchObject({ sets: 4, repMin: 10, repMax: 12 });
+    expect(applyStyleToSlot(day, "volume")).toMatchObject({ sets: 3, repMin: 8, repMax: 10 });
     expect(applyStyleToSlot(day, "intensity")).toMatchObject({ sets: 3, repMin: 4, repMax: 6 });
   });
 
@@ -40,7 +40,7 @@ describe("training style resolution", () => {
     expect(draft.days[0]!.exercises[0]).toMatchObject({ sets: 5, repMin: 8, repMax: 10 });
     const styled = setProgrammeTrainingStyle(draft, "volume");
     expect(styled.trainingStyle).toBe("volume");
-    expect(styled.days[0]!.exercises[0]).toMatchObject({ sets: STYLE_SCHEME.volume.sets, repMin: 10, repMax: 12 });
+    expect(styled.days[0]!.exercises[0]).toMatchObject({ sets: STYLE_SCHEME.volume.sets, repMin: 8, repMax: 10 });
     const overridden = setDayTrainingStyle(styled, 0, "intensity");
     expect(overridden.days[0]!.trainingStyle).toBe("intensity");
     expect(overridden.days[0]!.exercises[0]).toMatchObject({ sets: 3, repMin: 4, repMax: 6 });
@@ -61,14 +61,14 @@ describe("program and workout settings persist the style", () => {
     const loaded = await s.programmes.loadDraft(saved.versionId);
     expect(loaded.trainingStyle).toBe("volume");
     expect(loaded.days[0]!.trainingStyle ?? null).toBeNull();
-    expect(loaded.days[0]!.exercises.every((e) => e.sets === 4 && e.repMin === 10 && e.repMax === 12)).toBe(true);
-    expect(before.some((e) => e.sets !== 4 || e.repMin !== 10)).toBe(true);
+    expect(loaded.days[0]!.exercises.every((e) => e.sets === 3 && e.repMin === 8 && e.repMax === 10)).toBe(true);
+    expect(before.some((e) => e.sets !== 3 || e.repMin !== 8)).toBe(true);
 
     const days = await s.repos.listDays(saved.versionId);
     const started = await s.workout.startOrResumeSession(days[0]!.id, s.gymId);
     expect(await s.workout.effectiveTrainingStyle(started.id, days[0]!.id)).toBe("volume");
     const slots = overlayStyleOnSlots(await s.repos.listDayExercises(days[0]!.id), "volume");
-    expect(slots.every((e) => e.measure !== "reps" || (e.sets === 4 && e.repMin === 10 && e.repMax === 12))).toBe(true);
+    expect(slots.every((e) => e.measure !== "reps" || (e.sets === 3 && e.repMin === 8 && e.repMax === 10))).toBe(true);
     await s.workout.finishSession(started.id);
   });
 
@@ -83,7 +83,7 @@ describe("program and workout settings persist the style", () => {
     expect(loaded.days[0]!.exercises.every((e) => e.sets === 3 && e.repMin === 4 && e.repMax === 6)).toBe(true);
     if (loaded.days[1]) {
       expect(loaded.days[1]!.trainingStyle ?? null).toBeNull();
-      expect(loaded.days[1]!.exercises.every((e) => e.sets === 4 && e.repMin === 10 && e.repMax === 12)).toBe(true);
+      expect(loaded.days[1]!.exercises.every((e) => e.sets === 3 && e.repMin === 8 && e.repMax === 10)).toBe(true);
     }
     const days = await s.repos.listDays(saved.versionId);
     const started = await s.workout.startOrResumeSession(days[0]!.id, s.gymId);
@@ -108,11 +108,11 @@ describe("program and workout settings persist the style", () => {
     expect(row.plan.exercises.every((e) => e.sets === 3 && e.repMin === 4)).toBe(true);
     const updated = await s.savedOneOffs.setTrainingStyle(row.id, "volume");
     expect(updated.plan.style).toBe("volume");
-    expect(updated.plan.exercises.every((e) => e.sets === 4 && e.repMin === 10 && e.repMax === 12)).toBe(true);
+    expect(updated.plan.exercises.every((e) => e.sets === 3 && e.repMin === 8 && e.repMax === 10)).toBe(true);
     const started = await s.workout.startSingleWorkout(s.gymId, updated.plan, updated.id);
     expect(await s.workout.effectiveTrainingStyle(started.sessionId, started.dayId)).toBe("volume");
     const sessionPlan = (await s.workout.getSingleWorkoutPlan(started.sessionId))!;
-    expect(sessionPlan.exercises.every((e) => e.sets === 4 && e.repMax === 12)).toBe(true);
+    expect(sessionPlan.exercises.every((e) => e.sets === 3 && e.repMax === 10)).toBe(true);
     expect(usesVolumeStyleLoads(sessionPlan)).toBe(true);
     await s.workout.finishSession(started.sessionId);
   });
@@ -138,8 +138,8 @@ describe("changing style during a session", () => {
     const styled = overlayStyleOnSlots(slots, "volume", (id) => (id === first.exerciseId ? 1 : 0));
     const changed = styled.find((e) => e.exerciseId === first.exerciseId)!;
     expect(changed.sets).toBe(Math.max(STYLE_SCHEME.volume.sets, 1));
-    expect(changed.repMin).toBe(10);
-    expect(changed.repMax).toBe(12);
+    expect(changed.repMin).toBe(8);
+    expect(changed.repMax).toBe(10);
     const rows = initialRows([{ id: loggedAfter[0]!.id, load: 60, reps: 8, rir: null, warmup: false }], changed.sets, { load: 50, reps: 10 }, () => "n");
     expect(rows[0]).toMatchObject({ saved: true, load: 60, reps: 8 });
     expect(rows.filter((r) => !r.saved)).toHaveLength(changed.sets - 1);
@@ -169,12 +169,11 @@ describe("next-session load uses previous and next style", () => {
     expect(await s.workout.getSessionTrainingStyle(volume.sessionId)).toBe("volume");
     const previous = await s.workout.previousStyleAppearance(bench.id);
     expect(previous?.style ?? null).toBeNull();
-    const firstVolume = applyVolumeStyleSuggestion(volumePlan, { load: 100, reps: 5, status: "proposed" } as never, { load: 100, reps: 5 }, findSpec(s.gym, bench.equipment), bench.setup, 10, "volume", previous);
+    const firstVolume = applyVolumeStyleSuggestion(volumePlan, { load: 100, reps: 5, status: "proposed" } as never, { load: 100, reps: 5 }, findSpec(s.gym, bench.equipment), bench.setup, 8, "volume", previous);
     expect(firstVolume.load).toBe(85);
-    await s.workout.logSet({ sessionId: volume.sessionId, exerciseId: bench.id, load: 85, reps: 10 }, { gym: s.gym, equipment: bench.equipment, setup: bench.setup });
-    await s.workout.logSet({ sessionId: volume.sessionId, exerciseId: bench.id, load: 85, reps: 10 }, { gym: s.gym, equipment: bench.equipment, setup: bench.setup });
-    await s.workout.logSet({ sessionId: volume.sessionId, exerciseId: bench.id, load: 85, reps: 10 }, { gym: s.gym, equipment: bench.equipment, setup: bench.setup });
-    await s.workout.logSet({ sessionId: volume.sessionId, exerciseId: bench.id, load: 85, reps: 10 }, { gym: s.gym, equipment: bench.equipment, setup: bench.setup });
+    await s.workout.logSet({ sessionId: volume.sessionId, exerciseId: bench.id, load: 85, reps: 8 }, { gym: s.gym, equipment: bench.equipment, setup: bench.setup });
+    await s.workout.logSet({ sessionId: volume.sessionId, exerciseId: bench.id, load: 85, reps: 8 }, { gym: s.gym, equipment: bench.equipment, setup: bench.setup });
+    await s.workout.logSet({ sessionId: volume.sessionId, exerciseId: bench.id, load: 85, reps: 8 }, { gym: s.gym, equipment: bench.equipment, setup: bench.setup });
     await s.workout.finishSession(volume.sessionId);
     expect(await s.workout.getSessionTrainingStyle(volume.sessionId)).toBe("volume");
     s.deps.tick(86_400_000);
@@ -183,11 +182,11 @@ describe("next-session load uses previous and next style", () => {
     expect(again?.style).toBe("volume");
     expect(again?.load).toBe(85);
     expect(again!.completedWorkingReps).toBeGreaterThanOrEqual(20);
-    const held = applyVolumeStyleSuggestion(volumePlan, { load: 85, reps: 10, status: "proposed" } as never, { load: 85, reps: 10 }, findSpec(s.gym, bench.equipment), bench.setup, 10, "volume", again);
+    const held = applyVolumeStyleSuggestion(volumePlan, { load: 85, reps: 8, status: "proposed" } as never, { load: 85, reps: 8 }, findSpec(s.gym, bench.equipment), bench.setup, 8, "volume", again);
     expect(held.load).toBe(85);
 
     const intensityPlan = generateSingleWorkout({ mode: "guided", muscles: ["chest"], style: "intensity", include: [bench.id], library: s.lib, gymEquipment: s.gym.loads.map((l) => l.equipment) })!;
-    const restored = applyVolumeStyleSuggestion(intensityPlan, { load: 85, reps: 10, status: "proposed" } as never, { load: 85, reps: 10 }, findSpec(s.gym, bench.equipment), bench.setup, 4, "intensity", again);
+    const restored = applyVolumeStyleSuggestion(intensityPlan, { load: 85, reps: 8, status: "proposed" } as never, { load: 85, reps: 8 }, findSpec(s.gym, bench.equipment), bench.setup, 4, "intensity", again);
     expect(restored.load).toBe(100);
     expect(restored.reps).toBe(4);
   });

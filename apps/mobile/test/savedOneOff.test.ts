@@ -275,6 +275,20 @@ describe("edit a saved one-off before starting it", () => {
     const volume = await s.saved.setTrainingStyle((await s.saved.save(plan, "Style add", "One-Offs")).id, "volume");
     expect(addOneOffExercise(volume.plan, extra.id).exercises.at(-1)).toMatchObject({ exerciseId: extra.id, ...STYLE_SCHEME.volume });
   });
+
+  it("rewrites an untouched older 4 × 10–12 volume one-off to 3 × 8–10 and keeps a custom set count", async () => {
+    const s = await setup();
+    const plan = planOf(s, { tired: false });
+    const row = await s.saved.save(plan, "Old volume", "One-Offs");
+    const stale = {
+      ...plan,
+      exercises: plan.exercises.map((e, i) => ({ ...e, sets: i === 0 ? 2 : 4, repMin: 10, repMax: 12 })),
+    };
+    await s.saved.updatePlan(row.id, stale);
+    const loaded = (await s.saved.get(row.id))!;
+    expect(loaded.plan.exercises[0]).toMatchObject({ sets: 2, repMin: 10, repMax: 12 });
+    expect(loaded.plan.exercises.slice(1).every((e) => e.sets === 3 && e.repMin === 8 && e.repMax === 10)).toBe(true);
+  });
 });
 
 describe("migration 27: saved one-off workouts", () => {

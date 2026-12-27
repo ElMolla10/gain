@@ -47,9 +47,11 @@ describe("generate a single workout", () => {
     expect(a.exercises.every((e) => e.sets === STYLE_SCHEME.intensity.sets && e.repMin === 4 && e.repMax === 6)).toBe(true);
 
     const volume = generateSingleWorkout({ ...input, style: "volume" })!;
-    expect(volume.exercises.every((e) => e.sets === STYLE_SCHEME.volume.sets && e.repMin === 10 && e.repMax === 12)).toBe(true);
-    expect(STYLE_SCHEME.intensity.sets).toBeLessThan(STYLE_SCHEME.volume.sets);
+    expect(volume.exercises.every((e) => e.sets === STYLE_SCHEME.volume.sets && e.repMin === 8 && e.repMax === 10)).toBe(true);
+    expect(STYLE_SCHEME.volume.sets * STYLE_SCHEME.volume.repMin).toBeGreaterThanOrEqual(15);
+    expect(STYLE_SCHEME.volume.sets * STYLE_SCHEME.volume.repMax).toBeLessThanOrEqual(30);
     expect(STYLE_SCHEME.intensity.repMax).toBeLessThan(STYLE_SCHEME.volume.repMin);
+    expect(STYLE_SCHEME.intensity.sets * STYLE_SCHEME.intensity.repMax).toBeLessThan(STYLE_SCHEME.volume.sets * STYLE_SCHEME.volume.repMin);
   });
 
   it("optional include is kept and exclude is left out", async () => {
@@ -82,6 +84,7 @@ describe("generate a single workout", () => {
     if (plan.split === "pull") expect(groups.every((g) => g === "back" || g === "biceps")).toBe(true);
     const again = generateSingleWorkout({ mode: "random", library: lib, gymEquipment: equipment, recentGroups: recent })!;
     expect(again).toEqual(plan);
+    expect(plan.exercises.every((e) => e.sets === 3 && e.repMin === 8 && e.repMax === 12)).toBe(true);
   });
 
   it("crazy mixes unrelated groups on purpose", async () => {
@@ -92,6 +95,7 @@ describe("generate a single workout", () => {
     expect(groups.has("back")).toBe(true);
     expect([...groups].some((g) => g === "quads" || g === "hamstrings" || g === "glutes")).toBe(true);
     expect(plan.split).toBe("crazy");
+    expect(plan.exercises.every((e) => e.sets === 3 && e.repMin === 8 && e.repMax === 12)).toBe(true);
   });
 
   it("tired preview uses the same set reduction as Feeling tired", () => {
@@ -245,13 +249,13 @@ function volumePlan(exerciseId: string): SingleWorkoutPlan {
     style: "volume",
     split: "custom",
     muscles: ["chest"],
-    exercises: [{ exerciseId, sets: 4, repMin: 10, repMax: 12 }],
+    exercises: [{ exerciseId, sets: 3, repMin: 8, repMax: 10 }],
   };
 }
 
 describe("volume style suggested loads", () => {
-  it("reduces a previous 5-rep weight about 15% for 10-12 reps", () => {
-    const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 5, targetReps: 10, spec: BARBELL, setup: "free" });
+  it("reduces a previous 5-rep weight about 15% for 8-10 reps", () => {
+    const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 5, targetReps: 8, spec: BARBELL, setup: "free" });
     expect(got.reduced).toBe(true);
     expect(got.load).toBeLessThan(100);
     expect(got.load / 100).toBeGreaterThan(0.8);
@@ -260,27 +264,27 @@ describe("volume style suggested loads", () => {
   });
 
   it("reduces a previous 8-rep weight about 15%", () => {
-    const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 8, targetReps: 10, spec: BARBELL, setup: "free" });
+    const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 8, targetReps: 8, spec: BARBELL, setup: "free" });
     expect(got.reduced).toBe(true);
     expect(got.load).toBe(85);
   });
 
   it("still cuts about 15% when the previous reps were already high", () => {
-    const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 11, targetReps: 10, spec: BARBELL, setup: "free" });
+    const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 11, targetReps: 8, spec: BARBELL, setup: "free" });
     expect(got).toEqual({ load: 85, reduced: true });
   });
 
   it("does not cut 15% again when the previous session was already high volume", () => {
     const plan = volumePlan("bench");
     const proposal = fakeProposal(85, 10);
-    const held = applyVolumeStyleSuggestion(plan, proposal, { load: 85, reps: 10 }, BARBELL, "free", 10, "volume", {
-      style: "volume", load: 85, reps: 10, completedWorkingReps: 40, lastVolumeCompletedReps: 40, lastIntensityLoad: 100,
+    const held = applyVolumeStyleSuggestion(plan, proposal, { load: 85, reps: 8 }, BARBELL, "free", 8, "volume", {
+      style: "volume", load: 85, reps: 8, completedWorkingReps: 24, lastVolumeCompletedReps: 24, lastIntensityLoad: 100,
     });
     expect(held.load).toBe(85);
   });
 
   it("applies only the extra 5% when both sessions are high volume and the last volume appearance had fewer than 20 reps", () => {
-    const got = volumeStyleWorkingLoad({ previousLoad: 85, previousReps: 10, targetReps: 10, spec: BARBELL, setup: "free", applyCut: false, shortVolume: true });
+    const got = volumeStyleWorkingLoad({ previousLoad: 85, previousReps: 8, targetReps: 8, spec: BARBELL, setup: "free", applyCut: false, shortVolume: true });
     expect(got.load).toBe(80);
     expect(got.reduced).toBe(true);
   });
@@ -288,8 +292,8 @@ describe("volume style suggested loads", () => {
   it("restores an intensity load after a high-volume session instead of progressing from the lighter volume weight", () => {
     const plan: SingleWorkoutPlan = { ...volumePlan("bench"), style: "intensity", exercises: [{ exerciseId: "bench", sets: 3, repMin: 4, repMax: 6 }] };
     const proposal = fakeProposal(85, 10);
-    const restored = applyVolumeStyleSuggestion(plan, proposal, { load: 85, reps: 10 }, BARBELL, "free", 4, "intensity", {
-      style: "volume", load: 85, reps: 10, completedWorkingReps: 40, lastVolumeCompletedReps: 40, lastIntensityLoad: 100,
+    const restored = applyVolumeStyleSuggestion(plan, proposal, { load: 85, reps: 8 }, BARBELL, "free", 4, "intensity", {
+      style: "volume", load: 85, reps: 8, completedWorkingReps: 24, lastVolumeCompletedReps: 24, lastIntensityLoad: 100,
     });
     expect(restored.load).toBe(100);
     expect(restored.reps).toBe(4);
@@ -297,13 +301,13 @@ describe("volume style suggested loads", () => {
   });
 
   it("rounds to a real gym load and never back up to the previous weight", () => {
-    const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 5, targetReps: 10, spec: BARBELL, setup: "free" });
+    const got = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 5, targetReps: 8, spec: BARBELL, setup: "free" });
     expect(got.load % 2.5).toBe(0);
     expect(got.load).toBeLessThan(100);
     const tight = volumeStyleWorkingLoad({
       previousLoad: 20,
       previousReps: 8,
-      targetReps: 10,
+      targetReps: 8,
       spec: { equipment: "dumbbell", loads: [17.5, 20, 22.5] },
       setup: "free",
     });
@@ -314,7 +318,7 @@ describe("volume style suggested loads", () => {
   it("leaves no-history proposals unchanged", () => {
     const plan = volumePlan("bench");
     const proposal = fakeProposal(null, null, "no_history");
-    expect(applyVolumeStyleSuggestion(plan, proposal, null, BARBELL, "free", 10)).toBe(proposal);
+    expect(applyVolumeStyleSuggestion(plan, proposal, null, BARBELL, "free", 8)).toBe(proposal);
   });
 
   it("leaves high intensity, low volume suggestions unchanged", () => {
@@ -336,7 +340,7 @@ describe("volume style suggested loads", () => {
   });
 
   it("applies Feeling tired easing once on top of the volume reduction", () => {
-    const scaled = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 5, targetReps: 10, spec: BARBELL, setup: "free" });
+    const scaled = volumeStyleWorkingLoad({ previousLoad: 100, previousReps: 5, targetReps: 8, spec: BARBELL, setup: "free" });
     const eased = comebackLoad(scaled.load, BARBELL, "free", 1);
     const easedOnceFromUsual = comebackLoad(100, BARBELL, "free", 1);
     const easedTwice = comebackLoad(eased, BARBELL, "free", 1);
@@ -369,13 +373,13 @@ describe("volume style suggested loads", () => {
     const started = await ctx.workout.startSingleWorkout(ctx.gymId, volume);
     const ad = (await ctx.repos.adHocDayExercise(bench.id))!;
     const { proposal, line, lineId } = await ctx.workout.liveProposal(
-      { exerciseId: ad.exerciseId, name: ad.nameEn, measure: ad.measure, equipment: ad.equipment, setup: ad.setup, repMin: 10, repMax: 12, programmeRepMin: 10, programmeRepMax: 12, repCeiling: 12, isGoalLift: false, trackEffort: false, sets: 4 },
+      { exerciseId: ad.exerciseId, name: ad.nameEn, measure: ad.measure, equipment: ad.equipment, setup: ad.setup, repMin: 8, repMax: 10, programmeRepMin: 8, programmeRepMax: 10, repCeiling: 10, isGoalLift: false, trackEffort: false, sets: 3 },
       ctx.gym,
     );
     expect(proposal.load).toBe(100);
     const history = await ctx.workout.getHistory(line, lineId, true);
     const lastTop = topTrustedSet(history.at(-1)?.sets);
-    const suggested = applyVolumeStyleSuggestion(volume, proposal, lastTop ? { load: lastTop.load, reps: lastTop.reps } : null, ad.loadSpec ?? findSpec(ctx.gym, ad.equipment), ad.setup, 10);
+    const suggested = applyVolumeStyleSuggestion(volume, proposal, lastTop ? { load: lastTop.load, reps: lastTop.reps } : null, ad.loadSpec ?? findSpec(ctx.gym, ad.equipment), ad.setup, 8);
     expect(suggested.load).toBe(85);
     expect(suggested.reason.key).toBe("volume_style_reduce");
     expect(await ctx.workout.getSingleWorkoutPlan(started.sessionId)).toEqual(volume);
@@ -395,7 +399,7 @@ describe("volume style suggested loads", () => {
       { exerciseId: ad.exerciseId, name: ad.nameEn, measure: ad.measure, equipment: ad.equipment, setup: ad.setup, repMin: 4, repMax: 6, programmeRepMin: 4, programmeRepMax: 6, repCeiling: 6, isGoalLift: false, trackEffort: false, sets: 3 },
       ctx.gym,
     )).proposal;
-    expect(applyVolumeStyleSuggestion(intensity, intensityProposal, { load: 85, reps: 10 }, BARBELL, "free", 4, "intensity", { style: "volume", load: 85, reps: 10, completedWorkingReps: 40, lastVolumeCompletedReps: 40, lastIntensityLoad: 100 }).load).toBe(100);
+    expect(applyVolumeStyleSuggestion(intensity, intensityProposal, { load: 85, reps: 8 }, BARBELL, "free", 4, "intensity", { style: "volume", load: 85, reps: 8, completedWorkingReps: 24, lastVolumeCompletedReps: 24, lastIntensityLoad: 100 }).load).toBe(100);
     await ctx.workout.finishSession(startedIntensity.sessionId);
   });
 });

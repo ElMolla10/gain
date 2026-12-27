@@ -64,7 +64,7 @@ describe("whole-workout set settings", () => {
     render().find(n => n.props.label === "Done")!.props.onPress();
     const saved = props.onDone.mock.calls[0]![0] as DraftDay;
     expect(saved.trainingStyle).toBe("volume");
-    expect(saved.exercises.every(e => e.sets === 4 && e.repMin === 10 && e.repMax === 12)).toBe(true);
+    expect(saved.exercises.every(e => e.sets === 3 && e.repMin === 8 && e.repMax === 10)).toBe(true);
   });
   it("shows Arabic settings and actions", () => {
     state.lang = "ar";

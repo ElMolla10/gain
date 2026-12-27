@@ -45,10 +45,10 @@ const SPLITS: { id: Exclude<SingleSplit, "custom" | "crazy">; groups: readonly L
   { id: "upper", groups: UPPER_GROUPS },
 ];
 
-/** High intensity, low volume: fewer sets, lower reps. High volume, low intensity: more sets, higher reps. */
+/** High intensity, low volume: fewer reps. High volume, low intensity: 3 sets of 8–10 (24–30 total prescribed reps). */
 export const STYLE_SCHEME: Record<TrainingStyle, { sets: number; repMin: number; repMax: number }> = {
   intensity: { sets: 3, repMin: 4, repMax: 6 },
-  volume: { sets: 4, repMin: 10, repMax: 12 },
+  volume: { sets: 3, repMin: 8, repMax: 10 },
 };
 
 /** Random skips the questions, so it uses the app's usual added-exercise range. */

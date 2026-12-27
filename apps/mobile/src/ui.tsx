@@ -256,7 +256,7 @@ export function Field(props: {
     measuredTextHeight: wrapTextHeight,
     reportedContentHeight: 0,
     currentBoxHeight: INPUT_HEIGHT,
-    verticalPadding: padV,
+    verticalPadding: padV + borderW,
     minHeight: INPUT_HEIGHT,
   });
   return (

@@ -1,0 +1,5 @@
+The athlete-page display fonts in this folder are licensed under the SIL Open Font License, Version 1.1.
+
+Anton, Fraunces, Cormorant Garamond, IBM Plex Mono, Big Shoulders Display, Cinzel, Playfair Display, Space Mono, Syne, Unbounded, Cinzel Decorative, DM Serif Display, Chakra Petch, JetBrains Mono, Oswald, Teko, Abril Fatface, Lalezar, El Messiri, Cairo.
+
+The IBM Plex Sans / IBM Plex Sans Arabic licence is in OFL-LICENSE.txt. The full OFL 1.1 text is copied there.

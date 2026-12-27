@@ -36,7 +36,7 @@ export const INSPIRED_SPLITS: InspiredSplit[] = [
   {
     id: "inspired_dorian_yates", personEn: "Dorian Yates", personAr: "دوريان ييتس", exercises: "sourced",
     noteEn: "4 training days a week with rest days between. One all-out working set per exercise after warm-ups.",
-    noteAr: "4 أيام تمرين في الأسبوع وبينهم أيام راحة. مجموعة شغل واحدة لحد الفشل في كل تمرين بعد الإحماء.",
+    noteAr: "4 أيام تمرين في الأسبوع وبينهم أيام راحة. مجموعة شغل واحدة لحد الفشل في كل تمرين بعد التسخين.",
     schedule: [
       src("Delts, traps, triceps and abs", "كتف وترابيس وترايسبس وبطن", [
         x("shoulder_press_smith_machine", 1, 8, false, 10), x("seated_lateral_raise_dumbbell", 1, 8, false, 10), x("single_arm_lateral_raise_cable", 1, 8, false, 10),

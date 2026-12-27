@@ -248,6 +248,10 @@ export function Field(props: {
   const [wrapBoxWidth, setWrapBoxWidth] = useState(0);
   const [wrapTextHeight, setWrapTextHeight] = useState(0);
   const wrapTextWidth = Math.max(0, wrapBoxWidth - (space.md + borderW) * 2);
+  useEffect(() => {
+    if (!props.wrap) return;
+    setWrapTextHeight(0);
+  }, [props.wrap, props.value, wrapTextWidth, scaled.lineHeight]);
   const boxHeight = wrappingNameBoxHeightAfterLayout({
     measuredTextHeight: wrapTextHeight,
     reportedContentHeight: 0,
@@ -279,6 +283,13 @@ export function Field(props: {
           pointerEvents="none"
           onLayout={(e) => {
             const h = e.nativeEvent.layout.height;
+            setWrapTextHeight((prev) => (prev > 0 ? prev : h));
+          }}
+          onTextLayout={(e) => {
+            const lines = e.nativeEvent.lines;
+            const fromLines = lines.reduce((sum, line) => sum + line.height, 0);
+            const fromCount = Math.max(1, lines.length) * scaled.lineHeight;
+            const h = Math.max(fromLines, fromCount);
             setWrapTextHeight((prev) => (prev === h ? prev : h));
           }}
           style={{
@@ -310,7 +321,7 @@ export function Field(props: {
         multiline={wraps}
         scrollEnabled={props.wrap ? false : undefined}
         blurOnSubmit={props.wrap ? true : undefined}
-        textAlignVertical={props.wrap ? "center" : props.multiline ? "top" : undefined}
+        textAlignVertical={props.wrap ? (boxHeight > INPUT_HEIGHT ? "top" : "center") : props.multiline ? "top" : undefined}
         style={{
           ...font,
           minHeight: INPUT_HEIGHT,

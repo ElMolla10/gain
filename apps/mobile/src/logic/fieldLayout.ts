@@ -17,7 +17,10 @@ export function wrappingFieldHeight(contentHeight: number, minHeight: number): n
 export function wrappingNameBoxHeight(measuredTextHeight: number, verticalPadding: number, minHeight: number): number {
   if (!Number.isFinite(measuredTextHeight) || measuredTextHeight <= 0) return minHeight;
   const pad = Number.isFinite(verticalPadding) && verticalPadding > 0 ? verticalPadding : 0;
-  return wrappingFieldHeight(measuredTextHeight + pad * 2, minHeight);
+  // iOS TextInput draws a little tighter than a measuring Text, so keep a couple of points spare
+  // once the name has wrapped. A short one-line name still stays at the kit height.
+  const slack = measuredTextHeight + pad * 2 > minHeight ? 4 : 0;
+  return wrappingFieldHeight(measuredTextHeight + pad * 2 + slack, minHeight);
 }
 
 /**

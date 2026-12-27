@@ -26,9 +26,9 @@ describe("wrapping name fields", () => {
 
   it("keeps a short name at the kit height and grows only enough for every wrapped line", () => {
     expect(wrappingNameBoxHeight(LATIN_LINE, PAD_V, MIN)).toBe(MIN);
-    expect(wrappingNameBoxHeight(LATIN_LINE * 2, PAD_V, MIN)).toBe(LATIN_LINE * 2 + PAD_V * 2);
+    expect(wrappingNameBoxHeight(LATIN_LINE * 2, PAD_V, MIN)).toBe(LATIN_LINE * 2 + PAD_V * 2 + 4);
     expect(wrappingNameBoxHeight(ARABIC_LINE, PAD_V, MIN)).toBe(MIN);
-    expect(wrappingNameBoxHeight(ARABIC_LINE * 2, PAD_V, MIN)).toBe(ARABIC_LINE * 2 + PAD_V * 2);
+    expect(wrappingNameBoxHeight(ARABIC_LINE * 2, PAD_V, MIN)).toBe(ARABIC_LINE * 2 + PAD_V * 2 + 4);
     expect(wrappingNameBoxHeight(0, PAD_V, MIN)).toBe(MIN);
   });
 
@@ -68,8 +68,8 @@ describe("wrapping name fields", () => {
       });
     }
     expect(shortName).toBe(MIN);
-    expect(longEnglish).toBe(LATIN_LINE * 2 + PAD_V * 2);
-    expect(longArabic).toBe(ARABIC_LINE * 3 + PAD_V * 2);
+    expect(longEnglish).toBe(LATIN_LINE * 2 + PAD_V * 2 + 4);
+    expect(longArabic).toBe(ARABIC_LINE * 3 + PAD_V * 2 + 4);
   });
 
   it("shrinks back to one line when a long name is shortened", () => {
@@ -100,6 +100,8 @@ describe("wrapping name fields", () => {
     expect(field).toContain("wrappingNameBoxHeightAfterLayout");
     expect(field).toContain("setWrapTextHeight");
     expect(field).toContain("wrapTextWidth");
+    expect(field).toContain("onTextLayout");
+    expect(field).toContain("lines.length");
     expect(field).toContain("measuredTextHeight: wrapTextHeight");
     expect(field).not.toContain("onContentSizeChange");
     expect(field).not.toContain("contentSize.height");

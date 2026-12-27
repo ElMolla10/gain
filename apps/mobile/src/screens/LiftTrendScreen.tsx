@@ -307,8 +307,8 @@ export function LiftTrendScreen() {
 
   const customEditor = custom ? (
     <View style={{ gap: space.md }}>
-      <Field label={t("pick.name")} value={custom.nameEn} onChangeText={(nameEn) => { setCustom({ ...custom, nameEn }); setCustomSaved(false); }} />
-      <Field label={t("pick.nameAr")} value={custom.nameAr} onChangeText={(nameAr) => { setCustom({ ...custom, nameAr }); setCustomSaved(false); }} />
+      <Field wrap label={t("pick.name")} value={custom.nameEn} onChangeText={(nameEn) => { setCustom({ ...custom, nameEn }); setCustomSaved(false); }} />
+      <Field wrap label={t("pick.nameAr")} value={custom.nameAr} onChangeText={(nameAr) => { setCustom({ ...custom, nameAr }); setCustomSaved(false); }} />
       <AppText style={{ fontWeight: "600" }}>{t("pick.pattern")}</AppText>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
         {PATTERNS.map((x) => (

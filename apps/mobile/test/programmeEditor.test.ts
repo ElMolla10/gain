@@ -58,6 +58,11 @@ describe("compact Edit Program exercise rows", () => {
     expect(editor).toContain("ranked={swapPickRanked}");
   });
 
+  it("lets a long day name wrap inside the name box instead of clipping the second line", () => {
+    expect(editor).toContain('<Field wrap label={t("prog.day.name")}');
+    expect(editor).toContain('<Field wrap label={t("prog.name")}');
+  });
+
   it("has English and Arabic disclosure instructions", () => {
     for (const key of ["prog.ex.removeButton", "prog.ex.removeTitle", "prog.ex.removeBody"] as const) {
       expect(en[key]).toContain("{");

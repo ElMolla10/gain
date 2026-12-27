@@ -98,8 +98,8 @@ export function ExercisePicker(props: {
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xl + insets.bottom }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={adjustKeyboardInsets}>
           {creating ? (
             <Card>
-              <Field label={t("pick.name")} value={nameEn} onChangeText={setNameEn} />
-              <Field label={t("pick.nameAr")} value={nameAr} onChangeText={setNameAr} />
+              <Field wrap label={t("pick.name")} value={nameEn} onChangeText={setNameEn} />
+              <Field wrap label={t("pick.nameAr")} value={nameAr} onChangeText={setNameAr} />
               <AppText style={{ fontWeight: "600" }}>{t("pick.pattern")}</AppText>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
                 {PATTERNS.map((x) => (

@@ -126,7 +126,7 @@ export function SaveWorkoutDayScreen() {
       <Notice kind="info">{t("history.saveAsDay.straight")}</Notice>
       {groupingNotSaved ? <Notice kind="info">{t("history.saveAsDay.supersetNote")}</Notice> : null}
       {repeated.size > 0 ? <Notice kind="warn">{t("history.saveAsDay.repeated")}</Notice> : null}
-      <Field label={t("prog.day.name")} value={name} onChangeText={setName} />
+      <Field wrap label={t("prog.day.name")} value={name} onChangeText={setName} />
       {rows.length === 0 ? <Notice kind="warn">{t("history.saveAsDay.empty")}</Notice> : null}
       {rows.map((r, i) => {
         const spec = range(r.measure);

@@ -127,7 +127,7 @@ export function GymEditScreen() {
 
   return (
     <Screen>
-      <Field label={t("gyms.name")} value={name} onChangeText={(s) => { setName(s); setSaved(false); }} />
+      <Field wrap label={t("gyms.name")} value={name} onChangeText={(s) => { setName(s); setSaved(false); }} />
 
       {bar ? (
         <Card style={{ gap: space.sm }}>

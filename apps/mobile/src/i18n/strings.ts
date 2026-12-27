@@ -33,6 +33,7 @@ import { arWarmup, enWarmup } from "./strings.warmup";
 import { arWeekly, enWeekly } from "./strings.weekly";
 import { arGym, enGym } from "./strings.gym";
 import { arCoach, enCoach } from "./strings.coach";
+import { arSport, enSport } from "./strings.sport";
 
 export const en = {
   "app.name": "GAIN",
@@ -243,6 +244,7 @@ export const en = {
   ...enRack,
   ...enGym,
   ...enCoach,
+  ...enSport,
   ...enCollection,
   ...enEquipment,
 } as const;
@@ -458,6 +460,7 @@ export const ar: Record<StringKey, string> = {
   ...arRack,
   ...arGym,
   ...arCoach,
+  ...arSport,
   ...arCollection,
   ...arEquipment,
 };

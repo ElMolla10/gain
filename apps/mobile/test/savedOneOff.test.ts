@@ -1,6 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CATALOG } from "../src/db/libraryDraft";
+import { measureOfKey } from "../src/db/library/measures";
 import { LATEST_VERSION, MIGRATIONS, migrate } from "../src/db/migrations";
+import type { LibraryExercise } from "../src/db/programmeRepo";
 import { addOneOffExercise, generateSingleWorkout, removeOneOffExercise, reorderOneOffExercises, setOneOffSets, STYLE_SCHEME, swapOneOffExercise, usesVolumeStyleLoads, type SingleWorkoutPlan } from "../src/logic/singleWorkout";
+import { rankSimilarExercises } from "../src/logic/substitutions";
 import { copyAtVersion } from "./realData";
 import { freshDb } from "./helpers";
 
@@ -274,6 +280,39 @@ describe("edit a saved one-off before starting it", () => {
     expect(added.exercises.at(-1)).toMatchObject({ exerciseId: extra.id, ...STYLE_SCHEME.intensity });
     const volume = await s.saved.setTrainingStyle((await s.saved.save(plan, "Style add", "One-Offs")).id, "volume");
     expect(addOneOffExercise(volume.plan, extra.id).exercises.at(-1)).toMatchObject({ exerciseId: extra.id, ...STYLE_SCHEME.volume });
+  });
+
+  it("the one-off edit swap presents similar exercises for the exercise being replaced", async () => {
+    const edit = readFileSync(join(__dirname, "../src/screens/OneOffEditScreen.tsx"), "utf8");
+    expect(edit).toContain("rankSimilarExercises");
+    expect(edit).toContain("ranked={ranked}");
+    expect(edit).toContain("current: swappingLib");
+    expect(edit).toContain('pick && pick !== "add"');
+
+    const s = await setup();
+    const catalog: LibraryExercise[] = CATALOG.map((e) => ({
+      id: e.key, seedKey: e.key, nameEn: e.en, nameAr: e.ar, aliasesAr: e.aliasesAr,
+      pattern: e.pattern, equipment: e.equipment, setup: e.setup, measure: measureOfKey(e.key), isCustom: false,
+    }));
+    const byName = (name: string) => catalog.find((e) => e.nameEn === name)!;
+    const mostSimilar = (name: string) => {
+      const current = byName(name);
+      return rankSimilarExercises({
+        current,
+        library: catalog,
+        gymEquipment: s.equipment.length ? s.equipment : ["dumbbell", "barbell", "plate", "cable", "machine", "assisted"],
+        exclude: [current.id],
+      }).filter((r) => r.similar && r.inGym).slice(0, 8).map((r) => r.ex.nameEn);
+    };
+
+    const pullUps = mostSimilar("Pull-Up (bodyweight + added)");
+    expect(pullUps[0]).not.toBe("21s Curl (Barbell)");
+    expect(pullUps).toEqual(expect.arrayContaining(["Wide Pull Up", "Chin Up", "Neutral Grip Pull Up"]));
+    expect(pullUps.every((n) => /pull up|chin up|muscle up/i.test(n))).toBe(true);
+
+    const rows = mostSimilar("Chest Supported Row (Machine)");
+    expect(rows[0]).not.toBe("21s Curl (Barbell)");
+    expect(rows).toEqual(expect.arrayContaining(["Chest Supported Row (Dumbbell)", "Machine Row"]));
   });
 
   it("rewrites an untouched older 4 × 10–12 volume one-off to 3 × 8–10 and keeps a custom set count", async () => {

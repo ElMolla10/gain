@@ -4,10 +4,10 @@ import { SessionPostMortemHero } from "../components/history/SessionPostMortemHe
 import { ExercisePicker } from "../components/ExercisePicker";
 import { ExerciseReorderModal } from "../components/ExerciseReorderModal";
 import type { LibraryExercise } from "../db/programmeRepo";
-import type { Measure } from "@gain/engine";
+import type { EquipmentType, Measure } from "@gain/engine";
 import { isTimed, parseQuantityInput, setQuantity } from "../logic/quantity";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
-import React, { useCallback, useLayoutEffect, useState } from "react";
+import React, { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { Alert, Share, View, type TextStyle } from "react-native";
 import { useServices } from "../AppContext";
 import { HistoryInvalid, type HistoryExercise, type HistorySetRow, type SessionDetail } from "../db/historyRepo";
@@ -17,6 +17,7 @@ import type { StringKey } from "../i18n/strings";
 import { parseNumber } from "../logic/gymInput";
 import { formatDay } from "../logic/dateText";
 import { editedKg, kgToUnit, unitToKg, weightText } from "../logic/units";
+import { rankSimilarExercises } from "../logic/substitutions";
 import { kindOf, rowLabels, SET_KINDS, type SetKind } from "../logic/workoutRows";
 import { MIN_TOUCH, space, type as ty, usePalette } from "../theme";
 import { formatWorkoutShareText } from "../logic/workoutRecap";
@@ -50,7 +51,7 @@ const errKey = (e: unknown): StringKey => (e instanceof HistoryInvalid ? (`histo
  * exercise can be added (from the library) or removed. Planned targets are re-worked from the fixed history.
  */
 export function SessionDetailScreen() {
-  const { history, finish, workout, programmes } = useServices();
+  const { history, finish, workout, programmes, repos } = useServices();
   const navigation = useNavigation<{ goBack: () => void; navigate: (name: string, params?: object) => void; setOptions: (o: { title: string }) => void }>();
   const { t, lang, unit, unitText, fmt } = useI18n();
   const p = usePalette();
@@ -70,6 +71,7 @@ export function SessionDetailScreen() {
   const [removingExercise, setRemovingExercise] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [library, setLibrary] = useState<LibraryExercise[]>([]);
+  const [gymEquipment, setGymEquipment] = useState<EquipmentType[]>([]);
   const [undo, setUndo] = useState<{ name: string; setIds: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [swapFor, setSwapFor] = useState<HistoryExercise | null>(null);
@@ -96,6 +98,18 @@ export function SessionDetailScreen() {
   useLayoutEffect(() => { if (headerTitle) navigation.setOptions({ title: headerTitle }); }, [navigation, headerTitle]);
 
   const resetForms = () => { setEdit(null); setAsking(null); setAdding(null); setRemovingExercise(null); setNoteFor(null); setErr(null); };
+
+  const swapRanked = useMemo(() => {
+    if (!swapFor || !detail || detail === "none") return undefined;
+    const current = library.find((e) => e.id === swapFor.exerciseId);
+    if (!current) return undefined;
+    return rankSimilarExercises({
+      current,
+      library,
+      gymEquipment,
+      exclude: detail.exercises.map((e) => e.exerciseId),
+    });
+  }, [swapFor, detail, library, gymEquipment]);
 
   const undoBar = undo ? (
     <Card>
@@ -237,7 +251,9 @@ export function SessionDetailScreen() {
   const openSwap = async (ex: HistoryExercise) => {
     resetForms();
     try {
-      setLibrary(await programmes.listExercises());
+      const [lib, gymId] = await Promise.all([programmes.listExercises(), repos.getActiveGymId()]);
+      setLibrary(lib);
+      setGymEquipment(gymId ? (await repos.loadGymFingerprint(gymId)).loads.map((l) => l.equipment) : []);
       setSwapFor(ex);
     } catch (e) {
       diagnostics.record("warn", "history exercise library", e);
@@ -453,6 +469,7 @@ export function SessionDetailScreen() {
         exercises={library}
         title={swapFor ? t("history.swapTitle", { exercise: exerciseLabels(swapFor, lang).primary }) : undefined}
         exclude={detail.exercises.map((e) => e.exerciseId)}
+        ranked={swapRanked}
         onClose={() => setSwapFor(null)}
         onPick={(id) => void swapExercise(id)}
         onCreate={async (input) => {

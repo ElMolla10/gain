@@ -195,10 +195,19 @@ describe("single workout UI copy and placement", () => {
     const saved = src("screens/ProgrammeSwitchScreen.tsx");
     expect(saved).toContain('t("single.startSaved")');
     expect(saved).toContain('t("single.oneOff")');
+    expect(saved).toContain('t("single.editSaved")');
+    expect(saved).toContain('navigate("OneOffEdit"');
+    const edit = src("screens/OneOffEditScreen.tsx");
+    expect(edit).toContain("savedOneOffs.updatePlan");
+    expect(edit).toContain("swapOneOffExercise");
+    expect(edit).toContain("addOneOffExercise");
+    expect(edit).toContain("removeOneOffExercise");
+    expect(edit).toContain("setOneOffSets");
+    expect(edit).toContain("reorderOneOffExercises");
   });
 
   it("has English and Arabic strings", () => {
-    for (const k of ["single.entry", "single.random", "single.crazy", "single.q.muscles", "single.q.style", "single.q.tired", "single.include", "single.exclude", "single.name", "single.save", "single.oneOffs", "single.oneOff", "single.startSaved"] as const) {
+    for (const k of ["single.entry", "single.random", "single.crazy", "single.q.muscles", "single.q.style", "single.q.tired", "single.include", "single.exclude", "single.name", "single.save", "single.oneOffs", "single.oneOff", "single.startSaved", "single.editSaved", "single.editTitle", "single.editSave", "single.editSwap"] as const) {
       expect(en[k]).toBeTruthy();
       expect(ar[k]).toMatch(/[\u0600-\u06FF]/);
     }

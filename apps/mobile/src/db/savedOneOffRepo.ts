@@ -106,7 +106,15 @@ export function createSavedOneOffRepo(db: Db, deps: Deps, repos: Repos, folders:
       const plan = parseSingleWorkoutPlan(r.plan_json);
       if (!plan) continue;
       const style = await styles.styleForSavedOneOff(r.id, r.plan_json);
-      out.push({ id: r.id, name: r.name, plan: style ? applyStyleToPlan(plan, style) : plan, createdAt: Number(r.created_at), folderId: r.folder_id });
+      // Keep stored sets and reps: a pre-start edit or a finished session may have changed them.
+      // Choosing a style still rewrites the scheme through setTrainingStyle.
+      out.push({
+        id: r.id,
+        name: r.name,
+        plan: style ? { ...plan, style, styleChosen: true } : plan,
+        createdAt: Number(r.created_at),
+        folderId: r.folder_id,
+      });
     }
     return out;
   }

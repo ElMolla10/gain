@@ -540,6 +540,44 @@ export function parseSingleWorkoutPlan(raw: string | null): SingleWorkoutPlan | 
   }
 }
 
+/** Sets and reps a newly added exercise gets on a saved one-off: the chosen style scheme, or Random / Crazy's usual range. */
+export function oneOffAddScheme(plan: SingleWorkoutPlan): { sets: number; repMin: number; repMax: number } {
+  const chosen = chosenStyleOfPlan(plan);
+  if (chosen) return STYLE_SCHEME[chosen];
+  if (plan.mode === "crazy") return CRAZY_SCHEME;
+  if (plan.mode === "random") return RANDOM_SCHEME;
+  return STYLE_SCHEME[plan.style];
+}
+
+export function swapOneOffExercise(plan: SingleWorkoutPlan, index: number, exerciseId: string): SingleWorkoutPlan {
+  if (index < 0 || index >= plan.exercises.length) return plan;
+  if (plan.exercises.some((e, i) => i !== index && e.exerciseId === exerciseId)) return plan;
+  return { ...plan, exercises: plan.exercises.map((e, i) => (i === index ? { ...e, exerciseId } : e)) };
+}
+
+export function addOneOffExercise(plan: SingleWorkoutPlan, exerciseId: string): SingleWorkoutPlan {
+  if (plan.exercises.some((e) => e.exerciseId === exerciseId)) return plan;
+  return { ...plan, exercises: [...plan.exercises, { exerciseId, ...oneOffAddScheme(plan) }] };
+}
+
+export function removeOneOffExercise(plan: SingleWorkoutPlan, index: number): SingleWorkoutPlan {
+  if (plan.exercises.length <= 1 || index < 0 || index >= plan.exercises.length) return plan;
+  return { ...plan, exercises: plan.exercises.filter((_, i) => i !== index) };
+}
+
+export function setOneOffSets(plan: SingleWorkoutPlan, index: number, sets: number): SingleWorkoutPlan {
+  const n = Math.min(12, Math.max(1, Math.round(sets)));
+  if (index < 0 || index >= plan.exercises.length) return plan;
+  return { ...plan, exercises: plan.exercises.map((e, i) => (i === index ? { ...e, sets: n } : e)) };
+}
+
+export function reorderOneOffExercises(plan: SingleWorkoutPlan, exerciseIds: readonly string[]): SingleWorkoutPlan {
+  if (exerciseIds.length !== plan.exercises.length || new Set(exerciseIds).size !== exerciseIds.length) return plan;
+  const byId = new Map(plan.exercises.map((e) => [e.exerciseId, e]));
+  if (!exerciseIds.every((id) => byId.has(id))) return plan;
+  return { ...plan, exercises: exerciseIds.map((id) => byId.get(id)!) };
+}
+
 /** True when two plans list the same exercises, in the same order, with the same sets and rep ranges. */
 export function sameSingleWorkoutStructure(a: SingleWorkoutPlan, b: SingleWorkoutPlan): boolean {
   if (a.exercises.length !== b.exercises.length) return false;

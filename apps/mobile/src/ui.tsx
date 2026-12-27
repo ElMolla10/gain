@@ -5,7 +5,7 @@ import { Icon, type IconName } from "./components/Icon";
 import { familyFor, hasArabic, ltrAllowed, scaleFor, textOf } from "./fonts";
 import { useI18n } from "./i18n";
 import { adjustKeyboardInsets, numberPadAccessory } from "./numberPad";
-import { singleLineName, wrappingFieldHeight } from "./logic/fieldLayout";
+import { singleLineName, wrappingNameBoxHeightAfterLayout } from "./logic/fieldLayout";
 import { choiceListMaxHeight, hasCollapsibleContent, sheetMaxHeight, sheetRelease } from "./logic/sheetLayout";
 import { clampStep, parseTyped, REPEAT_DELAY_MS, REPEAT_EVERY_MS } from "./logic/stepper";
 import { INPUT_HEIGHT, MIN_TOUCH, PRIMARY_HEIGHT, radius, space, type as ty, usePalette } from "./theme";
@@ -242,16 +242,70 @@ export function Field(props: {
   const font = props.wrap ? { fontFamily: familyFor({ weight: "400", arabic }) } : inputFont;
   // Wrapping names need room above and below each line; notes keep the existing multiline padding.
   const padV = props.wrap ? space.sm : 0;
-  const [boxHeight, setBoxHeight] = useState<number>(INPUT_HEIGHT);
+  const borderW = focused ? 2 : 1.5;
+  // Measure the wrapped name with a hidden Text. iOS TextInput contentSize tracks the current box,
+  // so growing the box from that report (plus padding) makes the field taller on every layout pass.
+  const [wrapBoxWidth, setWrapBoxWidth] = useState(0);
+  const [wrapTextHeight, setWrapTextHeight] = useState(0);
+  const wrapTextWidth = Math.max(0, wrapBoxWidth - (space.md + borderW) * 2);
+  useEffect(() => {
+    if (!props.wrap) return;
+    setWrapTextHeight(0);
+  }, [props.wrap, props.value, wrapTextWidth, scaled.lineHeight]);
+  const boxHeight = wrappingNameBoxHeightAfterLayout({
+    measuredTextHeight: wrapTextHeight,
+    reportedContentHeight: 0,
+    currentBoxHeight: INPUT_HEIGHT,
+    verticalPadding: padV + borderW,
+    minHeight: INPUT_HEIGHT,
+  });
   return (
     <View style={{ gap: space.xs }}>
       <AppText style={{ fontWeight: "600", fontSize: ty.label }}>{props.label}</AppText>
       {props.hint ? <AppText style={{ color: p.muted, fontSize: ty.caption }}>{props.hint}</AppText> : null}
-      <View style={{ justifyContent: "center" }}>
+      <View
+        style={{ justifyContent: "center" }}
+        onLayout={props.wrap ? (e) => {
+          const w = e.nativeEvent.layout.width;
+          setWrapBoxWidth((prev) => (prev === w ? prev : w));
+        } : undefined}
+      >
       {props.search ? (
         <View pointerEvents="none" style={{ position: "absolute", start: space.md, zIndex: 1 }}>
           <Icon name="search" color={p.muted} size={20} />
         </View>
+      ) : null}
+      {props.wrap && wrapTextWidth > 0 ? (
+        <Text
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          pointerEvents="none"
+          onLayout={(e) => {
+            const h = e.nativeEvent.layout.height;
+            setWrapTextHeight((prev) => (prev > 0 ? prev : h));
+          }}
+          onTextLayout={(e) => {
+            const lines = e.nativeEvent.lines;
+            const fromLines = lines.reduce((sum, line) => sum + line.height, 0);
+            const fromCount = Math.max(1, lines.length) * scaled.lineHeight;
+            const h = Math.max(fromLines, fromCount);
+            setWrapTextHeight((prev) => (prev === h ? prev : h));
+          }}
+          style={{
+            position: "absolute",
+            opacity: 0,
+            start: space.md + borderW,
+            width: wrapTextWidth,
+            ...font,
+            fontSize: scaled.fontSize,
+            lineHeight: scaled.lineHeight,
+            textAlign: direction === "rtl" ? "right" : "left",
+            writingDirection: direction,
+          }}
+        >
+          {props.value.length > 0 ? props.value : " "}
+        </Text>
       ) : null}
       <TextInput
         ref={inputRef}
@@ -267,17 +321,12 @@ export function Field(props: {
         multiline={wraps}
         scrollEnabled={props.wrap ? false : undefined}
         blurOnSubmit={props.wrap ? true : undefined}
-        textAlignVertical={props.wrap ? "center" : props.multiline ? "top" : undefined}
-        onContentSizeChange={props.wrap ? (e) => {
-          // iOS reports the text size without the wrap padding, so add it back before growing the box.
-          const next = wrappingFieldHeight(e.nativeEvent.contentSize.height + padV * 2, INPUT_HEIGHT);
-          setBoxHeight((h) => (h === next ? h : next));
-        } : undefined}
+        textAlignVertical={props.wrap ? (boxHeight > INPUT_HEIGHT ? "top" : "center") : props.multiline ? "top" : undefined}
         style={{
           ...font,
           minHeight: INPUT_HEIGHT,
-          ...(props.wrap ? { height: Math.max(INPUT_HEIGHT, boxHeight) } : {}),
-          borderWidth: focused ? 2 : 1.5,
+          ...(props.wrap ? { height: Math.max(INPUT_HEIGHT, boxHeight), lineHeight: scaled.lineHeight } : {}),
+          borderWidth: borderW,
           borderColor: props.error ? p.danger : focused ? p.accent : p.edge,
           borderRadius: radius.input,
           paddingHorizontal: space.md,

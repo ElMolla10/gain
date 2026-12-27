@@ -12,6 +12,7 @@ import { AppText } from "../../ui";
 import { BarArt } from "../today/BarArt";
 import type { SessionDetail } from "../../db/historyRepo";
 import type { SessionSummary } from "../../db/finishRepo";
+import { personalBestExercises } from "../../logic/workoutRecap";
 
 export interface SessionPostMortemHeroProps {
   detail: SessionDetail;
@@ -88,7 +89,8 @@ export function SessionPostMortemHero({ detail, summary, unit }: SessionPostMort
         ? Math.max(1, Math.round((detail.finishedAt - detail.startedAt - detail.pausedMs) / 60000))
         : null;
 
-    const prsCount = summary?.totals.records ?? 0;
+    // Exercises with a personal best, like the finish screen (not the number of records).
+    const prsCount = summary ? personalBestExercises(summary).length : 0;
 
     return {
       totalTonnage,

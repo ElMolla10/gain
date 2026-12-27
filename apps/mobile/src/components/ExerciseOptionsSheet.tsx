@@ -13,7 +13,7 @@ export interface ExerciseOptionsLabels {
 }
 
 /**
- * The ⋮ menu of one exercise in the logger: four everyday rows (Replace, Rest timer, Notes, Remove) plus "Loads · kg" when the exercise has editable loads, each with an accent icon tile, a label
+ * The ⋮ menu of one exercise in the logger: four everyday rows (Replace, Rest timer, Notes, Remove) plus "Loads · kg" when the exercise has editable loads and "Add warm-ups" (or "Remove warm-ups") when warm-ups can be added, each with an accent icon tile, a label
  * and, where it has one, its current value. Remove is last and red. Two quiet text links sit under the rows for things that are not
  * everyday actions (superset, and the pain / dizziness safety path, which stays one tap away). Rows hand off only after the sheet is gone.
  */
@@ -33,6 +33,8 @@ export function ExerciseOptionsSheet(props: {
   links: { label: string; onPress: () => void }[];
   /** "Loads · kg": opens the exercise's loads sheet. Absent when this exercise has no editable loads. */
   loads?: { label: string; onPress: () => void };
+  /** "Add warm-ups" / "Remove warm-ups". Absent when this exercise has no warm-ups to offer and none are showing. */
+  warmups?: { label: string; onPress: () => void };
 }) {
   const p = useLogPalette();
   const action = useSheetAction(props.visible, props.onClose);
@@ -73,6 +75,7 @@ export function ExerciseOptionsSheet(props: {
         {row("timer", props.labels.rest, props.onRest, { value: props.restValue })}
         {row("edit", props.labels.notes, props.onNotes, { value: props.noteValue, chevron: !props.noteValue })}
         {props.loads ? row("dumbbell", props.loads.label, props.loads.onPress, { chevron: true }) : null}
+        {props.warmups ? row("layers", props.warmups.label, props.warmups.onPress) : null}
         <View style={{ height: 1, backgroundColor: p.line, marginVertical: space.xs }} />
         {row("trash", props.labels.remove, props.onRemove, { danger: true })}
       </View>

@@ -17,6 +17,9 @@ import { gridFor } from "./exerciseGrid";
 import type { WorkoutRepo } from "./workoutRepo";
 import { summarizeExercise, type ExerciseSummary } from "../logic/summary";
 import type { DecisionPayload } from "../logic/why";
+import { isOffProgramWorkoutSql } from "./singleWorkout";
+import { applyVolumeStyleSuggestion } from "../logic/singleWorkout";
+import { overlayStyleOnSlots } from "../logic/trainingStyle";
 
 export type TargetStatus = "proposed" | "accepted" | "edited" | "rejected";
 
@@ -132,6 +135,19 @@ function toProposalSpec(ex: DayExercise): Parameters<WorkoutRepo["liveProposal"]
   };
 }
 
+async function styledDayExercise(workout: WorkoutRepo, dayId: string, ex: DayExercise): Promise<DayExercise> {
+  const style = (await workout.styles.styleForDay(dayId)).effective;
+  return style ? overlayStyleOnSlots([ex], style)[0]! : ex;
+}
+
+async function styledProposal(workout: WorkoutRepo, dayId: string, ex: DayExercise, gym: GymFingerprint, proposal: Proposal): Promise<Proposal> {
+  const style = (await workout.styles.styleForDay(dayId)).effective;
+  if (!style) return proposal;
+  const previous = await workout.previousStyleAppearance(ex.exerciseId);
+  const last = previous ? { load: previous.load, reps: previous.reps } : null;
+  return applyVolumeStyleSuggestion(null, proposal, last, ex.loadSpec ?? findSpec(gym, ex.equipment), ex.setup, ex.repMin, style, previous);
+}
+
 export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: WorkoutRepo) {
   const { newId, now } = deps;
 
@@ -226,9 +242,10 @@ export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: Work
     const gym = await repos.loadGymFingerprint(gymId);
     const exercises = await repos.listDayExercises(dayId);
     const previews: DayLoadPreview[] = [];
-    for (const ex of exercises) {
+    for (const raw of exercises) {
+      const ex = await styledDayExercise(workout, dayId, raw);
       const { proposal } = await workout.liveProposal(toProposalSpec(ex), gym);
-      previews.push({ exerciseId: ex.exerciseId, proposal: await applyLoadDeload(proposal, ex.equipment, ex.setup, gym) });
+      previews.push({ exerciseId: ex.exerciseId, proposal: await applyLoadDeload(await styledProposal(workout, dayId, ex, gym, proposal), ex.equipment, ex.setup, gym) });
     }
     return previews;
   }
@@ -251,6 +268,21 @@ export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: Work
   } | null> {
     const finished = await workout.getSession(finishedSessionId);
     if (!finished || finished.status !== "finished") return null;
+    // An empty workout or a generated single workout is no program day: forecast the day the rotation suggests next, read-only.
+    // Without a program there is nothing to forecast.
+    const offProgram = await db.get<{ off: number }>(`SELECT ${isOffProgramWorkoutSql("s")} AS off FROM session s WHERE s.id = ?`, [finishedSessionId]);
+    if (Number(offProgram?.off ?? 0) === 1) {
+      const next = await repos.getNextDay();
+      if (!next) return null;
+      const gym = await repos.loadGymFingerprint(finished.gym_id);
+      const exercises: { exerciseId: string; nameEn: string; nameAr: string; measure: Measure; equipment: DayExercise["equipment"]; setup: SetupType; loadSpec: DayExercise["loadSpec"]; proposal: Proposal }[] = [];
+      for (const raw of await repos.listDayExercises(next.day.id)) {
+        const ex = await styledDayExercise(workout, next.day.id, raw);
+        const { proposal } = await workout.liveProposal(toProposalSpec(ex), gym);
+        exercises.push({ exerciseId: ex.exerciseId, nameEn: ex.nameEn, nameAr: ex.nameAr, measure: ex.measure, equipment: ex.equipment, setup: ex.setup, loadSpec: ex.loadSpec, proposal: await applyLoadDeload(await styledProposal(workout, next.day.id, ex, gym, proposal), ex.equipment, ex.setup, gym) });
+      }
+      return { dayName: next.day.name, dayId: next.day.id, gymId: finished.gym_id, exercises };
+    }
     const completed = await db.get<{ position: number; programme_id: string }>(
       `SELECT d.position, pv.programme_id FROM programme_day d
        JOIN programme_version pv ON pv.id = d.programme_version_id
@@ -271,9 +303,10 @@ export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: Work
     const dayExercises = await repos.listDayExercises(dayId);
     const gym = await repos.loadGymFingerprint(finished.gym_id);
     const exercises: { exerciseId: string; nameEn: string; nameAr: string; measure: Measure; equipment: DayExercise["equipment"]; setup: SetupType; loadSpec: DayExercise["loadSpec"]; proposal: Proposal }[] = [];
-    for (const ex of dayExercises) {
+    for (const raw of dayExercises) {
+      const ex = await styledDayExercise(workout, dayId, raw);
       const { proposal } = await workout.liveProposal(toProposalSpec(ex), gym);
-      exercises.push({ exerciseId: ex.exerciseId, nameEn: ex.nameEn, nameAr: ex.nameAr, measure: ex.measure, equipment: ex.equipment, setup: ex.setup, loadSpec: ex.loadSpec, proposal: await applyLoadDeload(proposal, ex.equipment, ex.setup, gym) });
+      exercises.push({ exerciseId: ex.exerciseId, nameEn: ex.nameEn, nameAr: ex.nameAr, measure: ex.measure, equipment: ex.equipment, setup: ex.setup, loadSpec: ex.loadSpec, proposal: await applyLoadDeload(await styledProposal(workout, dayId, ex, gym, proposal), ex.equipment, ex.setup, gym) });
     }
     return { dayName: rawDay.name, dayId, gymId: finished.gym_id, exercises };
   }
@@ -343,12 +376,13 @@ export function createFinishRepo(db: Db, deps: Deps, repos: Repos, workout: Work
     const gym: GymFingerprint = await repos.loadGymFingerprint(gymId);
     const exercises = await repos.listDayExercises(dayId);
     const decided: { ex: (typeof exercises)[number]; proposal: Proposal; lineId: string }[] = [];
-    for (const ex of exercises) {
+    for (const raw of exercises) {
+      const ex = await styledDayExercise(workout, dayId, raw);
       const { proposal, lineId } = await workout.liveProposal(
         toProposalSpec(ex),
         gym,
       );
-      decided.push({ ex, proposal: await applyLoadDeload(proposal, ex.equipment, ex.setup, gym), lineId });
+      decided.push({ ex, proposal: await applyLoadDeload(await styledProposal(workout, dayId, ex, gym, proposal), ex.equipment, ex.setup, gym), lineId });
     }
     {
       const t = now();

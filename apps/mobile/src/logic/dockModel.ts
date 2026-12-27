@@ -1,3 +1,4 @@
+import { isAutoWarmupPlaceholder } from "./warmups";
 /**
  * The Rack Dock's model (logger spec §2), pure. Everything the dock draws is a primitive here (perSide is compared by `dockKey`), so the
  * dock can be memoised on it. It reads the same effective draft as logRow, including edits while the keyboard is open.
@@ -5,7 +6,7 @@
 import { barbellPlates, calculatePlates, platesOf, type EquipmentType, type GymLoadSpec, type Measure, type SetupType } from "@gain/engine";
 import { focusedExercise, focusedRowKey } from "./workoutFocus";
 import { loadChange, type LoadChange } from "./loadChange";
-import { effectiveOf, hasInvalidInput, rowLabels, rowReady, type SetRowDraft } from "./workoutRows";
+import { effectiveOf, hasInvalidInput, kindOf, rowLabels, rowReady, type SetRowDraft } from "./workoutRows";
 
 export type DockMode = "compact" | "rest" | "over" | "done" | "hidden";
 export type DockObj = "barbell" | "dumbbell" | "stack" | "horn" | "assist" | "belt" | "timed" | "bodyweight";
@@ -78,7 +79,9 @@ export function dockModel(
   const empty: DockModel = { exId: null, rowKey: null, label: null, x: 0, y: 0, load: null, reps: null, measure: "reps", canLog: false, reason: null, update: false, change: null, mode: "done", objKind: null, perSide: [], restEndsAt: null };
   if (!ex) return empty;
   const list = rows[ex.exerciseId] ?? [];
-  const selected = list.find(r => r.key === opts.editing && (!r.saved || r.dirty));
+  const selectedRaw = list.find(r => r.key === opts.editing && (!r.saved || r.dirty));
+  // Once a working set is logged, an earlier tap on a placeholder warm-up no longer holds the dock there.
+  const selected = selectedRaw && isAutoWarmupPlaceholder(selectedRaw) && list.some(r => r.saved && kindOf(r) !== "warmup" && kindOf(r) !== "drop") ? undefined : selectedRaw;
   const rowKey = selected?.key ?? focusedRowKey(list);
   const index = list.findIndex((r) => r.key === rowKey);
   const raw = list[index];

@@ -243,7 +243,10 @@ export type ReasonKey =
   | "timed_confirm"
   | "timed_load_up"
   | "timed_hold_top"
-  | "timed_hold_declined";
+  | "timed_hold_declined"
+  | "volume_style_reduce"
+  | "volume_style_hold"
+  | "volume_style_restore";
 
 export type NeedsModelReason =
   | "low_confidence"

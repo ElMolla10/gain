@@ -1,3 +1,4 @@
+import { isAutoWarmupKey, isAutoWarmupPlaceholder } from "./warmups";
 import { hasInvalidInput, type SetRowDraft } from "./workoutRows";
 
 /**
@@ -23,6 +24,7 @@ export function collectDrafts(rows: Record<string, SetRowDraft[]>, keepStructure
     let unsaved = -1;
     for (const r of list) {
       if (!r.saved) unsaved++;
+      if (!r.saved && isAutoWarmupPlaceholder(r) && r.load === null && r.reps === null) continue; // placeholder warm-ups are recomputed on open, never restored from drafts
       if (r.saved ? r.dirty : keepUnsaved) out.push({
         exerciseId, key: r.key, saved: r.saved, index: r.saved ? -1 : unsaved, load: r.load, reps: r.reps, rir: r.rir,
         warmup: r.warmup, tags: [...r.tags], invalidLoad: !!r.invalidLoad, invalidReps: !!r.invalidReps, invalidRir: !!r.invalidRir,
@@ -127,6 +129,8 @@ export function restoreSessionDrafts(initial: Record<string, SetRowDraft[]>, raw
   const c = value.cursor;
   const valid = c && typeof c.exId === "string" && Object.prototype.hasOwnProperty.call(rows, c.exId) && Array.isArray(rows[c.exId]);
   const row = valid && typeof c.key === "string" ? rows[c.exId]!.find(row => row.key === c.key) : null;
-  const cursor = valid && (c.key === null || row) ? { exId: c.exId as string, key: row && (!row.saved || value.cursorSaved === true) ? row.key : null } : null;
+  // The cursor sat on a placeholder warm-up (never stored in drafts): keep the exercise, drop the row.
+  const placeholderCursor = valid && !row && typeof c.key === "string" && isAutoWarmupKey(c.key);
+  const cursor = valid && (c.key === null || row || placeholderCursor) ? { exId: c.exId as string, key: row && (!row.saved || value.cursorSaved === true) ? row.key : null } : null;
   return { rows, cursor };
 }

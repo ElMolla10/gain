@@ -7,9 +7,12 @@ import { computeExposure, type ExposureRow } from "../logic/exposure";
 import { draftFingerprint, MAX_DAYS, normTopSets, validateDraft, type DraftDay, type DraftProblem, type ProgrammeDraft } from "../logic/programmeDraft";
 import { prescriptionFromSession, repeatedExerciseIds, type WorkoutSetSource, type WorkoutSlotSource } from "../logic/workoutDay";
 import type { Db, Deps } from "./driver";
+import { isEmptyWorkoutSql } from "./emptyWorkout";
 import type { FinishRepo } from "./finishRepo";
 import type { Repos } from "./repos";
 import { hasLoggedSets } from "./sessionSql";
+import { createTrainingStyleRepo } from "./trainingStyleRepo";
+import { parseTrainingStyle } from "../logic/trainingStyle";
 
 export class DraftInvalid extends Error {
   constructor(public readonly problems: DraftProblem[]) {
@@ -96,6 +99,8 @@ export interface WorkoutDayExercisePreview {
 export interface WorkoutDayPreview {
   sessionId: string;
   dayName: string;
+  /** Started with "Start empty workout": the stored day name is the hidden day's, never shown. */
+  empty?: boolean;
   /** True when the workout had a superset. The saved day does not keep that grouping. */
   groupingNotSaved: boolean;
   exercises: WorkoutDayExercisePreview[];
@@ -167,6 +172,7 @@ export class MeasureLocked extends Error {
  */
 export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: FinishRepo) {
   const { newId, now } = deps;
+  const styles = createTrainingStyleRepo(db, deps);
 
   // ---- exercise library -----------------------------------------------------------------------------------
   async function listExercises(): Promise<LibraryExercise[]> {
@@ -350,21 +356,24 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
   }
 
   async function loadDraft(versionId: string): Promise<ProgrammeDraft> {
-    const v = await db.get<{ name: string }>(
-      "SELECT p.name AS name FROM programme_version pv JOIN programme p ON p.id = pv.programme_id WHERE pv.id = ? AND pv.deleted_at IS NULL",
+    const v = await db.get<{ name: string; programme_id: string }>(
+      "SELECT p.name AS name, p.id AS programme_id FROM programme_version pv JOIN programme p ON p.id = pv.programme_id WHERE pv.id = ? AND pv.deleted_at IS NULL",
       [versionId],
     );
     if (!v) throw new Error("Unknown program version");
     const days = await db.all<{ id: string; name: string }>("SELECT id, name FROM programme_day WHERE programme_version_id = ? AND deleted_at IS NULL ORDER BY position", [versionId]);
-    const out: ProgrammeDraft = { name: v.name, days: [] };
+    const programmeStyle = await styles.get("programme", v.programme_id);
+    const out: ProgrammeDraft = { name: v.name, ...(programmeStyle ? { trainingStyle: programmeStyle } : {}), days: [] };
     for (const d of days) {
       const ex = await db.all<{ exercise_id: string; sets: number; rep_min: number; rep_max: number; rep_ceiling: number | null; top_sets: number | null; is_goal_lift: number; track_effort: number }>(
         `SELECT exercise_id, sets, rep_min, rep_max, rep_ceiling, top_sets, is_goal_lift, track_effort FROM programme_day_exercise
          WHERE programme_day_id = ? AND deleted_at IS NULL ORDER BY position`,
         [d.id],
       );
+      const dayStyle = await styles.get("programme_day", d.id);
       out.days.push({
         name: d.name,
+        ...(dayStyle ? { trainingStyle: dayStyle } : {}),
         exercises: ex.map((e) => ({ exerciseId: e.exercise_id, sets: e.sets, repMin: e.rep_min, repMax: e.rep_max, repCeiling: e.rep_ceiling, isGoalLift: e.is_goal_lift === 1, trackEffort: e.track_effort === 1, topSets: normTopSets(e.sets, e.top_sets) })),
       });
     }
@@ -424,9 +433,13 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     const t = now();
     const versionId = newId();
     await db.run("INSERT INTO programme_version (id, programme_id, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", [versionId, programmeId, version, t, t]);
+    const programmeStyle = parseTrainingStyle(draft.trainingStyle);
+    if (programmeStyle || (await styles.get("programme", programmeId))) await styles.set("programme", programmeId, programmeStyle);
     for (const [di, day] of draft.days.entries()) {
       const dayId = newId();
       await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [dayId, versionId, day.name.trim(), di, t, t]);
+      const dayStyle = parseTrainingStyle(day.trainingStyle);
+      if (dayStyle) await styles.set("programme_day", dayId, dayStyle);
       for (const [ei, e] of day.exercises.entries()) {
         await db.run(
           `INSERT INTO programme_day_exercise (id, programme_day_id, exercise_id, position, sets, rep_min, rep_max, rep_ceiling, top_sets, is_goal_lift, track_effort, created_at, updated_at)
@@ -491,22 +504,28 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     });
   }
 
-  /** A new program (e.g. from a template or built from scratch). It becomes the active one unless told otherwise. */
-  async function createProgramme(draft: ProgrammeDraft, opts: { activate?: boolean; alsoInTransaction?: (programmeId: string, versionId: string) => Promise<void> } = {}): Promise<{ programmeId: string; versionId: string }> {
+  /** Writes a new program. The caller holds the transaction when this runs inside a larger import. Never activates. */
+  async function createProgrammeNow(draft: ProgrammeDraft, opts: { alsoInTransaction?: (programmeId: string, versionId: string) => Promise<void> } = {}): Promise<{ programmeId: string; versionId: string }> {
     const problems = validateDraft(draft);
     if (problems.length > 0) throw new DraftInvalid(problems);
+    const t = now();
+    const programmeId = newId();
+    await db.run("INSERT INTO programme (id, name, is_sample, created_at, updated_at) VALUES (?, ?, 0, ?, ?)", [programmeId, draft.name.trim(), t, t]);
+    const versionId = await insertVersion(programmeId, 1, draft);
+    if (opts.alsoInTransaction) await opts.alsoInTransaction(programmeId, versionId);
+    return { programmeId, versionId };
+  }
+
+  /** A new program (e.g. from a template or built from scratch). It becomes the active one unless told otherwise. */
+  async function createProgramme(draft: ProgrammeDraft, opts: { activate?: boolean; alsoInTransaction?: (programmeId: string, versionId: string) => Promise<void> } = {}): Promise<{ programmeId: string; versionId: string }> {
     const activate = opts.activate ?? true;
     const ids = await db.transaction(async () => {
-      const t = now();
-      const programmeId = newId();
-      await db.run("INSERT INTO programme (id, name, is_sample, created_at, updated_at) VALUES (?, ?, 0, ?, ?)", [programmeId, draft.name.trim(), t, t]);
-      const versionId = await insertVersion(programmeId, 1, draft);
+      const created = await createProgrammeNow(draft, { alsoInTransaction: opts.alsoInTransaction });
       if (activate) {
-        await repos.setSetting("active_programme_id", programmeId);
-        await voidStalePlanned(versionId);
+        await repos.setSetting("active_programme_id", created.programmeId);
+        await voidStalePlanned(created.versionId);
       }
-      if (opts.alsoInTransaction) await opts.alsoInTransaction(programmeId, versionId);
-      return { programmeId, versionId };
+      return created;
     });
     const open = await db.get<{ id: string }>("SELECT id FROM session WHERE status = 'in_progress' AND deleted_at IS NULL LIMIT 1");
     if (activate && !open) await replan();
@@ -629,6 +648,7 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     return {
       sessionId: s.id,
       dayName: s.day_name,
+      empty: Number((await db.get<{ empty: number }>(`SELECT ${isEmptyWorkoutSql("s")} AS empty FROM session s WHERE s.id = ?`, [s.id]))?.empty ?? 0) === 1,
       groupingNotSaved: prescribed.groupingNotSaved,
       exercises: prescribed.rows.map((r) => {
         const m = byId.get(r.exerciseId);
@@ -655,6 +675,7 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     if (current.days.length >= MAX_DAYS) throw new ProgrammeDayLimit();
     const straight: DraftDay = {
       name: day.name,
+      trainingStyle: parseTrainingStyle(day.trainingStyle),
       exercises: day.exercises.map((e) => ({
         exerciseId: e.exerciseId,
         sets: e.sets,
@@ -666,7 +687,7 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
         topSets: null,
       })),
     };
-    return saveNewVersion(active.programmeId, { name: current.name, days: [...current.days, straight] });
+    return saveNewVersion(active.programmeId, { name: current.name, trainingStyle: current.trainingStyle ?? null, days: [...current.days, straight] });
   }
 
   async function setActiveProgramme(programmeId: string): Promise<void> {
@@ -679,6 +700,6 @@ export function createProgrammeRepo(db: Db, deps: Deps, repos: Repos, finish: Fi
     if (!open) await replan();
   }
 
-  return { listExercises, createExercise, updateExercise, setExerciseMeasure, setExerciseLoads, setLineLoads, getExercisePrescription, setExercisePrescription, setMachineLoadKind, getExerciseLoads: repos.getExerciseLoads, seedKeyMap, getActive, loadDraft, listVersions, listProgrammes, exposureOf, createProgramme, saveNewVersion, previewWorkoutDay, saveWorkoutAsDay, setActiveProgramme };
+  return { listExercises, createExercise, updateExercise, setExerciseMeasure, setExerciseLoads, setLineLoads, getExercisePrescription, setExercisePrescription, setMachineLoadKind, getExerciseLoads: repos.getExerciseLoads, seedKeyMap, getActive, loadDraft, listVersions, listProgrammes, exposureOf, createProgramme, createProgrammeNow, saveNewVersion, previewWorkoutDay, saveWorkoutAsDay, setActiveProgramme, styles };
 }
 export type ProgrammeRepo = ReturnType<typeof createProgrammeRepo>;

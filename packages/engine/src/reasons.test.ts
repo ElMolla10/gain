@@ -26,6 +26,12 @@ describe("renderReason", () => {
     expect(renderReason({ key: "no_history", params: {} }, "en")).toMatch(/nothing is proposed/);
     expect(renderReason({ key: "no_history", params: {} }, "ar")).toMatch(/[\u0600-\u06FF]/);
   });
+  it("volume-style reasons say the load was reduced for higher reps", () => {
+    const params = { load: 85, prevLoad: 100, lastReps: 5, reps: 10, unit: "kg" };
+    expect(renderReason({ key: "volume_style_reduce", params }, "en")).toMatch(/lighter for the higher-rep/);
+    expect(renderReason({ key: "volume_style_reduce", params }, "ar")).toMatch(/[\u0600-\u06FF]/);
+    expect(renderReason({ key: "volume_style_hold", params: { ...params, load: 100, lastReps: 11 } }, "en")).toMatch(/does not add load/);
+  });
 });
 
 describe("old or unknown reason keys (Step 7)", () => {

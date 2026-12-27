@@ -31,6 +31,11 @@ import { foldPausedMs } from "../logic/workoutClock";
 import { orderSlots, validReorder } from "../logic/superset";
 
 import { asSessionFeel, type SessionFeel } from "./sessionFeel";
+import { EMPTY_WORKOUT_DAY_NAME, EMPTY_WORKOUT_DAY_POSITION, isEmptyWorkoutSql } from "./emptyWorkout";
+import { SINGLE_WORKOUT_DAY_NAME, SINGLE_WORKOUT_DAY_POSITION, isSingleWorkoutSql, singleWorkoutPlanKey, singleWorkoutSavedKey } from "./singleWorkout";
+import { applyStyleToPlan, chosenStyleOfPlan, parseSingleWorkoutPlan, type PreviousStyleAppearance, type SingleWorkoutPlan, type TrainingStyle } from "../logic/singleWorkout";
+import { topTrustedSet } from "../logic/lastTop";
+import { createTrainingStyleRepo } from "./trainingStyleRepo";
 
 /** No per-exercise opt-out by default. Whether rest runs at all is the `rest_auto` setting (off by default, see restOffFor). */
 export const DEFAULT_EXERCISE_REST_OFF = false;
@@ -162,6 +167,8 @@ export interface ExerciseState {
   superset: string | null;
   /** Working sets shown for this slot today when it differs from the program (a swap part-way through the exercise). Null = as programmed. */
   setCap: number | null;
+  /** The lifter added the warm-up rows for this exercise in this workout (menu "Add warm-ups"). */
+  warmupsAdded: boolean;
 }
 
 export class ExerciseAlreadyInWorkout extends Error {
@@ -176,7 +183,8 @@ export class ExerciseHasSets extends Error {
   }
 }
 
-export function createWorkoutRepo(db: Db, deps: Deps) {
+export function createWorkoutRepo(db: Db, deps: Deps, hooks: { afterFinish?: (sessionId: string) => Promise<void> } = {}) {
+  const styles = createTrainingStyleRepo(db, deps);
   const { newId, now } = deps;
 
   /** Resume the open session for this program day if there is one, otherwise create it. Never creates a second one. */
@@ -192,6 +200,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
       if (open) {
         if (open.status === "planned") {
           await db.run("UPDATE session SET status = 'in_progress', started_at = ?, updated_at = ? WHERE id = ?", [t, t, open.id]);
+          const plannedStyle = (await styles.styleForDay(dayId)).effective;
+          if (plannedStyle && !(await styles.get("session", open.id))) await styles.set("session", open.id, plannedStyle);
         }
         return { id: open.id, resumed: true };
       }
@@ -203,14 +213,165 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
          VALUES (?, ?, ?, ?, 'in_progress', ?, ?, ?)`,
         [id, day.programme_version_id, dayId, gymId, t, t, t],
       );
+      const startedStyle = (await styles.styleForDay(dayId)).effective;
+      if (startedStyle) await styles.set("session", id, startedStyle);
       return { id, resumed: false };
     });
   }
 
   /** The workout that is open right now (at most one), so Today can offer "resume" instead of starting another day. */
-  async function getOpenSession(): Promise<{ id: string; dayId: string } | null> {
-    const r = await db.get<{ id: string; programme_day_id: string }>("SELECT id, programme_day_id FROM session WHERE status = 'in_progress' AND deleted_at IS NULL ORDER BY started_at DESC LIMIT 1");
-    return r ? { id: r.id, dayId: r.programme_day_id } : null;
+  async function getOpenSession(): Promise<{ id: string; dayId: string; empty: boolean } | null> {
+    const r = await db.get<{ id: string; programme_day_id: string; empty: number }>(
+      `SELECT id, programme_day_id, ${isEmptyWorkoutSql("session")} AS empty FROM session WHERE status = 'in_progress' AND deleted_at IS NULL ORDER BY started_at DESC LIMIT 1`,
+    );
+    return r ? { id: r.id, dayId: r.programme_day_id, empty: Number(r.empty) === 1 } : null;
+  }
+
+  /**
+   * The hidden day empty workouts hang on (see emptyWorkout.ts). Created on first use, inside the hidden import-history program.
+   * The program's first day (position 0, "Imported workouts") is created too, so a later import finds its own day there and never
+   * lands on the empty-workout day.
+   */
+  async function ensureEmptyWorkoutDay(): Promise<{ versionId: string; dayId: string }> {
+    return db.transaction(async () => {
+      const t = now();
+      const v = await db.get<{ vid: string }>(
+        `SELECT pv.id AS vid FROM programme_version pv JOIN programme p ON p.id = pv.programme_id
+         WHERE p.kind = 'import_history' AND p.deleted_at IS NULL AND pv.deleted_at IS NULL ORDER BY pv.version DESC LIMIT 1`,
+      );
+      let versionId = v?.vid;
+      if (!versionId) {
+        const programmeId = newId();
+        versionId = newId();
+        await db.run("INSERT INTO programme (id, name, is_sample, kind, created_at, updated_at) VALUES (?, 'Imported history', 0, 'import_history', ?, ?)", [programmeId, t, t]);
+        await db.run("INSERT INTO programme_version (id, programme_id, version, created_at, updated_at) VALUES (?, ?, 1, ?, ?)", [versionId, programmeId, t, t]);
+      }
+      const imported = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND position = 0 AND deleted_at IS NULL LIMIT 1", [versionId]);
+      if (!imported) {
+        await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, 'Imported workouts', 0, ?, ?)", [newId(), versionId, t, t]);
+      }
+      let day = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND position = ? AND deleted_at IS NULL LIMIT 1", [versionId, EMPTY_WORKOUT_DAY_POSITION]);
+      if (!day) {
+        day = { id: newId() };
+        await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [day.id, versionId, EMPTY_WORKOUT_DAY_NAME, EMPTY_WORKOUT_DAY_POSITION, t, t]);
+      }
+      return { versionId, dayId: day.id };
+    });
+  }
+
+  /**
+   * Start an empty workout, or resume the workout that is already open (never two open at once). With no open workout, the hidden
+   * empty-workout day is prepared and returned; the logger opens the session on it, as it does for a program day.
+   * A gym is required, as for any workout.
+   */
+  async function startEmptyWorkout(): Promise<{ dayId: string; resumed: boolean }> {
+    const open = await getOpenSession();
+    if (open) return { dayId: open.dayId, resumed: true };
+    const { dayId } = await ensureEmptyWorkoutDay();
+    return { dayId, resumed: false };
+  }
+
+  /**
+   * The hidden day generated single workouts hang on (see singleWorkout.ts). Created on first use, next to the empty-workout day.
+   */
+  async function ensureSingleWorkoutDay(): Promise<{ versionId: string; dayId: string }> {
+    const empty = await ensureEmptyWorkoutDay();
+    return db.transaction(async () => {
+      const t = now();
+      let day = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND position = ? AND deleted_at IS NULL LIMIT 1", [empty.versionId, SINGLE_WORKOUT_DAY_POSITION]);
+      if (!day) {
+        day = { id: newId() };
+        await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [day.id, empty.versionId, SINGLE_WORKOUT_DAY_NAME, SINGLE_WORKOUT_DAY_POSITION, t, t]);
+      }
+      return { versionId: empty.versionId, dayId: day.id };
+    });
+  }
+
+  async function saveSingleWorkoutPlan(sessionId: string, plan: SingleWorkoutPlan): Promise<void> {
+    const t = now();
+    await db.run(
+      `INSERT INTO setting (id, value, created_at, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, deleted_at = NULL`,
+      [singleWorkoutPlanKey(sessionId), JSON.stringify(plan), t, t],
+    );
+  }
+
+  async function getSingleWorkoutPlan(sessionId: string): Promise<SingleWorkoutPlan | null> {
+    const r = await db.get<{ value: string }>("SELECT value FROM setting WHERE id = ? AND deleted_at IS NULL", [singleWorkoutPlanKey(sessionId)]);
+    return parseSingleWorkoutPlan(r?.value ?? null);
+  }
+
+  /**
+   * Start a generated one-day workout, or resume the workout that is already open. Does not write a program day and does not
+   * call planDay, so the current split and rotation stay as they are.
+   */
+  async function saveSingleWorkoutSavedId(sessionId: string, savedOneOffId: string): Promise<void> {
+    const t = now();
+    await db.run(
+      `INSERT INTO setting (id, value, created_at, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, deleted_at = NULL`,
+      [singleWorkoutSavedKey(sessionId), savedOneOffId, t, t],
+    );
+  }
+
+  async function getSingleWorkoutSavedId(sessionId: string): Promise<string | null> {
+    const r = await db.get<{ value: string }>("SELECT value FROM setting WHERE id = ? AND deleted_at IS NULL", [singleWorkoutSavedKey(sessionId)]);
+    return r?.value ?? null;
+  }
+
+  async function startSingleWorkout(gymId: string, plan: SingleWorkoutPlan, savedOneOffId?: string): Promise<{ dayId: string; sessionId: string; resumed: boolean }> {
+    const open = await getOpenSession();
+    if (open) return { dayId: open.dayId, sessionId: open.id, resumed: true };
+    const { dayId } = await ensureSingleWorkoutDay();
+    const { id, resumed } = await startOrResumeSession(dayId, gymId);
+    if (!resumed) {
+      let started = plan;
+      if (savedOneOffId) {
+        const savedStyle = await styles.styleForSavedOneOff(savedOneOffId);
+        // Keep the saved plan's sets and reps so a pre-start edit is what the session uses.
+        if (savedStyle) started = { ...plan, style: savedStyle, styleChosen: true };
+      }
+      for (const ex of started.exercises) {
+        await addExercise(id, ex.exerciseId);
+        await patchExerciseState(id, ex.exerciseId, { setCap: ex.sets });
+      }
+      await saveSingleWorkoutPlan(id, started);
+      if (savedOneOffId) await saveSingleWorkoutSavedId(id, savedOneOffId);
+      const chosen = chosenStyleOfPlan(started);
+      if (chosen) await styles.set("session", id, chosen);
+      if (started.tired) await setSessionTired(id, true);
+    }
+    return { dayId, sessionId: id, resumed };
+  }
+
+  async function isSingleWorkoutDay(dayId: string): Promise<boolean> {
+    const r = await db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM programme_day sw_d JOIN programme_version sw_v ON sw_v.id = sw_d.programme_version_id JOIN programme sw_p ON sw_p.id = sw_v.programme_id
+        WHERE sw_d.id = ? AND sw_p.kind = 'import_history' AND sw_d.position = ?`,
+      [dayId, SINGLE_WORKOUT_DAY_POSITION],
+    );
+    return Number(r?.n ?? 0) > 0;
+  }
+
+  async function isSingleWorkoutSession(sessionId: string): Promise<boolean> {
+    const r = await db.get<{ single: number }>(`SELECT ${isSingleWorkoutSql("s")} AS single FROM session s WHERE s.id = ?`, [sessionId]);
+    return Number(r?.single ?? 0) === 1;
+  }
+
+  /** Whether this program day is the hidden empty-workout day. */
+  async function isEmptyWorkoutDay(dayId: string): Promise<boolean> {
+    const r = await db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM programme_day ew_d JOIN programme_version ew_v ON ew_v.id = ew_d.programme_version_id JOIN programme ew_p ON ew_p.id = ew_v.programme_id
+        WHERE ew_d.id = ? AND ew_p.kind = 'import_history' AND ew_d.position = ?`,
+      [dayId, EMPTY_WORKOUT_DAY_POSITION],
+    );
+    return Number(r?.n ?? 0) > 0;
+  }
+
+  /** Whether this session is an empty workout. */
+  async function isEmptyWorkoutSession(sessionId: string): Promise<boolean> {
+    const r = await db.get<{ empty: number }>(`SELECT ${isEmptyWorkoutSql("s")} AS empty FROM session s WHERE s.id = ?`, [sessionId]);
+    return Number(r?.empty ?? 0) === 1;
   }
 
   async function getSession(sessionId: string) {
@@ -230,6 +391,20 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
   /** "Feeling tired" for this workout only. Bumps updated_at so it syncs. */
   async function setSessionTired(sessionId: string, tired: boolean): Promise<void> {
     await db.run("UPDATE session SET tired = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [tired ? 1 : 0, now(), sessionId]);
+  }
+
+  async function getSessionTrainingStyle(sessionId: string): Promise<TrainingStyle | null> {
+    return styles.get("session", sessionId);
+  }
+
+  async function setSessionTrainingStyle(sessionId: string, style: TrainingStyle): Promise<void> {
+    await styles.set("session", sessionId, style);
+    const plan = await getSingleWorkoutPlan(sessionId);
+    if (plan) await saveSingleWorkoutPlan(sessionId, applyStyleToPlan(plan, style));
+  }
+
+  async function effectiveTrainingStyle(sessionId: string, dayId: string): Promise<TrainingStyle | null> {
+    return styles.effectiveForSession(sessionId, dayId);
   }
 
   /** How the session felt (Finish). Anything but smooth / target / heavy clears it. Bumps updated_at so it syncs (last write wins). */
@@ -282,8 +457,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
   async function finishSession(sessionId: string): Promise<void> {
     const t = now();
     await db.transaction(async () => {
-      const s = await db.get<{ paused_ms: number; paused_at: number | null }>(
-        "SELECT paused_ms, paused_at FROM session WHERE id = ? AND status = 'in_progress' AND deleted_at IS NULL",
+      const s = await db.get<{ paused_ms: number; paused_at: number | null; programme_day_id: string }>(
+        "SELECT paused_ms, paused_at, programme_day_id FROM session WHERE id = ? AND status = 'in_progress' AND deleted_at IS NULL",
         [sessionId],
       );
       if (!s) return;
@@ -291,7 +466,75 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
         "UPDATE session SET status = 'finished', finished_at = ?, local_calendar_date = ?, paused_ms = ?, paused_at = NULL, updated_at = ? WHERE id = ? AND status = 'in_progress'",
         [t, logicalTrainingDateFromMs(t), foldPausedMs(s.paused_ms ?? 0, s.paused_at, t), t, sessionId],
       );
+      const style = await styles.effectiveForSession(sessionId, s.programme_day_id);
+      if (style) await styles.set("session", sessionId, style);
     });
+    if (hooks.afterFinish) await hooks.afterFinish(sessionId);
+  }
+
+  async function workingRepsOf(sessionId: string, exerciseId: string): Promise<number> {
+    const sets = await db.all<{ reps: number; is_warmup: number; tags_json: string }>(
+      "SELECT reps, is_warmup, tags_json FROM workout_set WHERE session_id = ? AND exercise_id = ? AND deleted_at IS NULL",
+      [sessionId, exerciseId],
+    );
+    let total = 0;
+    for (const set of sets) {
+      if (set.is_warmup === 1) continue;
+      let tags: string[] = [];
+      try {
+        const parsed: unknown = JSON.parse(set.tags_json);
+        if (Array.isArray(parsed)) tags = parsed.filter((x): x is string => typeof x === "string");
+      } catch {
+        tags = [];
+      }
+      if (tags.includes("drop")) continue;
+      total += Number(set.reps) || 0;
+    }
+    return total;
+  }
+
+  /** Last finished appearance of this exercise, with the style stored for that session. */
+  async function previousStyleAppearance(exerciseId: string): Promise<PreviousStyleAppearance | null> {
+    const sessions = await db.all<{ id: string; programme_day_id: string }>(
+      `SELECT s.id, s.programme_day_id FROM session s
+        WHERE s.status = 'finished' AND s.deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM workout_set ws WHERE ws.session_id = s.id AND ws.exercise_id = ? AND ws.deleted_at IS NULL)
+        ORDER BY s.finished_at DESC, s.id DESC`,
+      [exerciseId],
+    );
+    if (sessions.length === 0) return null;
+    const styleOf = async (session: { id: string; programme_day_id: string }) =>
+      (await styles.get("session", session.id)) ?? (await styles.effectiveForSession(session.id, session.programme_day_id));
+    const topOf = async (sessionId: string) => topTrustedSet((await listSessionSets(sessionId, exerciseId)).filter((s) => !s.warmup && !s.tags.includes("drop")));
+    let previous: PreviousStyleAppearance | null = null;
+    for (const session of sessions) {
+      const top = await topOf(session.id);
+      if (!top) continue;
+      previous = {
+        style: await styleOf(session),
+        load: top.load,
+        reps: top.reps,
+        completedWorkingReps: await workingRepsOf(session.id, exerciseId),
+        lastVolumeCompletedReps: null,
+        lastIntensityLoad: null,
+      };
+      break;
+    }
+    if (!previous) return null;
+    let lastVolumeCompletedReps = previous.style === "volume" ? previous.completedWorkingReps : null;
+    let lastIntensityLoad = previous.style !== "volume" ? previous.load : null;
+    if (lastVolumeCompletedReps == null || lastIntensityLoad == null) {
+      for (const session of sessions) {
+        const style = await styleOf(session);
+        if (style === "volume" && lastVolumeCompletedReps == null) lastVolumeCompletedReps = await workingRepsOf(session.id, exerciseId);
+        if (style !== "volume" && lastIntensityLoad == null) {
+          const top = await topOf(session.id);
+          if (top) lastIntensityLoad = top.load;
+        }
+        if (lastVolumeCompletedReps != null && lastIntensityLoad != null) break;
+      }
+    }
+    return { ...previous, lastVolumeCompletedReps, lastIntensityLoad };
   }
 
   /**
@@ -594,11 +837,11 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
 
   // ---- per-workout changes to a program slot (remove / replace / note / rest timer) ----------------------
   async function listExerciseState(sessionId: string): Promise<ExerciseState[]> {
-    const rows = await db.all<{ slot_exercise_id: string; removed: number; replaced_by: string | null; note: string | null; rest_off: number; added: number; position: number | null; superset_group: string | null; set_cap: number | null }>(
-      "SELECT slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL ORDER BY position, created_at",
+    const rows = await db.all<{ slot_exercise_id: string; removed: number; replaced_by: string | null; note: string | null; rest_off: number; added: number; position: number | null; superset_group: string | null; set_cap: number | null; warmups_added: number }>(
+      "SELECT slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap, warmups_added FROM session_exercise WHERE session_id = ? AND deleted_at IS NULL ORDER BY position, created_at",
       [sessionId],
     );
-    return rows.map((r) => ({ slot: r.slot_exercise_id, removed: r.removed === 1, replacedBy: r.replaced_by, note: r.note ?? "", restOff: r.rest_off === 1, added: r.added === 1, position: r.position, superset: r.superset_group, setCap: r.set_cap }));
+    return rows.map((r) => ({ slot: r.slot_exercise_id, removed: r.removed === 1, replacedBy: r.replaced_by, note: r.note ?? "", restOff: r.rest_off === 1, added: r.added === 1, position: r.position, superset: r.superset_group, setCap: r.set_cap, warmupsAdded: r.warmups_added === 1 }));
   }
 
   async function patchExerciseState(sessionId: string, slot: string, patch: Partial<Omit<ExerciseState, "slot">>): Promise<void> {
@@ -606,8 +849,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     const cur = await db.get<{ id: string }>("SELECT id FROM session_exercise WHERE session_id = ? AND slot_exercise_id = ? AND deleted_at IS NULL", [sessionId, slot]);
     if (!cur) {
       await db.run(
-        "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [newId(), sessionId, slot, patch.removed ? 1 : 0, patch.replacedBy ?? null, patch.note ?? null, (patch.restOff ?? DEFAULT_EXERCISE_REST_OFF) ? 1 : 0, patch.added ? 1 : 0, patch.position ?? null, patch.superset ?? null, patch.setCap ?? null, t, t],
+        "INSERT INTO session_exercise (id, session_id, slot_exercise_id, removed, replaced_by, note, rest_off, added, position, superset_group, set_cap, warmups_added, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [newId(), sessionId, slot, patch.removed ? 1 : 0, patch.replacedBy ?? null, patch.note ?? null, (patch.restOff ?? DEFAULT_EXERCISE_REST_OFF) ? 1 : 0, patch.added ? 1 : 0, patch.position ?? null, patch.superset ?? null, patch.setCap ?? null, patch.warmupsAdded ? 1 : 0, t, t],
       );
       return;
     }
@@ -621,6 +864,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     if (patch.position !== undefined) (sets.push("position = ?"), args.push(patch.position));
     if (patch.superset !== undefined) (sets.push("superset_group = ?"), args.push(patch.superset));
     if (patch.setCap !== undefined) (sets.push("set_cap = ?"), args.push(patch.setCap));
+    if (patch.warmupsAdded !== undefined) (sets.push("warmups_added = ?"), args.push(patch.warmupsAdded ? 1 : 0));
     if (sets.length === 0) return;
     await db.run(`UPDATE session_exercise SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`, [...args, t, cur.id]);
   }
@@ -654,7 +898,8 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     if (logged.length > 0) throw new ExerciseHasSets();
     if (withExerciseId && (await listExerciseState(sessionId)).some((s) => s.added && s.slot === withExerciseId)) throw new ExerciseAlreadyInWorkout();
     if (!permanent || withExerciseId === null) {
-      await patchExerciseState(sessionId, slot, { replacedBy: withExerciseId, removed: false });
+      // A different exercise: warm-ups the lifter added for the old one do not carry over.
+      await patchExerciseState(sessionId, slot, { replacedBy: withExerciseId, removed: false, warmupsAdded: false });
       return;
     }
     await db.transaction(async () => {
@@ -681,7 +926,7 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
         [sessionId, slot],
       );
       if (row) {
-        await db.run("UPDATE session_exercise SET slot_exercise_id = ?, replaced_by = NULL, removed = 0, updated_at = ? WHERE id = ?", [
+        await db.run("UPDATE session_exercise SET slot_exercise_id = ?, replaced_by = NULL, removed = 0, warmups_added = 0, updated_at = ? WHERE id = ?", [
           withExerciseId,
           t,
           row.id,
@@ -744,9 +989,10 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
       const stateMap = Object.fromEntries(states.map((st) => [st.slot, st]));
       const before = orderSlots(programme, stateMap);
       const original = stateMap[slot];
-      if (logged.length === 0) await patchExerciseState(sessionId, slot, { removed: true });
-      else await patchExerciseState(sessionId, slot, { setCap: kept });
-      await patchExerciseState(sessionId, withExerciseId, { added: true, removed: false, setCap: remaining, superset: original?.superset ?? null, ...(mine ? {} : { position: before.length + 1 }) });
+      // Warm-ups added for the original do not carry over to the replacement (and the original starts clean if it is restored).
+      if (logged.length === 0) await patchExerciseState(sessionId, slot, { removed: true, warmupsAdded: false });
+      else await patchExerciseState(sessionId, slot, { setCap: kept, warmupsAdded: false });
+      await patchExerciseState(sessionId, withExerciseId, { added: true, removed: false, warmupsAdded: false, setCap: remaining, superset: original?.superset ?? null, ...(mine ? {} : { position: before.length + 1 }) });
       const order = before.filter((x) => x !== withExerciseId);
       order.splice(Math.max(0, order.indexOf(slot)) + 1, 0, withExerciseId);
       const visible = logged.length === 0 ? order.filter((x) => x !== slot) : order;
@@ -797,10 +1043,27 @@ export function createWorkoutRepo(db: Db, deps: Deps) {
     replaceExercise,
     swapRemainingSets,
     startOrResumeSession,
+    startEmptyWorkout,
+    ensureEmptyWorkoutDay,
+    isEmptyWorkoutDay,
+    isEmptyWorkoutSession,
+    startSingleWorkout,
+    ensureSingleWorkoutDay,
+    isSingleWorkoutDay,
+    isSingleWorkoutSession,
+    getSingleWorkoutPlan,
+    saveSingleWorkoutPlan,
+    getSingleWorkoutSavedId,
+    saveSingleWorkoutSavedId,
     getOpenSession,
     getSession,
     setSessionReadiness,
     setSessionTired,
+    getSessionTrainingStyle,
+    setSessionTrainingStyle,
+    effectiveTrainingStyle,
+    previousStyleAppearance,
+    styles,
     setSessionFeel,
     getHealthExport,
     setHealthUuid,

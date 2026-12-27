@@ -68,6 +68,68 @@ describe("generic CSV mapping", () => {
   });
 });
 
+describe("CSV status column", () => {
+  const header = "workout,exercise,date,weight,reps,status";
+  it("treats a file with no status column as completed history", () => {
+    const r = parseImport("workout,exercise,date,weight,reps\nChest and Biceps,Butterfly (Pec Deck),2026-03-04,25,8\n");
+    expect(r.workouts).toHaveLength(1);
+    expect(r.workouts[0]!.status).toBeUndefined();
+  });
+  it("reads completed and planned case-insensitively", () => {
+    const completed = parseImport(`${header}\nChest and Biceps,Butterfly (Pec Deck),2026-03-04,25,8,Completed\n`);
+    expect(completed.workouts[0]!.status).toBe("completed");
+    const planned = parseImport(`${header}\nChest and Biceps,Butterfly (Pec Deck),2026-03-04,25,8,PLANNED\n`);
+    expect(planned.workouts[0]!.status).toBe("planned");
+  });
+  it("honors status on each workout in a mixed file", () => {
+    const r = parseImport(
+      `${header}\nPush,Bench Press (Barbell),2026-03-01,60,8,completed\nChest and Biceps,Preacher Curl (EZ Bar),2026-03-08,20,10,planned\n`,
+    );
+    expect(r.workouts.map((w) => [w.title, w.status])).toEqual([
+      ["Push", "completed"],
+      ["Chest and Biceps", "planned"],
+    ]);
+  });
+  it("rejects conflicting statuses on one workout", () => {
+    expect(() =>
+      parseImport(`${header}\nChest and Biceps,Butterfly (Pec Deck),2026-03-04,25,8,completed\nChest and Biceps,Cable Curl (Cable),2026-03-04,15,10,planned\n`),
+    ).toThrow(/conflicting status/i);
+  });
+  it("rejects an unknown status instead of treating it as completed", () => {
+    expect(() => parseImport(`${header}\nChest and Biceps,Butterfly (Pec Deck),2026-03-04,25,8,done\n`)).toThrow(/unknown status "done"/i);
+    expect(() => parseImport(`${header}\nChest and Biceps,Butterfly (Pec Deck),2026-03-04,25,8,\n`)).toThrow(/unknown status/i);
+  });
+  it("still reads Hevy, Strong and FitNotes files that have no status column", () => {
+    expect(parseImport(hevyReal).workouts.every((w) => w.status === undefined)).toBe(true);
+    expect(parseImport(strong).workouts.every((w) => w.status === undefined)).toBe(true);
+    expect(parseImport("Date,Exercise,Category,Weight (kg),Reps\n2026-01-02,Bench,Chest,60,8\n").workouts[0]!.status).toBeUndefined();
+  });
+});
+
+describe("optional split column", () => {
+  it("reads a filled split name and leaves a blank or missing column unset", () => {
+    const named = parseImport("workout,exercise,date,weight,reps,status,split\nPush,Bench Press (Barbell),2026-03-04,60,8,planned,Boxing\nPull,Barbell Row,2026-03-06,50,8,planned,Boxing\n");
+    expect(named.workouts.map((w) => w.split)).toEqual(["Boxing", "Boxing"]);
+    const blank = parseImport("workout,exercise,date,weight,reps,status,split\nPush,Bench Press (Barbell),2026-03-04,60,8,planned,\n");
+    expect(blank.workouts[0]!.split).toBeUndefined();
+    const missing = parseImport("workout,exercise,date,weight,reps,status\nPush,Bench Press (Barbell),2026-03-04,60,8,planned\n");
+    expect(missing.workouts[0]!.split).toBeUndefined();
+  });
+  it("reads the optional split column on a Hevy file and keeps file order", () => {
+    const header = "title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe,status,split";
+    const r = parseImport(`${header}\nLater,2026-12-31 10:00:00,,,Squat (Barbell),,,0,normal,,5,,,,planned,Boxing\nEarlier,2026-12-27 10:00:00,,,Pull Up,,,0,normal,,5,,,,planned,Boxing\n`);
+    expect(r.workouts.map((w) => [w.title, w.split, w.fileIndex])).toEqual([
+      ["Earlier", "Boxing", 1],
+      ["Later", "Boxing", 0],
+    ]);
+  });
+  it("rejects conflicting split names on one workout", () => {
+    expect(() =>
+      parseImport("workout,exercise,date,weight,reps,status,split\nPush,Bench Press (Barbell),2026-03-04,60,8,planned,Boxing\nPush,Overhead Press (Barbell),2026-03-04,40,8,planned,Other\n"),
+    ).toThrow(/conflicting split names/i);
+  });
+});
+
 describe("Hevy through the common parser (real export fixture)", () => {
   const r = parseImport(hevyReal);
   it("reads every workout and set; weights are kg as stated by the column", () => {

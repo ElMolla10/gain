@@ -1,12 +1,15 @@
 import { preferUsedTwin } from "./library/equivalents";
-import { classifyTitle, findSpec, guessPattern, logicalTrainingDate, matchLibrary, MAX_METRES, MAX_SECONDS, roundToGymLoad, type EquipmentType, type GymFingerprint, type ImportedExercise, type ImportParse, type ImportSource, type ImportedWorkout, type LibraryEntry, type Measure, type SetupType } from "@gain/engine";
+import { classifyTitle, findSpec, guessPattern, importWorkoutStatus, logicalTrainingDate, matchLibrary, MAX_METRES, MAX_SECONDS, roundToGymLoad, type EquipmentType, type GymFingerprint, type ImportedExercise, type ImportParse, type ImportSource, type ImportedWorkout, type LibraryEntry, type Measure, type SetupType } from "@gain/engine";
 import type { Db, Deps } from "./driver";
 import type { FinishRepo } from "./finishRepo";
 import type { ProgrammeRepo } from "./programmeRepo";
 import type { Repos } from "./repos";
 import { syncAchievements } from "./achievementRepo";
 import type { WorkoutRepo } from "./workoutRepo";
-import { MAX_DAYS, MAX_SETS, newExerciseFor, type ProgrammeDraft } from "../logic/programmeDraft";
+import type { SavedOneOffRepo } from "./savedOneOffRepo";
+import { MAX_DAYS, MAX_SETS, newExercise, newExerciseFor, type ProgrammeDraft } from "../logic/programmeDraft";
+import type { SingleWorkoutPlan } from "../logic/singleWorkout";
+import { formatDayFull } from "../logic/dateText";
 
 /** The lifter's decision for one exported title. */
 export type MappingChoice =
@@ -38,6 +41,10 @@ export interface ImportPreview {
   /** New workouts without a single usable set: skipped, reported. */
   emptyWorkouts: number;
   newSets: number;
+  /** New workouts marked planned: one goes to One-Offs; several become one saved split. Not written as finished history. */
+  plannedWorkouts: number;
+  /** When several planned workouts will become one saved split: the name that split will get. Null otherwise. */
+  plannedSplitName: string | null;
   /** Local dates (YYYY-MM-DD) of the first and last new workout. */
   firstDate: string | null;
   lastDate: string | null;
@@ -51,6 +58,14 @@ export interface ImportResult {
   batchId: string | null;
   workouts: number;
   sets: number;
+  /** Planned workouts saved in One-Offs. */
+  planned: number;
+  /** Saved splits created from several planned workouts in this import. */
+  splits: number;
+  /** Name of the split created by this import, if any. */
+  splitName: string | null;
+  /** Days written on that split. */
+  splitDays: number;
   duplicates: number;
   empty: number;
   skippedSets: number;
@@ -131,7 +146,99 @@ export function inferMeasure(parse: ImportParse, title: string): Measure {
  * Weights must already be in kg (engine `toKilograms`). History lands on one line per exercise + gym + setup, the same lines the
  * engine reads for suggestions, so imported sessions and new ones are comparable.
  */
-export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: WorkoutRepo, programmes: ProgrammeRepo, finish: FinishRepo) {
+const plannedImportKey = (key: string) => `import_planned:${key}`;
+const batchPlannedKey = (batchId: string) => `import_batch_planned:${batchId}`;
+const batchSplitKey = (batchId: string) => `import_batch_split:${batchId}`;
+const SPLIT_SETTING_PREFIX = "split:";
+
+const workingReps = (s: { load: number; reps: number; warmup?: boolean; tags?: string[] }) => usable(s) && !s.warmup && !(s.tags ?? []).includes("drop");
+
+/** Turns a planned imported workout into a one-off plan the lifter can start later. */
+export function plannedOneOffPlan(
+  w: ImportedWorkout,
+  exerciseOf: Map<string, { id: string; measure: Measure }>,
+): SingleWorkoutPlan | null {
+  const exercises: SingleWorkoutPlan["exercises"] = [];
+  for (const e of w.exercises) {
+    const ex = exerciseOf.get(e.title);
+    if (!ex) continue;
+    if (ex.measure === "reps") {
+      const work = e.sets.filter(workingReps);
+      if (!work.length) continue;
+      const reps = work.map((s) => s.reps);
+      exercises.push({
+        exerciseId: ex.id,
+        sets: work.length,
+        repMin: Math.min(...reps),
+        repMax: Math.max(...reps),
+        prescribed: work.map((s) => ({ load: s.load, reps: s.reps })),
+      });
+    } else {
+      const measure = ex.measure;
+      const timed = (e.timed ?? []).filter((t) => usableTimed(t, measure) && !t.warmup && !(t.tags ?? []).includes("drop"));
+      if (!timed.length) continue;
+      const values = timed.map((t) => (measure === "time" ? Math.round(t.durationS!) : t.distanceM!));
+      exercises.push({
+        exerciseId: ex.id,
+        sets: timed.length,
+        repMin: Math.floor(Math.min(...values)),
+        repMax: Math.ceil(Math.max(...values)),
+        prescribed: timed.map((t, i) => ({ load: t.load, reps: values[i]! })),
+      });
+    }
+  }
+  if (!exercises.length) return null;
+  return { mode: "guided", tired: false, style: "intensity", split: "custom", muscles: [], exercises };
+}
+
+const fileOrder = (a: ImportedWorkout, b: ImportedWorkout) => (a.fileIndex ?? 0) - (b.fileIndex ?? 0) || a.startTime.localeCompare(b.startTime);
+
+/** Split name written in the CSV, when every filled cell agrees. Null when the column is missing or blank. */
+export function csvSplitName(workouts: ImportedWorkout[]): string | null {
+  const names = [...new Set(workouts.map((w) => w.split?.trim()).filter((n): n is string => !!n))];
+  if (names.length === 0) return null;
+  if (names.length > 1) throw new Error(`This file uses more than one split name (${names.join(", ")}). Use one name, or leave the split column blank.`);
+  return names[0]!;
+}
+
+/** Turns several planned imported workouts into one program draft. Days stay in file order. */
+export function plannedSplitDraft(
+  name: string,
+  workouts: ImportedWorkout[],
+  exerciseOf: Map<string, { id: string; measure: Measure }>,
+): ProgrammeDraft | null {
+  const days: ProgrammeDraft["days"] = [];
+  for (const w of [...workouts].sort(fileOrder)) {
+    const exercises: ProgrammeDraft["days"][number]["exercises"] = [];
+    const seen = new Set<string>();
+    for (const e of w.exercises) {
+      const ex = exerciseOf.get(e.title);
+      if (!ex || seen.has(ex.id)) continue;
+      if (ex.measure === "reps") {
+        const work = e.sets.filter(workingReps);
+        if (!work.length) continue;
+        const reps = work.map((s) => s.reps);
+        const sets = Math.min(work.length, MAX_SETS);
+        exercises.push(newExercise(ex.id, { sets, repMin: Math.min(...reps), repMax: Math.max(...reps) }));
+      } else {
+        const measure = ex.measure;
+        const timed = (e.timed ?? []).filter((t) => usableTimed(t, measure) && !t.warmup && !(t.tags ?? []).includes("drop"));
+        if (!timed.length) continue;
+        const values = timed.map((t) => (measure === "time" ? Math.round(t.durationS!) : t.distanceM!));
+        const sets = Math.min(timed.length, MAX_SETS);
+        exercises.push(newExercise(ex.id, { sets, repMin: Math.floor(Math.min(...values)), repMax: Math.ceil(Math.max(...values)) }));
+      }
+      seen.add(ex.id);
+    }
+    if (!exercises.length) continue;
+    days.push({ name: w.title.trim() || `Workout ${w.startTime.slice(0, 10)}`, exercises });
+  }
+  if (!days.length) return null;
+  if (days.length > MAX_DAYS) throw new Error(`A split can have at most ${MAX_DAYS} days. This file has ${days.length} planned workouts.`);
+  return { name, days };
+}
+
+export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: WorkoutRepo, programmes: ProgrammeRepo, finish: FinishRepo, savedOneOffs: SavedOneOffRepo) {
   const { newId, now } = deps;
 
   async function existingKeys(keys: string[]): Promise<Set<string>> {
@@ -144,19 +251,40 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
     return found;
   }
 
+  async function plannedAlreadySaved(key: string): Promise<boolean> {
+    const id = await repos.getSetting(plannedImportKey(key));
+    if (!id) return false;
+    if (id.startsWith(SPLIT_SETTING_PREFIX)) {
+      const programmeId = id.slice(SPLIT_SETTING_PREFIX.length);
+      return !!(await db.get("SELECT 1 AS x FROM programme WHERE id = ? AND deleted_at IS NULL AND kind = 'user'", [programmeId]));
+    }
+    return !!(await savedOneOffs.get(id));
+  }
+
+  async function defaultImportedSplitName(): Promise<string> {
+    const lang = (await repos.getLanguage()) === "ar" ? "ar" : "en";
+    return formatDayFull(now(), lang);
+  }
+
+  async function importedSplitName(workouts: ImportedWorkout[]): Promise<string> {
+    return csvSplitName(workouts) ?? (await defaultImportedSplitName());
+  }
+
   /** Splits the file's workouts into new, duplicate and empty. */
   async function triage(parse: ImportParse) {
-    const have = await existingKeys(parse.workouts.map((w) => w.key));
+    const have = await existingKeys(parse.workouts.filter((w) => importWorkoutStatus(w) === "completed").map((w) => w.key));
     const seen = new Set<string>();
     const fresh: ImportedWorkout[] = [];
     let duplicates = 0;
     let empty = 0;
     for (const w of parse.workouts) {
-      if (have.has(w.key) || seen.has(w.key)) {
+      const seenKey = `${importWorkoutStatus(w)}|${w.key}`;
+      const already = importWorkoutStatus(w) === "planned" ? await plannedAlreadySaved(w.key) : have.has(w.key);
+      if (already || seen.has(seenKey)) {
         duplicates++;
         continue;
       }
-      seen.add(w.key);
+      seen.add(seenKey);
       if (!w.exercises.some(hasAnyRows)) {
         empty++;
         continue;
@@ -205,6 +333,7 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
       }
     }
     const dates = fresh.map((w) => w.startTime.slice(0, 10)).sort();
+    const plannedFresh = fresh.filter((w) => importWorkoutStatus(w) === "planned");
     return {
       source: parse.source,
       fileWorkouts: parse.workouts.length,
@@ -212,6 +341,8 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
       duplicateWorkouts: duplicates,
       emptyWorkouts: empty,
       newSets,
+      plannedWorkouts: plannedFresh.length,
+      plannedSplitName: plannedFresh.length >= 2 ? await importedSplitName(plannedFresh) : null,
       firstDate: dates[0] ?? null,
       lastDate: dates[dates.length - 1] ?? null,
       titles: [...byTitle.values()].sort((a, b) => b.sets - a.sets || a.title.localeCompare(b.title)),
@@ -270,7 +401,8 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
       await db.run("INSERT INTO programme (id, name, is_sample, kind, created_at, updated_at) VALUES (?, 'Imported history', 0, 'import_history', ?, ?)", [programmeId, t, t]);
       await db.run("INSERT INTO programme_version (id, programme_id, version, created_at, updated_at) VALUES (?, ?, 1, ?, ?)", [versionId, programmeId, t, t]);
     }
-    let day = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND deleted_at IS NULL ORDER BY position LIMIT 1", [versionId]);
+    // Position 0 only: position 1 is the empty-workout day and position 2 is the single-workout day, never used for imports.
+    let day = await db.get<{ id: string }>("SELECT id FROM programme_day WHERE programme_version_id = ? AND position = 0 AND deleted_at IS NULL ORDER BY position LIMIT 1", [versionId]);
     if (!day) {
       day = { id: newId() };
       await db.run("INSERT INTO programme_day (id, programme_version_id, name, position, created_at, updated_at) VALUES (?, ?, 'Imported workouts', 0, ?, ?)", [day.id, versionId, t, t]);
@@ -347,7 +479,12 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
       const c = mappings[t]!;
       if (c.kind === "new" && (c.nameEn.trim() === "" || !c.equipment || !c.setup)) throw new ImportIncomplete([t]);
     }
-    if (fresh.length === 0) return { batchId: null, workouts: 0, sets: 0, duplicates, empty, skippedSets: 0, newExercises: 0 };
+    if (fresh.length === 0) return { batchId: null, workouts: 0, sets: 0, planned: 0, splits: 0, splitName: null, splitDays: 0, duplicates, empty, skippedSets: 0, newExercises: 0 };
+
+    const plannedCount = fresh.filter((w) => importWorkoutStatus(w) === "planned").length;
+    const plannedFolderId = plannedCount === 1
+      ? await savedOneOffs.ensureOneOffsFolder(await savedOneOffs.folderName())
+      : null;
 
     return db.transaction(async () => {
       const exerciseOf = new Map<string, { id: string; setup: SetupType; equipment: EquipmentType; measure: Measure }>();
@@ -368,7 +505,9 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
         if (!ex) throw new Error(`Unknown exercise for "${title}"`);
         exerciseOf.set(title, ex);
       }
-      const { versionId, dayId } = await ensureHistoryDay();
+      const completedFresh = fresh.filter((w) => importWorkoutStatus(w) !== "planned");
+      const plannedFresh = fresh.filter((w) => importWorkoutStatus(w) === "planned");
+      const historyDay = completedFresh.length > 0 ? await ensureHistoryDay() : null;
       const batchId = newId();
       const t0 = now();
       const storedSource = parse.source === "hevy" ? "hevy" : "strong";
@@ -378,8 +517,39 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
       let sets = 0;
       let skippedSets = 0;
       let workouts = 0;
+      let planned = 0;
+      let splits = 0;
+      let splitName: string | null = null;
+      let splitDays = 0;
       let emptyNow = empty;
-      for (const w of fresh) {
+      const plannedSaved: { key: string; oneOffId: string }[] = [];
+      if (plannedFresh.length >= 2) {
+        splitName = await importedSplitName(plannedFresh);
+        const draft = plannedSplitDraft(splitName, plannedFresh, exerciseOf);
+        if (!draft) {
+          emptyNow += plannedFresh.length;
+          splitName = null;
+        } else {
+          const created = await programmes.createProgrammeNow(draft);
+          for (const w of plannedFresh) await repos.setSetting(plannedImportKey(w.key), `${SPLIT_SETTING_PREFIX}${created.programmeId}`);
+          await repos.setSetting(batchSplitKey(batchId), JSON.stringify({ programmeId: created.programmeId, keys: plannedFresh.map((w) => w.key), days: draft.days.length }));
+          splits = 1;
+          splitDays = draft.days.length;
+        }
+      } else {
+        for (const w of plannedFresh) {
+          const oneOff = plannedOneOffPlan(w, exerciseOf);
+          if (!oneOff) {
+            emptyNow++;
+            continue;
+          }
+          const saved = await savedOneOffs.saveNow(oneOff, w.title.trim() || `Workout ${w.startTime.slice(0, 10)}`, plannedFolderId!);
+          await repos.setSetting(plannedImportKey(w.key), saved.id);
+          plannedSaved.push({ key: w.key, oneOffId: saved.id });
+          planned++;
+        }
+      }
+      for (const w of completedFresh) {
         // What each exercise of this workout contributes under the way its exercise is counted; a workout with nothing left is skipped, not stored empty.
         const plan = w.exercises.map((e) => {
           const ex = exerciseOf.get(e.title);
@@ -390,6 +560,7 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
           continue;
         }
         workouts++;
+        const { versionId, dayId } = historyDay!;
         const sessionId = newId();
         const start = localToEpoch(w.startTime);
         const end = w.endTime ? Math.max(start, localToEpoch(w.endTime)) : start; // no end time in the file: the session ends when it starts, nothing is estimated
@@ -433,7 +604,8 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
           }
         }
       }
-      await db.run("UPDATE import_batch SET workouts = ?, sets = ?, updated_at = ? WHERE id = ?", [workouts, sets, deps.now(), batchId]);
+      if (plannedSaved.length > 0) await repos.setSetting(batchPlannedKey(batchId), JSON.stringify(plannedSaved));
+      await db.run("UPDATE import_batch SET workouts = ?, sets = ?, updated_at = ? WHERE id = ?", [workouts + planned + splitDays, sets, deps.now(), batchId]);
       for (const title of need) {
         const ex = exerciseOf.get(title)!;
         await db.run(
@@ -442,8 +614,9 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
           [newId(), parse.source === "hevy" ? "hevy" : "strong", title, ex.id, t0, t0],
         );
       }
-      return { batchId, workouts, sets, duplicates, empty: emptyNow, skippedSets, newExercises };
+      return { batchId, workouts, sets, planned, splits, splitName, splitDays, duplicates, empty: emptyNow, skippedSets, newExercises };
     }).then(async (r) => {
+      if (r.workouts === 0) return r;
       const refreshWarning = await refreshAfterImport();
       return refreshWarning ? { ...r, refreshWarning } : r;
     });
@@ -499,8 +672,36 @@ export function createImportRepo(db: Db, deps: Deps, repos: Repos, workout: Work
         [t, t, batchId],
       );
       const sessions = await db.run("UPDATE session SET deleted_at = ?, updated_at = ? WHERE import_batch_id = ? AND deleted_at IS NULL", [t, t, batchId]);
+      const plannedRaw = await repos.getSetting(batchPlannedKey(batchId));
+      let plannedRemoved = 0;
+      if (plannedRaw) {
+        const plannedSaved = JSON.parse(plannedRaw) as { key: string; oneOffId: string }[];
+        for (const row of plannedSaved) {
+          if (await savedOneOffs.get(row.oneOffId)) {
+            await savedOneOffs.removeNow(row.oneOffId);
+            plannedRemoved++;
+          }
+          await db.run("UPDATE setting SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [t, t, plannedImportKey(row.key)]);
+        }
+        await db.run("UPDATE setting SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [t, t, batchPlannedKey(batchId)]);
+      }
+      const splitRaw = await repos.getSetting(batchSplitKey(batchId));
+      let splitRemoved = 0;
+      if (splitRaw) {
+        const saved = JSON.parse(splitRaw) as { programmeId: string; keys: string[]; days: number };
+        const active = await repos.getSetting("active_programme_id");
+        if (active !== saved.programmeId) {
+          await db.run("UPDATE split_folder_item SET deleted_at = ?, updated_at = ? WHERE programme_id = ? AND deleted_at IS NULL", [t, t, saved.programmeId]);
+          await db.run("UPDATE programme SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [t, t, saved.programmeId]);
+          splitRemoved = saved.days;
+        }
+        for (const key of saved.keys) {
+          await db.run("UPDATE setting SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [t, t, plannedImportKey(key)]);
+        }
+        await db.run("UPDATE setting SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL", [t, t, batchSplitKey(batchId)]);
+      }
       await db.run("UPDATE import_batch SET deleted_at = ?, updated_at = ? WHERE id = ?", [t, t, batchId]);
-      return { workouts: sessions.changes, sets: sets.changes };
+      return { workouts: sessions.changes + plannedRemoved + splitRemoved, sets: sets.changes };
     });
     const refreshWarning = await refreshAfterImport();
     return refreshWarning ? { ...r, refreshWarning } : r;

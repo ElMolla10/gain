@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionSummary } from "../src/db/finishRepo";
 import type { SessionDetail } from "../src/db/historyRepo";
-import { formatWorkoutShareText, personalBestLines, workoutRecapStats } from "../src/logic/workoutRecap";
+import { formatWorkoutShareText, personalBestEntries, personalBestExercises, personalBestLines, workoutRecapStats } from "../src/logic/workoutRecap";
 
 const finishedAt = Date.UTC(2026, 9, 13, 20, 0);
 const detail: SessionDetail = {
@@ -30,7 +30,7 @@ const summary: SessionSummary = {
 
 describe("offline workout recap and text sharing", () => {
   it("counts only eligible rep-based volume and records realistic duration", () => {
-    expect(workoutRecapStats(detail, summary)).toEqual({ exercises: 2, sets: 3, volumeKg: 900, durationMinutes: 45, personalBests: 2 });
+    expect(workoutRecapStats(detail, summary)).toEqual({ exercises: 2, sets: 3, volumeKg: 900, durationMinutes: 45, personalBests: 1 });
     expect(workoutRecapStats({ ...detail, startedAt: null, imported: true }, summary).durationMinutes).toBeNull();
     expect(workoutRecapStats({ ...detail, startedAt: finishedAt - 9 * 60 * 60_000 }, summary).durationMinutes).toBeNull();
     expect(workoutRecapStats({ ...detail, startedAt: finishedAt - 45 * 60_000, pausedMs: 15 * 60_000 }, summary).durationMinutes).toBe(30);
@@ -40,9 +40,9 @@ describe("offline workout recap and text sharing", () => {
     expect(msg).toContain("GAIN · Push");
     expect(msg).toContain("Volume: 900 kg");
     expect(msg).toContain("Duration: 45 m");
-    expect(msg).toContain("🏆 Personal bests (2)");
-    expect(msg).toContain("Estimated strength PR");
-    expect(msg).toContain("Bench Press");
+    expect(msg).toContain("🏆 Personal bests (1)");
+    expect(msg).toMatch(/Bench Press: 60\s*kg \(est\. max 76\s*kg\)/);
+        expect(msg).toContain("Bench Press");
     expect(msg).toContain("1. 20 kg × 12 Reps (Warm-up)");
     expect(msg).toContain("2. 60 kg × 8 Reps");
     expect(msg).toContain("4. 40 kg × 15 Reps (Drop set)");
@@ -64,5 +64,41 @@ describe("offline workout recap and text sharing", () => {
     const noPb: SessionSummary = { ...summary, totals: { ...summary.totals, records: 0 }, exercises: summary.exercises.map(x => ({ ...x, firstTime: true, records: [] })) };
     expect(personalBestLines(noPb, "en", "kg")).toEqual([]);
     expect(formatWorkoutShareText(detail, noPb, "en", "kg")).not.toContain("🏆");
+  });
+});
+
+describe("personal bests: one line per exercise", () => {
+  const strip = (x: string) => x.replace(/[\u2066-\u2069\u00a0]/g, m => (m === "\u00a0" ? " " : ""));
+  const withRecords = (records: SessionSummary["exercises"][number]["records"], extra: Partial<SessionSummary["exercises"][number]> = {}): SessionSummary => ({
+    ...summary,
+    exercises: [{ ...summary.exercises[0]!, records, ...extra }, summary.exercises[1]!],
+  });
+  const lines = (s: SessionSummary, lang: "en" | "ar" = "en") => personalBestLines(s, lang, "kg").map(strip);
+
+  it("heaviest load and estimated max together: one line, and the count is one exercise", () => {
+    expect(lines(summary)).toEqual(["Bench Press: 60 kg (est. max 76 kg)"]);
+    expect(personalBestExercises(summary)).toHaveLength(1);
+    expect(workoutRecapStats(detail, summary).personalBests).toBe(1);
+  });
+  it("only the heaviest load", () => {
+    expect(lines(withRecords(["load"]))).toEqual(["Bench Press: 60 kg"]);
+  });
+  it("only the estimated max", () => {
+    expect(lines(withRecords(["e1rm"]))).toEqual(["Bench Press: est. max 76 kg"]);
+  });
+  it("other kinds of record stay on the same exercise line", () => {
+    const out = lines(withRecords(["e1rm", "rep"], { repPr: { load: 60, reps: 8 } }));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/^Bench Press: est\. max 76 kg · /);
+  });
+  it("splits the name from the value for display, and has Arabic wording", () => {
+    expect(personalBestEntries(summary, "en", "kg").map(l => [l.name, strip(l.value)])).toEqual([["Bench Press", "60 kg (est. max 76 kg)"]]);
+    const ar = lines(summary, "ar");
+    expect(ar).toHaveLength(1);
+    expect(ar[0]).toContain("بنش: ");
+    expect(ar[0]).toContain("أقصى تقديري");
+  });
+  it("the share text counts exercises with a personal best", () => {
+    expect(formatWorkoutShareText(detail, summary, "en", "kg")).toContain("Personal bests (1)");
   });
 });

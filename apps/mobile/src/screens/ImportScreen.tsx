@@ -302,6 +302,7 @@ export function ImportScreen() {
     <Screen>
       <ArDraftNote />
       <AppText style={{ color: p.muted }}>{t("import.intro")}</AppText>
+      <AppText style={{ color: p.muted }}>{t("import.status.note")}</AppText>
       <BigButton label={parsed || mapFile ? t("import.pickAnother") : t("import.pick")} selected={!parsed && !mapFile} disabled={!!busy} onPress={() => void choose()} />
       {mapFile ? (
         <Card>
@@ -333,7 +334,9 @@ export function ImportScreen() {
       {result ? (
         <Card>
           <InlineStatus kind="success" text={t("import.done.title")} />
-          <AppText>{t("import.done.body", { workouts: result.workouts, sets: result.sets, exercises: result.newExercises })}</AppText>
+          {result.workouts > 0 || result.sets > 0 || result.newExercises > 0 ? <AppText>{t("import.done.body", { workouts: result.workouts, sets: result.sets, exercises: result.newExercises })}</AppText> : null}
+          {result.planned > 0 ? <AppText>{t("import.done.planned", { n: result.planned })}</AppText> : null}
+          {result.splits > 0 && result.splitName ? <AppText>{t("import.done.split", { name: result.splitName })}</AppText> : null}
           {result.skippedSets > 0 ? <AppText style={{ color: p.muted }}>{t("import.done.skipped", { n: result.skippedSets })}</AppText> : null}
           {previousDraft ? (
             <View style={{ gap: space.sm }}>
@@ -352,7 +355,7 @@ export function ImportScreen() {
               <BigButton label={t("import.program.use")} disabled={!!busy} onPress={() => void usePreviousProgram()} />
             </View>
           ) : null}
-          {result.batchId ? <BigButton label={t("import.undo")} variant="secondary" disabled={!!busy} onPress={() => confirmUndo(result.batchId!, result)} /> : null}
+          {result.batchId ? <BigButton label={t("import.undo")} variant="secondary" disabled={!!busy} onPress={() => confirmUndo(result.batchId!, { workouts: result.workouts + result.planned + result.splitDays, sets: result.sets })} /> : null}
         </Card>
       ) : null}
 
@@ -381,6 +384,7 @@ export function ImportScreen() {
                 <AppText>{t("import.preview.workouts", { n: preview.newWorkouts, sets: preview.newSets })}</AppText>
                 <AppText style={{ color: p.muted }}>{t("import.preview.range", { range: dateRange(preview.firstDate, preview.lastDate) })}</AppText>
                 {heaviestKg !== null ? <AppText style={{ color: p.muted }}>{t("import.preview.heaviest", { load: fmt(heaviestKg) })}</AppText> : null}
+                {preview.plannedSplitName ? <AppText style={{ color: p.muted }}>{t("import.preview.split", { n: preview.plannedWorkouts, name: preview.plannedSplitName })}</AppText> : preview.plannedWorkouts > 0 ? <AppText style={{ color: p.muted }}>{t("import.preview.planned", { n: preview.plannedWorkouts })}</AppText> : null}
               </>
             ) : (
               <AppText>{t("import.preview.nothing")}</AppText>

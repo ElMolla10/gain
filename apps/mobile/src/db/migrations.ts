@@ -558,6 +558,92 @@ ALTER TABLE session ADD COLUMN tired INTEGER NOT NULL DEFAULT 0;
 `,
 });
 
+MIGRATIONS.push({
+  version: 25,
+  name: "warm-ups added by the lifter for one exercise in one session",
+  sql: `
+-- warmups_added: the lifter tapped "Add warm-ups" in this exercise's menu in this workout. Warm-up rows are never added on their own;
+-- while this is 1, the gray placeholder warm-ups show above the working sets, also after the logger is reopened. 0 = not added (or removed).
+ALTER TABLE session_exercise ADD COLUMN warmups_added INTEGER NOT NULL DEFAULT 0;
+`,
+});
+
+MIGRATIONS.push({
+  version: 26,
+  name: "folders for saved splits",
+  sql: `
+-- One level of folders the lifter makes on Saved splits. A folder only groups saved splits: it never changes a split or its history.
+CREATE TABLE split_folder (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  ${TS}
+);
+-- Which folder a saved split sits in. At most one live row per split (one level, one folder). No live row = unfiled.
+-- programme_id deliberately has NO foreign key: an older app version that has not got this table yet cannot clear it when it removes a
+-- program row (sample cleanup), and a foreign key would then block that removal. Readers ignore rows whose split is gone.
+CREATE TABLE split_folder_item (
+  id TEXT PRIMARY KEY,
+  folder_id TEXT NOT NULL REFERENCES split_folder(id),
+  programme_id TEXT NOT NULL,
+  ${TS}
+);
+CREATE UNIQUE INDEX split_folder_item_one_folder ON split_folder_item(programme_id) WHERE deleted_at IS NULL;
+CREATE INDEX split_folder_item_folder ON split_folder_item(folder_id);
+-- Existing saved splits get no rows here, so after the update every one of them is still there, unfiled.
+`,
+  run: async (db) => {
+    // A phone still on an older app version skips rows of tables it does not know (split_folder, split_folder_item) but still moves its
+    // sync cursor past them. Reading from the start once after this update fetches those folder rows. Applying rows again is safe
+    // (same row ids, last write wins), so nothing is duplicated.
+    await db.run("UPDATE sync_state SET value = '0' WHERE id = 'cursor'");
+  },
+});
+
+MIGRATIONS.push({
+  version: 27,
+  name: "saved one-off workouts",
+  sql: `
+-- A generated single workout the lifter saved for later. The full prescription (exercises, sets, reps, mode, style, tired) lives in plan_json
+-- so starting it later is the same as starting it right after generating. It is not a weekly split and never becomes the current program.
+CREATE TABLE saved_one_off (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  plan_json TEXT NOT NULL,
+  ${TS}
+);
+`,
+  run: async (db) => {
+    // Same rule as migration 26: an older app skips rows of tables it does not know (saved_one_off) but still moves its sync cursor past
+    // them. Reading from the start once after this update fetches those saved workouts. Applying rows again is safe (same row ids).
+    await db.run("UPDATE sync_state SET value = '0' WHERE id = 'cursor'");
+  },
+});
+
+MIGRATIONS.push({
+  version: 28,
+  name: "training style for programs, workouts and sessions",
+  sql: `
+-- Optional high volume / high intensity choice. No row = unset, so existing programs keep their stored sets, reps and loads.
+-- scope + target_id: programme (whole program), programme_day (one workout override), session (this workout, including a mid-session change),
+-- saved_one_off (a saved generated workout). target_id has no foreign key: programme days are rewritten on every save, and an older app
+-- that does not know this table must still be able to delete a program row.
+CREATE TABLE training_style_setting (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL CHECK (scope IN ('programme','programme_day','session','saved_one_off')),
+  target_id TEXT NOT NULL,
+  style TEXT NOT NULL CHECK (style IN ('intensity','volume')),
+  ${TS}
+);
+CREATE UNIQUE INDEX training_style_one ON training_style_setting(scope, target_id) WHERE deleted_at IS NULL;
+CREATE INDEX training_style_target ON training_style_setting(target_id);
+`,
+  run: async (db) => {
+    // Same rule as migrations 26 and 27: an older app skips rows of tables it does not know but still moves its sync cursor past them.
+    await db.run("UPDATE sync_state SET value = '0' WHERE id = 'cursor'");
+  },
+});
+
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 /** The schema version the database is at and the one this app needs. `from` 0 = a brand-new database (nothing to protect). */

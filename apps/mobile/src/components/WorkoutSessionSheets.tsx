@@ -29,7 +29,7 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
     ssFor, replaceWith,
     setPickFor, addOpen, library, loaded, setAddOpen,
     addExerciseToday, programmes, libRef, setLibrary, pickFor,
-    replacing, ranked, addRanked, setLoadsOpen, exerciseProps,
+    replacing, ranked, addRanked, setLoadsOpen, exerciseProps, warmupMenuFor,
   } = session;
   const p = useLogPalette();
   const [noteSlot, setNoteSlot] = useState<string | null>(null);
@@ -71,6 +71,7 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
         onNotes={() => menuEx && setTimeout(() => setNoteSlot(menuEx.slot), 150)}
         onRemove={() => menuEx && askRemove(menuEx, exerciseLabels(menuEx, lang).primary)}
         loads={menuEx && menuProps && canEditLoadsFor(menuEx) ? (() => { const id = menuEx.exerciseId; return { label: `${t("workout.loads")} · ${unitLabel(menuProps.unitOverride ?? unit, lang)}`, onPress: () => setLoadsOpen(o => ({ ...o, [id]: true })) }; })() : undefined}
+        warmups={menuEx ? (() => { const w = warmupMenuFor(menuEx); return w ? { label: t(w.mode === "remove" ? "warm.remove" : "warm.add"), onPress: w.onPress } : undefined; })() : undefined}
         links={menuEx ? [
           ...(shown.length > 1 && !ssLabel[menuEx.slot] ? [{ label: t("workout.menu.superset"), onPress: () => setSsFor(menuEx.slot) }] : []),
           ...(ssLabel[menuEx.slot] ? [{ label: t("workout.menu.supersetLeave"), onPress: () => void applySuperset(leaveSuperset(menuEx.slot)) }] : []),

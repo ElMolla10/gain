@@ -4,6 +4,7 @@
  */
 import type { Measure } from "@gain/engine";
 import { DEFAULT_TIMED_RANGE } from "../db/library/measures";
+import type { TrainingStyle } from "./singleWorkout";
 
 export interface DraftExercise {
   exerciseId: string;
@@ -20,10 +21,14 @@ export interface DraftExercise {
 export interface DraftDay {
   name: string;
   exercises: DraftExercise[];
+  /** This workout's own style. Null / absent = use the program's style, or keep the stored sets and reps. */
+  trainingStyle?: TrainingStyle | null;
 }
 export interface ProgrammeDraft {
   name: string;
   days: DraftDay[];
+  /** Whole-program style. Null / absent = each workout keeps its stored sets and reps unless that workout has its own choice. */
+  trainingStyle?: TrainingStyle | null;
 }
 
 export const MAX_DAYS = 7;
@@ -160,7 +165,7 @@ export function validateDraft(d: ProgrammeDraft): DraftProblem[] {
 
 /** Stable text of the parts of a draft that matter, to tell whether an edit changed anything. */
 export const draftFingerprint = (d: ProgrammeDraft): string =>
-  JSON.stringify([d.name.trim(), d.days.map((day) => [day.name.trim(), day.exercises.map((e) => [e.exerciseId, e.sets, e.repMin, e.repMax, e.repCeiling, e.isGoalLift, e.trackEffort, e.topSets ?? null])])]);
+  JSON.stringify([d.name.trim(), d.trainingStyle ?? null, d.days.map((day) => [day.name.trim(), day.trainingStyle ?? null, day.exercises.map((e) => [e.exerciseId, e.sets, e.repMin, e.repMax, e.repCeiling, e.isGoalLift, e.trackEffort, e.topSets ?? null])])]);
 
 /** True when the editor holds edits that saving would persist (same fields as draftFingerprint). Before the first load (no initial) it's never dirty. */
 export const isDraftDirty = (initial: ProgrammeDraft | null, current: ProgrammeDraft | null): boolean =>

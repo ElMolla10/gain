@@ -25,7 +25,7 @@ function fixture(): ExerciseSectionProps {
     list: [{ ...blank, key: "saved", saved: true, load: 40, reps: 8 }, { ...blank, key: "next" }],
     exSets: [saved], gym: { loads: [] }, st: { restOff: false }, outliers: {}, position: 0,
     card: { key: "next", decision: { action: "maintain", suggestedWeightKg: 40, suggestedReps: 7, predictedReps: 7.3, reason: "within_range" }, performance: "saved", snapshot: "saved" },
-    expanded: false, suggestionOpen: false, restDurationMs: 90000, busy: false, warmOpen: false, warmDone: false,
+    expanded: false, suggestionOpen: false, restDurationMs: 90000, busy: false,
     onToggleSuggestion: vi.fn(), onWhy: vi.fn(), onWhyLong: vi.fn(), onOpenProgress: vi.fn(), onToggleRest: vi.fn(), onMenu: vi.fn(),
   } as unknown as ExerciseSectionProps;
 }

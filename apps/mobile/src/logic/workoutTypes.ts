@@ -22,6 +22,8 @@ export interface ExInfo {
   prefill: Prefill;
   /** The same prefill before any Ease In / "Feeling tired" easing. Absent = same as `prefill`. */
   basePrefill?: Prefill;
+  /** Planned CSV import: one target per set from the file. */
+  prescribedSets?: Prefill[];
 }
 
 export interface LoadedWorkout {
@@ -38,4 +40,8 @@ export interface LoadedWorkout {
   tired?: boolean;
   /** The day's name ("Upper A"), shown as the logger's title so a glance confirms which session is open. */
   dayName?: string;
+  /** Started with "Start empty workout": no pre-selected exercises, filled in as the lifter trains. */
+  empty?: boolean;
+  /** Effective training style for this session. Null = keep the stored sets, reps and loads. */
+  trainingStyle?: "intensity" | "volume" | null;
 }

@@ -23,6 +23,7 @@ import { arImport, enImport } from "./strings.import";
 import { arOnboarding, enOnboarding } from "./strings.onboarding";
 import { arProgramme, enProgramme } from "./strings.programme";
 import { arTemplates, enTemplates } from "./strings.templates";
+import { arInspired, enInspired } from "./strings.inspired";
 import { arCard, enCard } from "./strings.card";
 import { arRest, enRest } from "./strings.rest";
 import { arShortWeek, enShortWeek } from "./strings.shortWeek";
@@ -32,6 +33,7 @@ import { arWarmup, enWarmup } from "./strings.warmup";
 import { arWeekly, enWeekly } from "./strings.weekly";
 import { arGym, enGym } from "./strings.gym";
 import { arCoach, enCoach } from "./strings.coach";
+import { arSport, enSport } from "./strings.sport";
 
 export const en = {
   "app.name": "GAIN",
@@ -135,6 +137,8 @@ export const en = {
   "finish.record.reps": "Most reps logged at {load}: {reps}",
   "finish.record.rep": "Heaviest {reps}-rep set: {load}",
   "finish.record.e1rm": "Estimated strength PR: {load} (estimated)",
+  "finish.pb.estMax": "est. max {load}",
+  "finish.pb.loadWithEst": "{load} ({est})",
   "finish.record.quantity": "Longest/furthest logged at {load}: {q}",
   "finish.record.quantityBare": "Longest/furthest logged so far: {q}",
   "finish.firstTime": "First time logged here, so no record is claimed.",
@@ -230,6 +234,7 @@ export const en = {
   ...enCard,
   ...enProgramme,
   ...enTemplates,
+  ...enInspired,
   ...enOnboarding,
   ...enImport,
   ...enFixes,
@@ -239,6 +244,7 @@ export const en = {
   ...enRack,
   ...enGym,
   ...enCoach,
+  ...enSport,
   ...enCollection,
   ...enEquipment,
 } as const;
@@ -347,6 +353,8 @@ export const ar: Record<StringKey, string> = {
   "finish.record.reps": "أكتر عدّات اتسجلت على {load}: {reps}",
   "finish.record.rep": "أتقل وزن لـ {reps} عدّات: {load}",
   "finish.record.e1rm": "رقم قوة متقدّر جديد: {load} (متقدّر)",
+  "finish.pb.estMax": "أقصى تقديري {load}",
+  "finish.pb.loadWithEst": "{load} ({est})",
   "finish.record.quantity": "أطول/أبعد حاجة اتسجلت على {load}: {q}",
   "finish.record.quantityBare": "أطول/أبعد حاجة اتسجلت لحد دلوقتي: {q}",
   "finish.firstTime": "أول مرة تتسجل هنا، فمفيش رقم قياسي.",
@@ -442,6 +450,7 @@ export const ar: Record<StringKey, string> = {
   ...arCard,
   ...arProgramme,
   ...arTemplates,
+  ...arInspired,
   ...arOnboarding,
   ...arImport,
   ...arFixes,
@@ -451,6 +460,7 @@ export const ar: Record<StringKey, string> = {
   ...arRack,
   ...arGym,
   ...arCoach,
+  ...arSport,
   ...arCollection,
   ...arEquipment,
 };

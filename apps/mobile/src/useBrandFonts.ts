@@ -1,4 +1,5 @@
 import { useFonts } from "expo-font";
+import { SPORT_FONT_ASSETS } from "./sportFonts";
 
 /** Registers the bundled TTFs (offline, from the app bundle). Returns true when they are ready; an error also returns true so the app opens with the system font rather than blocking. */
 export function useBrandFonts(): boolean {
@@ -30,6 +31,7 @@ export function useBrandFonts(): boolean {
     Lalezar_Regular: require("../assets/fonts/Lalezar-Regular.ttf"),
     ElMessiri_Bold: require("../assets/fonts/ElMessiri-Bold.ttf"),
     Cairo_Bold: require("../assets/fonts/Cairo-Bold.ttf"),
+    ...SPORT_FONT_ASSETS,
   });
   return loaded || !!error;
 }

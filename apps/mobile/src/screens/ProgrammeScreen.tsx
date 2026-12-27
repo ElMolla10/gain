@@ -25,7 +25,7 @@ import { glyphFor, RackGlyph } from "../components/today/RackRow";
 type ProgrammeRouteParams = { activated?: boolean };
 
 type Nav = {
-  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout" | "InspiredAthletes", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
+  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "SportProgram" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout" | "InspiredAthletes", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
   setParams: (params: Partial<ProgrammeRouteParams>) => void;
 };
 
@@ -123,6 +123,7 @@ export function ProgrammeScreen() {
         <BigButton variant="secondary" label={t("single.entry")} onPress={() => nav.navigate("SingleWorkout")} />
         <AppText style={{ color: p.muted, fontSize: ty.label, textAlign: "center" }}>{t("single.entry.note")}</AppText>
         <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
+        <BigButton variant="secondary" label={t("sport.ui.entry")} onPress={() => nav.navigate("SportProgram")} />
         <BigButton variant="secondary" label={t("prog.new")} onPress={() => nav.navigate("ProgrammeEdit")} />
         <BigButton variant="secondary" label={t("import.entry")} onPress={() => nav.navigate("Import")} />
       </Screen>
@@ -230,6 +231,7 @@ export function ProgrammeScreen() {
       {/* Keep the active plan first. Editing and analysis are available after its days. */}
       <BigButton variant="secondary" icon="edit" label={t("prog.edit")} onPress={() => nav.navigate("ProgrammeEdit", { programmeId: data.programmeId })} />
       <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
+      <BigButton variant="secondary" label={t("sport.ui.entry")} onPress={() => nav.navigate("SportProgram")} />
       <QuietAction label={t("prog.ruleMore")} expanded={ruleOpen} onPress={() => setRuleOpen(true)} />
       {/* Plan 10x: weekly volume radar */}
       <PlanMuscleRadar rows={exposure} onOpenExposure={() => nav.navigate("ProgrammeExposure")} />

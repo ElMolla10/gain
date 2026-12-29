@@ -201,6 +201,14 @@ export function WorkoutExerciseSection({ restGlobal = true, active = true, setCo
         <IconButton icon="more" label={`${t("workout.menu.title")}: ${labels.primary}`} color={p.muted} onPress={() => onMenu()} />
       </View>
       {card?.decision.action === "stop" ? live : null}
+      {/* Only the focused exercise gets a compact, real session target. The full recommendation and its reasoning stay in details. */}
+      {active && !targetNone && !detailsVisible && card?.decision.action !== "stop" ? (
+        <View testID="active-target-summary" style={{ paddingHorizontal: space.lg, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.sm }}>
+          <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("workout.nextTarget")}</AppText>
+          <AppText style={{ fontSize: ty.section, fontWeight: "600", fontVariant: ["tabular-nums"], flexShrink: 1 }}>{targetText}</AppText>
+          {hasReason ? <QuietAction label={t("workout.whyShort")} icon="why" accessibilityLabel={`${t("workout.whyShort")}: ${labels.primary}`} onPress={() => info.stored ? onWhy() : onWhyLong()} /> : null}
+        </View>
+      ) : null}
       {setContent !== undefined ? setContent : <>
       {/* Column heads, once per exercise. At large text Previous is a caption inside each row, so it has no column here (L-8).
           A head never runs past its column (AR "مجموعة" at 1.5x): one line, shrinks to fit (C-R2). */}

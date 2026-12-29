@@ -40,6 +40,8 @@ export const enToday = {
   "today.stub.last": "Last time {last}",
   "today.stub.sets.one": "{n} set",
   "today.stub.sets.few": "{n} sets",
+  "today.hero.nextWeight": "Next weight",
+  "today.hero.nextTarget": "Next target",
   "today.rack.planned": "Also today · written at the door",
   "today.rack.exercises": "Today’s exercises",
   "today.rack.preview": "Also today · preview from your history",
@@ -170,6 +172,8 @@ export const arToday: Record<keyof typeof enToday, string> = {
   // DRAFT ar
   "today.stub.sets.few": "{n} مجموعات",
   // DRAFT ar
+  "today.hero.nextWeight": "الوزن الجاي",
+  "today.hero.nextTarget": "الهدف الجاي",
   "today.rack.planned": "كمان النهارده · مكتوبة من قبلها",
   // DRAFT ar
   "today.rack.exercises": "تمارين النهارده",

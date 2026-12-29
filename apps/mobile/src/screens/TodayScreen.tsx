@@ -28,7 +28,7 @@ import { useI18n } from "../i18n";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
 import { Icon } from "../components/Icon";
 import { dayLabel, initialSelection, markSuggested, dayNeedingPreview, sessionAction, startDay, type DayChoice } from "../logic/dayChoice";
-import { AppText, BigButton, Card, ChoiceSheet, useReducedMotion, EmptyState, ErrorState, InlineStatus, LoadingState, QuietAction, Screen, SectionTitle } from "../ui";
+import { AppText, BigButton, ChoiceSheet, useReducedMotion, EmptyState, ErrorState, InlineStatus, LoadingState, QuietAction, Screen, SectionTitle } from "../ui";
 import { diagnostics } from "../diagnostics";
 import { LOADING, runLoad, type Load } from "../logic/loadState";
 import { RETURN_PLAN_KEY, canProgressReturn, comebackSets, effectiveWorkoutSetCount, parseReturnPlan, returnSessionKey, type ReturnPlan } from "../logic/returnToTraining";
@@ -516,7 +516,7 @@ export function TodayScreen() {
         <SectionTitle action={anyWeight ? <QuietAction icon="why" label={t("workout.whyShort")} accessibilityLabel={t("today.previewNoteToggle")} expanded={noteOpen} onPress={() => setNoteOpen((o) => !o)} /> : undefined}>{!anyWeight ? t("today.rack.exercises") : isPreview ? t("today.rack.preview") : t("today.rack.planned")}</SectionTitle>
         {anyWeight && noteOpen ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("today.previewNote")}</AppText> : null}
         {previewDay ? <AppText style={{ color: p.muted }}>{t("common.loading")}</AppText> : !anyWeight ? <AppText style={{ color: p.muted }}>{t("today.noTargetsYet")}</AppText> : null}
-        <Card style={{ paddingVertical: space.xs }}>
+        <View style={{ borderTopWidth: 1, borderColor: p.border }}>
           {exercises.filter((e) => !(lead && hero && e.exerciseId === lead.exerciseId)).map((e) => {
             const l = exerciseLabels(e, lang);
             const r = byRow.get(e.exerciseId);
@@ -549,7 +549,7 @@ export function TodayScreen() {
               </RackRow>
             );
           })}
-        </Card>
+        </View>
       </View>
       ) : null}
 

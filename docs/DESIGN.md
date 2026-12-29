@@ -230,3 +230,9 @@ allowed only on a primary action with an ink label, which reads by its label (14
 A stack screen shows the native header title only (17/22 semibold on iOS, 20/26 on Android) and does not also pass `Screen title`;
 tab roots keep `Screen title` and hide the native header. A long name (e.g. an exercise on Loads or the lift trend) goes in the body as
 a 20/26 heading instead of a long header. `test/oneTitle.test.ts` lists the stack screens that must not render `Screen title`.
+
+## 9. Athletic minimalism — first core-flow pass
+
+Direction C (2026-12-29) refines the existing identity rather than replacing the theme. Today gives the next load/target numerical priority, keeps the equipment illustration accurate to the user's rack, and uses flat exercise rows with separators. In the logger, Finish is a secondary outlined action, the active exercise exposes its existing target and Why action, and Log set retains lime priority. Its adjacent set/load readout is derived from the exact saveable draft; assisted exercises, non-rep measurements, narrow screens, large text and the open keyboard retain the full-width action. The actual logger does not have a tab bar. Existing targets, data, navigation, accessibility, units and Arabic translations remain in place. No new dependencies or paid features.
+
+The direction board was a concept rather than a pixel specification: equipment and set values must come from actual session data, not the illustration. Native iPhone rendering, accessibility and keyboard behavior still require device verification.

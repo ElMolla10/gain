@@ -132,3 +132,12 @@ export function dockModel(
 /** A stable string of every field the dock draws, for React.memo equality. */
 export const dockKey = (m: DockModel): string =>
   [m.exId, m.rowKey, m.label, m.x, m.y, m.load, m.reps, m.measure, m.canLog, m.reason, m.update, m.mode, m.objKind, m.perSide.join(","), m.restEndsAt, m.change ? `${m.change.kind}:${m.change.add.join(",")}:${m.change.strip.join(",")}:${m.change.to}:${m.change.from}:${m.change.known}` : ""].join("|");
+
+/** A compact readout must describe the same draft that the visible Log set button saves.
+ * Keep the full-width button on small/large-text/keyboard layouts, and omit the number
+ * if its unit or quantity would be ambiguous in a short readout. */
+export function showAthleticDockReadout(m: DockModel, current: { exId: string; key: string | null } | null, rowKey: string | null, layout: { width: number; fontScale: number; keyboardUp: boolean }): boolean {
+  return !!current && !!rowKey && current.key === rowKey && m.exId === current.exId && m.rowKey === rowKey
+    && m.canLog && m.measure === "reps" && m.objKind !== "assist"
+    && layout.width >= 360 && layout.fontScale <= 1.3 && !layout.keyboardUp;
+}

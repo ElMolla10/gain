@@ -10,6 +10,8 @@ import { WorkoutExerciseSection } from "../components/WorkoutExerciseSection";
 import { WorkoutDetailsPanel } from "../components/WorkoutDetailsPanel";
 import { RestClock, LiveDuration, Stat } from "../components/WorkoutStats";
 import { exerciseLabels, isolateLtr } from "../i18n/format";
+import { dockNumberText, dockSetText } from "../logic/dockText";
+import { showAthleticDockReadout } from "../logic/dockModel";
 import { useI18n } from "../i18n";
 import { volumeText } from "../logic/liveSummary";
 import { plannedWorkRows, sessionLineWarns } from "../logic/sessionLine";
@@ -54,7 +56,8 @@ export function WorkoutScreen() {
   }, [awake]);
   const p = useLogPalette();
   const insets = useSafeAreaInsets();
-  const largeText = useWindowDimensions().fontScale > 1.3;
+  const { width, fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.3;
   // Session-only: the Workout details panel always starts closed and is not persisted.
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsAction = useSheetAction(detailsOpen, () => setDetailsOpen(false));
@@ -142,6 +145,8 @@ export function WorkoutScreen() {
   const plannedSets = Math.max(summary.sets, plannedWorkRows(rows, shown.map((e) => e.exerciseId)));
   const dockVisible = timerOpen || timerRunning || restOver;
   const openDetails = () => { Keyboard.dismiss(); setDetailsOpen(true); };
+  // The dock is a readout of the exact row the existing Log set action saves, never a second target.
+  const showDockReadout = showAthleticDockReadout(session.dock, current, activeRow?.key ?? null, { width, fontScale, keyboardUp }) && !!activeRow && (!activeRow.saved || activeRow.dirty);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: p.bg }}>
@@ -171,9 +176,9 @@ export function WorkoutScreen() {
           accessibilityLabel={t("workout.finishBtn")}
           disabled={finishing}
           onPress={() => askFinish(loaded)}
-          style={({ pressed }) => ({ minHeight: 48, paddingHorizontal: space.sm, marginStart: space.xs, borderRadius: radius.button, backgroundColor: pressed ? p.fillPressed : p.fill, alignItems: "center", justifyContent: "center" })}
+          style={({ pressed }) => ({ minHeight: 48, paddingHorizontal: space.sm, marginStart: space.xs, borderRadius: radius.button, borderWidth: 1.5, borderColor: p.edge, backgroundColor: pressed ? p.field : "transparent", alignItems: "center", justifyContent: "center", opacity: finishing ? 0.5 : 1 })}
         >
-          <AppText maxFontSizeMultiplier={1.3} style={{ color: p.onFill, fontWeight: "600", fontSize: 16, textAlign: "center" }}>{t("workout.finishBtn")}</AppText>
+          <AppText maxFontSizeMultiplier={1.3} style={{ color: p.text, fontWeight: "600", fontSize: 16, textAlign: "center" }}>{t("workout.finishBtn")}</AppText>
         </Pressable>
       </View>
 
@@ -248,8 +253,16 @@ export function WorkoutScreen() {
       {shown.length === 0 && !deletedToast ? <View style={{ paddingBottom: insets.bottom }} /> : (
       <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: insets.bottom + space.sm, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
         {deletedToast ? <SetDeletedToast label={deletedToast.label} onUndo={() => void undoDeletedSet()} /> : null}
-        <BigButton icon="check" maxFontSizeMultiplier={1.5} label={activeRow?.saved ? t("workout.tickUpdate") : t("rack.log")}
-          accessibilityHint={activeRow?.saved ? t("workout.tickUpdate") : t("rack.log")} disabled={!activeCanLog || finishing} loading={busy != null && busy === current?.key} onPress={activeLog} />
+        <View style={{ flexDirection: showDockReadout ? "row" : "column", alignItems: showDockReadout ? "center" : "stretch", gap: space.md }}>
+          {showDockReadout ? <View accessible accessibilityLabel={`${dockSetText(session.dock, t)}, ${dockNumberText(session.dock, { t, lang, unit: session.dockUnit })}`} style={{ flex: 1, minWidth: 0, gap: space.xs }}>
+            <AppText style={{ fontSize: ty.caption, color: p.muted, fontWeight: "600" }}>{dockSetText(session.dock, t)}</AppText>
+            <AppText style={{ fontSize: ty.section, color: p.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{dockNumberText(session.dock, { t, lang, unit: session.dockUnit })}</AppText>
+          </View> : null}
+          <View style={showDockReadout ? { flex: 1 } : undefined}>
+            <BigButton icon="check" maxFontSizeMultiplier={1.5} label={activeRow?.saved ? t("workout.tickUpdate") : t("rack.log")}
+              accessibilityHint={activeRow?.saved ? t("workout.tickUpdate") : t("rack.log")} disabled={!activeCanLog || finishing} loading={busy != null && busy === current?.key} onPress={activeLog} />
+          </View>
+        </View>
       </View>)}
 
       <WorkoutSessionOverview visible={detailsOpen} activeId={current?.exId ?? null}

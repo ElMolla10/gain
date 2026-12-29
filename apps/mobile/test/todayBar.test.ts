@@ -115,6 +115,21 @@ describe("TodayBar presentation (EN / AR)", () => {
     expect(byType(tree, "QuietAction")).toHaveLength(0);
     expect(texts(tree).join(" ")).not.toContain("Each side");
   });
+  it.each(["en", "ar"] as const)("%s compact hero puts the target first, preserves the exercise and shrinks only the artwork", lang => {
+    settings.lang = lang;
+    const tree = expand(React.createElement(TodayBar, { hero: hero(67.5), name: lang === "ar" ? "بنش برس" : "Bench Press", compact: true }));
+    const all = texts(tree).map(strip);
+    expect(all[0]).toBe(translate(lang, "today.hero.nextWeight"));
+    expect(all.at(-1)).toContain(lang === "ar" ? "بنش برس" : "Bench Press");
+    expect(byType(tree, "Svg")[0]!.props.height).toBe(96);
+    expect(nodes(tree).filter(n => n.props.accessible)).toHaveLength(1);
+    settings.fontScale = 1.5;
+    expect(byType(expand(React.createElement(TodayBar, { hero: hero(67.5), name: "Bench", compact: true })), "Svg")[0]!.props.height).toBe(72);
+  });
+  it("assisted compact hero describes a target rather than calling assistance a weight to increase", () => {
+    const tree = expand(React.createElement(TodayBar, { hero: hero(25, { equipment: "assisted", setup: "assisted" }), name: "Assisted pull-up", compact: true }));
+    expect(texts(tree)[0]).toBe("Next target");
+  });
   it("EN barbell: eyebrow, 48/20/36 number, the plate line; one a11y element with the art hidden", () => {
     const tree = render(hero(102.5));
     const all = texts(tree).map(strip);

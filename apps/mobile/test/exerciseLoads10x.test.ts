@@ -93,7 +93,17 @@ describe("Page 8: The Iron Rack & Loading Precision 10x Components", () => {
       expect(allTexts).toContain("QUICK EQUIPMENT PRESETS");
       expect(allTexts).toContain("Commercial DB (2 kg jumps: 10–40)");
       expect(allTexts).toContain("CrossFit DB (2.5 kg jumps: 10–50)");
-      expect(allTexts).toContain("Heavy Iron (5 lb jumps: 20–100)");
+      expect(allTexts).not.toContain("Heavy Iron (5 lb jumps: 20–100)");
+    });
+
+    it("shows only pound dumbbell presets in pound mode", () => {
+      const onApply = vi.fn();
+      const tree = expand(React.createElement(RackEquipmentPresets, { equipment: "dumbbell", unit: "lb", onApplyPreset: onApply }));
+      const buttons = nodes(tree).filter(n => n.props.accessibilityRole === "button");
+      expect(buttons).toHaveLength(1);
+      expect(strip(texts(tree).join(" "))).toContain("Heavy Iron (5 lb jumps: 20–100)");
+      buttons[0]!.props.onPress();
+      expect(onApply.mock.calls[0]![0].listText).toContain("20, 25, 30");
     });
 
     it("renders barbell presets when equipment is barbell", () => {
@@ -150,6 +160,15 @@ describe("Page 8: The Iron Rack & Loading Precision 10x Components", () => {
       expect(allTexts).toContain("35");
     });
 
+    it("counts hidden rungs, labels the cap, and does not inspect a stale selection", () => {
+      const tree = expand(React.createElement(IronRackVisualizer, {
+        values: [20, 22.5], invalid: [], more: 7, unit: "kg", equipment: "barbell", selectedLoad: 100, onSelectLoad: vi.fn(),
+      }));
+      const shown = strip(texts(tree).join(" "));
+      expect(shown).toContain("9 rungs configured");
+      expect(shown).toContain("loads.rack.more");
+      expect(shown).not.toContain("Selected Rung");
+    });
     it("displays selected rung details, jump delta, and plate breakdown for barbell", () => {
       const onSelect = vi.fn();
       const values = [60, 62.5, 65, 70, 72.5];

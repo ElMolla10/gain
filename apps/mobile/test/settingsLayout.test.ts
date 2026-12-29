@@ -32,7 +32,7 @@ describe("Settings layout", () => {
     expect(src).toContain('{__DEV__ ? <LinkRow label={t("pilot.entry")}');
     expect(src).not.toContain('t("import.entry")');
   });
-  it("rest default is five segments on one line; layout direction is three radio rows", () => {
+  it("rest default uses the responsive selector; layout direction is three radio rows", () => {
     expect(src).toMatch(/<SelectRow\s+label=\{t\("rest\.default"\)\}/);
     expect(src).toContain('t("rest.defaultValue", { n: isolateLtr(String(n)) })');
     expect(src).toMatch(/<RadioGroup label=\{t\("settings\.direction"\)\}>/);

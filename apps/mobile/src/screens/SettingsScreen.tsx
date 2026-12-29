@@ -78,11 +78,11 @@ function WeekStartCard() {
   if (day === null) return null;
   return (
     <Block title={t("weekly.settings.weekStart")}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+      <RadioGroup row label={t("weekly.settings.weekStart")}>
         {[6, 0, 1, 2, 3, 4, 5].map((d) => (
-          <Chip key={d} label={t(`weekly.day.${d}` as StringKey)} selected={day === d} onPress={() => void weekly.setWeekStartsOn(d).then(() => setDay(d))} />
+          <Chip radio key={d} label={t(`weekly.day.${d}` as StringKey)} selected={day === d} onPress={() => void weekly.setWeekStartsOn(d).then(() => setDay(d))} />
         ))}
-      </View>
+      </RadioGroup>
     </Block>
   );
 }
@@ -114,11 +114,11 @@ function PeriodizationSettings() {
         }}
       />
       {state.enabled ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+        <RadioGroup row label={t("coach.period.weeks")}>
           {([4, 5, 6] as const).map((n) => (
-            <Chip key={n} label={`${t("coach.period.weeks")} ${isolateLtr(String(n))}`} selected={state.weeks === n} onPress={() => void write({ ...state, weeks: n })} />
+            <Chip radio key={n} label={`${t("coach.period.weeks")} ${isolateLtr(String(n))}`} selected={state.weeks === n} onPress={() => void write({ ...state, weeks: n })} />
           ))}
-        </View>
+        </RadioGroup>
       ) : null}
     </Block>
   );
@@ -315,7 +315,7 @@ export function SettingsScreen() {
   useSilentRackSync();
   const nav = useNavigation<{ navigate: (n: "StoppedSuggestions" | "DecisionLog" | "Data" | "Sync" | "Diagnostics" | "Privacy" | "Gyms" | "PilotChecklist") => void }>();
   return (
-    <Screen contentStyle={{ gap: space.sm }}>
+    <Screen contentStyle={{ gap: 0 }}>
       <SettingsSection title={t("settings.group.display")} note={t("settings.summary.display")} icon="phone">
         <SelectRow
           label={t("settings.language")}

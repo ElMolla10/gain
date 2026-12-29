@@ -1,6 +1,6 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import React, { useCallback, useState } from "react";
-import { Pressable, View } from "react-native";
+import React, { useCallback, useRef, useState } from "react";
+import { View, useWindowDimensions } from "react-native";
 import { useServices } from "../AppContext";
 import { useI18n } from "../i18n";
 import { isolateLtr } from "../i18n/format";
@@ -8,35 +8,38 @@ import type { GymSummary } from "../db/gymRepo";
 import { gymDisplayName } from "../logic/gymDisplayName";
 import { SAMPLE_GYM } from "../db/seedData";
 import { defaultGymLoads } from "../logic/defaultGym";
-import { radius, space, type as ty, usePalette } from "../theme";
-import { AppText, BigButton, Card, CollapsibleCard, InlineStatus, LoadingState, Screen } from "../ui";
+import { space, type as ty, usePalette } from "../theme";
+import { AppText, BigButton, CollapsibleCard, ErrorState, InlineStatus, LoadingState, Screen } from "../ui";
 import { RackGlyph, glyphFor } from "../components/today/RackRow";
+import { Icon } from "../components/Icon";
 import { haptics } from "../haptics";
 import type { EquipmentType } from "@gain/engine";
 
 type Nav = { navigate: (name: "GymEdit" | "PlateCalc", params?: { gymId?: string }) => void };
 
-function GymWeightSteps({ onSaved }: { onSaved: () => void }) {
+function GymWeightSteps({ disabled, begin, end, onSaved }: { disabled: boolean; begin: () => boolean; end: () => void; onSaved: () => Promise<void> }) {
   const { gyms } = useServices();
   const { t } = useI18n();
   const [status, setStatus] = useState<"saving" | "saved" | "failed" | null>(null);
 
   const apply = async () => {
-    if (status === "saving") return;
+    if (disabled || !begin()) return;
     setStatus("saving");
     try {
       await gyms.applyLoadStepPreset();
-      onSaved();
+      await onSaved();
       setStatus("saved");
     } catch {
       setStatus("failed");
+    } finally {
+      end();
     }
   };
 
   return (
     <CollapsibleCard title={t("loads.preset.title")}>
       <AppText>{t("loads.preset.note")}</AppText>
-      <BigButton variant="secondary" label={t("loads.preset.apply")} loading={status === "saving"} onPress={() => void apply()} />
+      <BigButton variant="secondary" label={t("loads.preset.apply")} disabled={disabled} loading={status === "saving"} onPress={() => void apply()} />
       {status === "saved" ? <InlineStatus kind="success" text={t("loads.preset.saved")} /> : null}
       {status === "failed" ? <InlineStatus kind="error" text={t("loads.preset.failed")} /> : null}
     </CollapsibleCard>
@@ -50,22 +53,61 @@ export function GymsScreen() {
   const nav = useNavigation<Nav>();
   const [list, setList] = useState<GymSummary[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [creatingPreset, setCreatingPreset] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const operation = useRef(false);
+  const readVersion = useRef(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reading, setReading] = useState(false);
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 350 || fontScale > 1.3;
 
-  const load = useCallback(() => {
-    void gyms.listGyms().then(setList);
+  const load = useCallback(async () => {
+    const version = ++readVersion.current;
+    setReading(true);
+    try {
+      const fresh = await gyms.listGyms();
+      if (version === readVersion.current) { setList(fresh); setLoadFailed(false); }
+    } catch {
+      if (version === readVersion.current) setLoadFailed(true);
+    } finally {
+      if (version === readVersion.current) setReading(false);
+    }
   }, [gyms]);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => { readVersion.current++; };
+  }, [load]));
 
-  if (!list) return <LoadingState />;
+  if (!list) return loadFailed && !reading ? <ErrorState title={t("gyms.loadFailed")} retryLabel={t("gyms.retry")} onRetry={() => void load()} /> : <LoadingState />;
   const activeGym = list.find((g) => g.isActive);
+  const ordered = activeGym ? [activeGym, ...list.filter(g => g.id !== activeGym.id)] : list;
+
+  const activateGym = async (id: string) => {
+    if (operation.current) return;
+    operation.current = true;
+    setPending(id);
+    setNote(null);
+    try {
+      await gyms.setActiveGym(id);
+      haptics.selection();
+    } catch {
+      setNote(t("gyms.switchFailed"));
+    } finally {
+      // The write may have succeeded before a target refresh failed. Re-read rather than guessing.
+      await load();
+      operation.current = false;
+      setPending(null);
+    }
+  };
 
   const createFromPreset = async (presetKey: "commercial" | "powerlifting" | "garage") => {
-    setCreatingPreset(true);
+    if (operation.current) return;
+    operation.current = true;
+    setPending(presetKey);
     setNote(null);
     try {
       const baseLoads = defaultGymLoads(unit);
-      let name = t(`gyms.preset.${presetKey}`);
+      const name = t(`gyms.preset.${presetKey}`);
       let loads = baseLoads;
 
       if (presetKey === "powerlifting") {
@@ -87,146 +129,81 @@ export function GymsScreen() {
 
       await gyms.createGym({ name, loads, activate: false });
       haptics.celebrate();
-      load();
-    } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e));
+      await load();
+    } catch {
+      setNote(t("gyms.createFailed"));
     } finally {
-      setCreatingPreset(false);
+      operation.current = false;
+      setPending(null);
     }
   };
 
   return (
     <Screen>
       <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("gyms.entryNote")}</AppText>
+      <BigButton hero icon="plus" label={t("gyms.add")} disabled={pending !== null} onPress={() => nav.navigate("GymEdit")} />
+      {note ? <InlineStatus kind="error" text={note} /> : null}
+      {loadFailed ? <View style={{ gap: space.sm }}>
+        <InlineStatus kind="error" text={t("gyms.loadFailed")} />
+        <BigButton variant="secondary" label={t("gyms.retry")} loading={reading} onPress={() => void load()} />
+      </View> : null}
 
-      {/* Gym Sanctuary Cards */}
-      <View style={{ gap: space.md }}>
-        {list.map((g) => {
-          const isActive = g.isActive;
-          return (
-            <Card
-              key={g.id}
-              style={{
-                gap: space.md,
-                borderWidth: isActive ? 1.5 : 1,
-                borderColor: isActive ? p.accent : p.border,
-                backgroundColor: isActive ? p.tint : p.card,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}>
-                <View style={{ gap: 2, flex: 1 }}>
-                  <AppText style={{ fontSize: ty.section, fontWeight: "600", color: p.text }}>
-                    {gymDisplayName(g.name, t("gyms.sampleName"))}
-                  </AppText>
-                  <AppText style={{ color: p.muted, fontSize: ty.caption }}>
-                    {t("gyms.forgedSessions", { n: isolateLtr(String(g.finishedSessions)) })}
-                  </AppText>
+      {/* Active gym first; status is text plus a check, never just colour. */}
+      <View style={{ borderTopWidth: 1, borderColor: p.border }}>
+        {ordered.map((g) => (
+          <View key={g.id} style={{ paddingVertical: space.lg, gap: space.md, borderBottomWidth: 1, borderColor: p.border }}>
+            <View style={{ gap: space.xs }}>
+              {g.isActive ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
+                  <Icon name="check" color={p.accent} size={18} />
+                  <AppText style={{ color: p.accent, fontWeight: "600", fontSize: ty.label, flexShrink: 1 }}>{t("gyms.activeSanctuary")}</AppText>
                 </View>
-
-                {isActive ? (
-                  <View style={{ paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: p.raised, borderWidth: 1, borderColor: p.edge }}>
-                    <AppText style={{ fontSize: ty.caption, fontWeight: "600", color: p.accent }}>
-                      {t("gyms.activeSanctuary")}
-                    </AppText>
-                  </View>
-                ) : null}
-              </View>
-
-              {g.name === SAMPLE_GYM.name ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("gyms.sampleNote")}</AppText> : null}
-
-              {/* Equipment Inventory Badges */}
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-                {g.equipment.map((eq) => (
-                  <View
-                    key={eq}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 4,
-                      paddingHorizontal: space.sm,
-                      paddingVertical: 4,
-                      borderRadius: radius.button,
-                      backgroundColor: p.raised,
-                    }}
-                  >
-                    <RackGlyph name={glyphFor(eq as EquipmentType, "free")} color={p.muted} />
-                    <AppText style={{ fontSize: ty.caption, color: p.muted }}>
-                      {t(`equipment.${eq}` as never)}
-                    </AppText>
-                  </View>
-                ))}
-              </View>
-
-              {/* Actions */}
-              <View style={{ gap: space.xs }}>
-                {isActive ? (
-                  <BigButton
-                    icon="timer"
-                    label={t("plates.studio")}
-                    onPress={() => nav.navigate("PlateCalc")}
-                  />
+              ) : null}
+              <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{gymDisplayName(g.name, t("gyms.sampleName"))}</AppText>
+              <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("gyms.forgedSessions", { n: isolateLtr(String(g.finishedSessions)) })}</AppText>
+            </View>
+            {g.name === SAMPLE_GYM.name ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("gyms.sampleNote")}</AppText> : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space.md, rowGap: space.sm }}>
+              {g.equipment.map((eq) => (
+                <View key={eq} style={{ flexDirection: "row", alignItems: "center", gap: space.xs, maxWidth: "100%" }}>
+                  <RackGlyph name={glyphFor(eq as EquipmentType, "free")} color={p.muted} />
+                  <AppText style={{ fontSize: ty.label, color: p.muted, flexShrink: 1 }}>{t(`equipment.${eq}` as never)}</AppText>
+                </View>
+              ))}
+            </View>
+            <View style={{ flexDirection: stacked ? "column" : "row", gap: space.sm }}>
+              <View style={{ flex: stacked ? undefined : 1 }}>
+                {g.isActive ? (
+                  <BigButton variant="secondary" label={t("plates.studio")} disabled={pending !== null || loadFailed || reading} onPress={() => nav.navigate("PlateCalc")} />
                 ) : (
-                  <BigButton
-                    label={t("gyms.use")}
-                    onPress={() => {
-                      haptics.selection();
-                      void gyms.setActiveGym(g.id).then(() => {
-                        setNote(null);
-                        load();
-                      });
-                    }}
-                  />
+                  <BigButton variant="secondary" label={t("gyms.use")} disabled={pending !== null || loadFailed || reading} loading={pending === g.id} onPress={() => void activateGym(g.id)} />
                 )}
-                <BigButton
-                  variant="secondary"
-                  label={t("gyms.edit")}
-                  onPress={() => nav.navigate("GymEdit", { gymId: g.id })}
-                />
               </View>
-            </Card>
-          );
-        })}
+              <View style={{ flex: stacked ? undefined : 1 }}>
+                <BigButton variant="secondary" label={t("gyms.edit")} disabled={pending !== null || loadFailed || reading} onPress={() => nav.navigate("GymEdit", { gymId: g.id })} />
+              </View>
+            </View>
+          </View>
+        ))}
       </View>
 
-      {activeGym ? <GymWeightSteps key={activeGym.id} onSaved={load} /> : null}
+      {activeGym && !loadFailed ? (
+        <GymWeightSteps key={activeGym.id} disabled={pending !== null || reading}
+          begin={() => {
+            if (operation.current) return false;
+            operation.current = true;
+            setPending("weights");
+            return true;
+          }}
+          end={() => { operation.current = false; setPending(null); }}
+          onSaved={load} />
+      ) : null}
 
-      {note ? <InlineStatus kind="error" text={note} /> : null}
-
-      {/* Add Custom Gym */}
-      <BigButton icon="plus" label={t("gyms.add")} onPress={() => nav.navigate("GymEdit")} />
-
-      {/* Quick Archetype Presets */}
-      <View style={{ gap: space.sm, marginTop: space.sm }}>
-        <AppText style={{ fontSize: ty.caption, fontWeight: "600", color: p.muted }}>
-          {t("gyms.preset.title")}
-        </AppText>
-        <View style={{ flexDirection: "row", gap: space.xs, flexWrap: "wrap" }}>
-          {(["commercial", "powerlifting", "garage"] as const).map((preset) => (
-            <Pressable
-              key={preset}
-              accessibilityRole="button"
-              disabled={creatingPreset}
-              onPress={() => void createFromPreset(preset)}
-              hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
-              style={({ pressed }) => ({
-                flex: 1,
-                minWidth: 100,
-                minHeight: 44,
-                paddingHorizontal: space.sm,
-                borderRadius: radius.button,
-                borderWidth: 1,
-                borderColor: p.border,
-                backgroundColor: pressed ? p.raised : p.card,
-                alignItems: "center",
-                justifyContent: "center",
-              })}
-            >
-              <AppText style={{ fontSize: ty.caption, fontWeight: "600", textAlign: "center" }}>
-                {t(`gyms.preset.${preset}`)}
-              </AppText>
-            </Pressable>
-          ))}
-        </View>
+      <View style={{ gap: space.sm }}>
+        <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{t("gyms.preset.title")}</AppText>
+        {(["commercial", "powerlifting", "garage"] as const).map((preset) => (
+          <BigButton key={preset} variant="secondary" label={t(`gyms.preset.${preset}`)} disabled={pending !== null} loading={pending === preset} onPress={() => void createFromPreset(preset)} />
+        ))}
       </View>
     </Screen>
   );

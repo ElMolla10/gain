@@ -32,11 +32,13 @@ describe("Goals hero / post-mortem plates: kg loads on the kg-based bar, shown i
   });
 
   it("no pound plate list left in the two cards; too_thin badge is the pace.status string", () => {
-    for (const f of ["goals/GoalHeroIronCard.tsx", "history/SessionPostMortemHero.tsx"]) {
+    for (const f of ["goals/GoalHeroIronCard.tsx"]) {
       const src = readFileSync(join(__dirname, "../src/components", f), "utf8");
       expect(src).not.toContain("[45, 35, 25, 10, 5, 2.5]");
       expect(src).toContain("displayBarPlates(");
     }
+    const history = readFileSync(join(__dirname, "../src/components/history/SessionPostMortemHero.tsx"), "utf8");
+    expect(history).not.toContain("BarArt"); // history cannot know the actual historical plate inventory
     const card = readFileSync(join(__dirname, "../src/components/goals/GoalHeroIronCard.tsx"), "utf8");
     expect(card).toMatch(/paceStatus === "too_thin"\s*\?\s*t\("pace.status.too_thin"\)/);
     expect(en["pace.status.too_thin"]).toBe("not enough data yet");

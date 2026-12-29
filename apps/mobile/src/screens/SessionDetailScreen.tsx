@@ -7,15 +7,14 @@ import type { LibraryExercise } from "../db/programmeRepo";
 import type { EquipmentType, Measure } from "@gain/engine";
 import { isTimed, parseQuantityInput, setQuantity } from "../logic/quantity";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
-import React, { useCallback, useLayoutEffect, useMemo, useState } from "react";
-import { Alert, Share, View, type TextStyle } from "react-native";
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Alert, Share, View, useWindowDimensions, type TextStyle } from "react-native";
 import { useServices } from "../AppContext";
 import { HistoryInvalid, type HistoryExercise, type HistorySetRow, type SessionDetail } from "../db/historyRepo";
 import { useI18n } from "../i18n";
 import { exerciseLabels, isolateLtr } from "../i18n/format";
 import type { StringKey } from "../i18n/strings";
 import { parseNumber } from "../logic/gymInput";
-import { formatDay } from "../logic/dateText";
 import { editedKg, kgToUnit, unitToKg, weightText } from "../logic/units";
 import { rankSimilarExercises } from "../logic/substitutions";
 import { kindOf, rowLabels, SET_KINDS, type SetKind } from "../logic/workoutRows";
@@ -23,7 +22,7 @@ import { MIN_TOUCH, space, type as ty, usePalette } from "../theme";
 import { formatWorkoutShareText } from "../logic/workoutRecap";
 import { diagnostics } from "../diagnostics";
 import { appleHealth } from "../native/appleHealth";
-import { AppText, BigButton, Card, Chip, EmptyState, Field, InlineStatus, LoadingState, Screen, Sheet } from "../ui";
+import { AppText, BigButton, Card, Chip, EmptyState, ErrorState, Field, InlineStatus, LoadingState, Screen, Sheet } from "../ui";
 
 interface EditState {
   setId: string;
@@ -55,7 +54,11 @@ export function SessionDetailScreen() {
   const navigation = useNavigation<{ goBack: () => void; navigate: (name: string, params?: object) => void; setOptions: (o: { title: string }) => void }>();
   const { t, lang, unit, unitText, fmt } = useI18n();
   const p = usePalette();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 350 || fontScale > 1.3;
   const sessionId = (useRoute().params as { sessionId: string }).sessionId;
+  const [readFailed, setReadFailed] = useState(false);
+  const readVersion = useRef(0);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null | "none">(null);
   const [edit, setEdit] = useState<EditState | null>(null);
@@ -79,19 +82,28 @@ export function SessionDetailScreen() {
   const [noteFor, setNoteFor] = useState<{ exerciseId: string; text: string } | null>(null);
 
   const refresh = useCallback(async () => {
-    setSummary(null);
-    const fresh = await history.getSession(sessionId);
-    setDetail(fresh ?? "none");
-    if (fresh) {
-      try { setSummary(await finish.summarizeSession(sessionId)); }
-      catch (e) { diagnostics.record("warn", "history achievement", e); }
+    const version = ++readVersion.current;
+    try {
+      const fresh = await history.getSession(sessionId);
+      if (version !== readVersion.current) return;
+      setDetail(fresh ?? "none");
+      setReadFailed(false);
+      setSummary(null);
+      if (fresh) {
+        try {
+          const next = await finish.summarizeSession(sessionId);
+          if (version === readVersion.current) setSummary(next);
+        } catch (e) { diagnostics.record("warn", "history achievement", e); }
+      }
+    } catch (e) {
+      diagnostics.record("warn", "load finished workout", e);
+      if (version === readVersion.current) setReadFailed(true);
     }
   }, [history, finish, sessionId]);
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
-  );
+  useFocusEffect(useCallback(() => {
+    void refresh();
+    return () => { readVersion.current++; };
+  }, [refresh]));
 
   // One title (N-2): the day name goes in the native header, not as a second title in the body.
   const headerTitle = detail && detail !== "none" ? (detail.imported ? t("history.imported") : detail.empty ? t("today.emptyWorkout.name") : detail.single ? t("single.name") : detail.dayName) : null;
@@ -128,6 +140,7 @@ export function SessionDetailScreen() {
     </Card>
   ) : null;
 
+  if (readFailed) return <ErrorState title={t("history.error.title")} body={t("history.error.body")} retryLabel={t("history.error.retry")} onRetry={() => void refresh()} />;
   if (detail === null) return <LoadingState />;
   if (detail === "none") {
     // Every set of the workout was removed: it is no longer a workout in History, but the last removal can still be undone.
@@ -317,12 +330,11 @@ export function SessionDetailScreen() {
   };
 
   return (
-    <Screen footer={!detail.imported ? <BigButton variant="secondary" label={t("history.saveAsDay")} onPress={() => navigation.navigate("SaveWorkoutDay", { sessionId: detail.id })} /> : undefined}>
+    <Screen footerInline={stacked} footer={!editing && !detail.imported ? <BigButton variant="secondary" label={t("history.saveAsDay")} onPress={() => navigation.navigate("SaveWorkoutDay", { sessionId: detail.id })} /> : undefined}>
       <SessionPostMortemHero detail={detail} summary={summary} unit={unit} />
       {summary ? <AchievementCard detail={detail} summary={summary} /> : null}
       <BigButton variant="secondary" icon="export" label={t("recap.shareText")} loading={sharingText} disabled={sharingText} onPress={() => void shareWorkout()} />
       {shareFailed ? <InlineStatus kind="error" text={t("recap.shareFailed")} /> : null}
-      <AppText style={{ color: p.muted, fontWeight: "600" }}>{formatDay(detail.finishedAt, lang)}</AppText>
       {editing ? (
         <View style={{ gap: space.xs }}>
           <AppText style={{ color: p.muted }}>{t("finish.rpe.title")}</AppText>
@@ -351,7 +363,7 @@ export function SessionDetailScreen() {
         const head: TextStyle = { fontSize: ty.caption, fontWeight: "600", color: p.muted };
         const cell: TextStyle = { fontSize: ty.body, fontWeight: "600", fontVariant: ["tabular-nums"] };
         return (
-        <Card key={ex.exerciseId}>
+        <View key={ex.exerciseId} style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }}>
           <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{exerciseLabels(ex, lang).primary}</AppText>
           {ex.note && !(editing && noteFor?.exerciseId === ex.exerciseId) ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{ex.note}</AppText> : null}
           {editing && noteFor?.exerciseId === ex.exerciseId ? (
@@ -363,7 +375,7 @@ export function SessionDetailScreen() {
           ) : null}
           {/* Columns: set | kg/lb | reps (sec / metres). RIR is still stored, but not shown on this screen. */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-            <View style={{ width: 40 }}><AppText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={head}>{t("workout.col.set").toUpperCase()}</AppText></View>
+            <View style={{ width: stacked ? 64 : 40 }}><AppText style={head}>{t("workout.col.set").toUpperCase()}</AppText></View>
             <View style={{ flex: 1 }}><AppText style={head}>{unitText.toUpperCase()}</AppText></View>
             <View style={{ flex: 1 }}><AppText style={head}>{(timed ? (ex.measure === "time" ? t("workout.col.sec") : t("workout.col.metres")) : t("workout.col.reps")).toUpperCase()}</AppText></View>
           </View>
@@ -374,7 +386,7 @@ export function SessionDetailScreen() {
             <View key={s.id} style={{ borderTopWidth: 1, borderColor: p.border }}>
               <View style={{ minHeight: MIN_TOUCH, flexDirection: "row", alignItems: "center", gap: space.sm }}>
                 {/* Warm-up / drop / failure markers as in the logger's done rows (W, D, F). */}
-                <View style={{ width: 40 }}><AppText ltr style={{ ...cell, color: s.warmup ? p.warn : label === "D" || label === "F" ? p.accent : p.text }}>{label}</AppText></View>
+                <View style={{ width: stacked ? 64 : 40 }}><AppText ltr style={{ ...cell, color: s.warmup ? p.warn : label === "D" || label === "F" ? p.accent : p.text }}>{label}</AppText></View>
                 <View style={{ flex: 1 }}><AppText style={cell}>{isolateLtr(weightText(s.load, unit))}</AppText></View>
                 <View style={{ flex: 1 }}><AppText style={cell}>{isolateLtr(String(timed ? setQuantity(s, ex.measure) : s.reps))}</AppText></View>
               </View>
@@ -417,9 +429,9 @@ export function SessionDetailScreen() {
                 </View>
               ) : editing ? (
                 // Edit mode only: the existing per-set actions (destructive style unchanged, plan 1.6).
-                <View style={{ flexDirection: "row", gap: space.sm, paddingBottom: space.sm }}>
-                  <View style={{ flex: 1 }}><BigButton variant="secondary" icon="edit" label={t("history.edit")} onPress={() => startEdit(s)} /></View>
-                  <View style={{ flex: 1 }}><BigButton variant="danger" icon="trash" label={t("history.delete")} onPress={() => { resetForms(); setAsking(s.id); }} /></View>
+                <View style={{ flexDirection: stacked ? "column" : "row", gap: space.sm, paddingBottom: space.sm }}>
+                  <View style={{ flex: stacked ? undefined : 1 }}><BigButton variant="secondary" icon="edit" label={t("history.edit")} onPress={() => startEdit(s)} /></View>
+                  <View style={{ flex: stacked ? undefined : 1 }}><BigButton variant="danger" icon="trash" label={t("history.delete")} onPress={() => { resetForms(); setAsking(s.id); }} /></View>
                 </View>
               ) : null}
             </View>
@@ -444,17 +456,17 @@ export function SessionDetailScreen() {
             </View>
           ) : editing ? (
             <View style={{ gap: space.sm, paddingTop: space.sm }}>
-              <View style={{ flexDirection: "row", gap: space.sm }}>
-                <View style={{ flex: 1 }}><BigButton variant="secondary" label={t("history.addSet")} onPress={() => startAddSet(ex)} /></View>
-                <View style={{ flex: 1 }}><BigButton variant="danger" icon="trash" label={t("history.removeExercise")} onPress={() => { resetForms(); setRemovingExercise(ex.exerciseId); }} /></View>
+              <View style={{ flexDirection: stacked ? "column" : "row", gap: space.sm }}>
+                <View style={{ flex: stacked ? undefined : 1 }}><BigButton variant="secondary" label={t("history.addSet")} onPress={() => startAddSet(ex)} /></View>
+                <View style={{ flex: stacked ? undefined : 1 }}><BigButton variant="danger" icon="trash" label={t("history.removeExercise")} onPress={() => { resetForms(); setRemovingExercise(ex.exerciseId); }} /></View>
               </View>
-              <View style={{ flexDirection: "row", gap: space.sm }}>
-                <View style={{ flex: 1 }}><BigButton variant="secondary" label={t("history.swapExercise")} onPress={() => void openSwap(ex)} /></View>
-                <View style={{ flex: 1 }}><BigButton variant="secondary" label={t("history.note")} onPress={() => { resetForms(); setNoteFor({ exerciseId: ex.exerciseId, text: ex.note ?? "" }); }} /></View>
+              <View style={{ flexDirection: stacked ? "column" : "row", gap: space.sm }}>
+                <View style={{ flex: stacked ? undefined : 1 }}><BigButton variant="secondary" label={t("history.swapExercise")} onPress={() => void openSwap(ex)} /></View>
+                <View style={{ flex: stacked ? undefined : 1 }}><BigButton variant="secondary" label={t("history.note")} onPress={() => { resetForms(); setNoteFor({ exerciseId: ex.exerciseId, text: ex.note ?? "" }); }} /></View>
               </View>
             </View>
           ) : null}
-        </Card>
+        </View>
         );
       })}
       {editing ? <BigButton variant="secondary" label={t("history.addExercise")} onPress={() => void openPicker()} /> : null}

@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { barbellPlates, type GymLoadSpec } from "@gain/engine";
 import { useI18n } from "../../i18n";
 import { isolateLtr } from "../../i18n/format";
-import { weightText, type Unit } from "../../logic/units";
+import { weightText, unitToKg, type Unit } from "../../logic/units";
 import { radius, space, type as ty, usePalette } from "../../theme";
 import { AppText } from "../../ui";
 import { BarArt } from "../today/BarArt";
@@ -12,6 +12,8 @@ import { haptics } from "../../haptics";
 export interface IronRackVisualizerProps {
   values: number[];
   invalid: string[];
+  /** Extra rungs not shown because the preview is capped. */
+  more?: number;
   unit: Unit;
   equipment: GymLoadSpec["equipment"];
   selectedLoad: number | null;
@@ -27,6 +29,7 @@ export interface IronRackVisualizerProps {
 export function IronRackVisualizer({
   values,
   invalid,
+  more = 0,
   unit,
   equipment,
   selectedLoad,
@@ -45,26 +48,26 @@ export function IronRackVisualizer({
 
   const selectedIndex = selectedLoad !== null ? values.indexOf(selectedLoad) : -1;
   const prevLoad = selectedIndex > 0 ? values[selectedIndex - 1] : undefined;
-  const delta = prevLoad != null && selectedLoad !== null ? Math.round((selectedLoad - prevLoad) * 10) / 10 : null;
+  const delta = prevLoad != null && selectedLoad !== null ? Math.round((selectedLoad - prevLoad) * 1000) / 1000 : null;
 
-  const selectedPlates =
+  const plateCalc =
     equipment === "barbell" && selectedLoad !== null && selectedLoad >= (standardSpec.min ?? 20)
-      ? barbellPlates(standardSpec, selectedLoad)?.perSide ?? []
-      : [];
+      ? barbellPlates(standardSpec, selectedLoad)
+      : null;
+  const selectedPlates = plateCalc && Math.abs(plateCalc.load - (selectedLoad ?? 0)) < 0.001 ? plateCalc.perSide : [];
 
   return (
     <View style={{ gap: space.sm }}>
       {/* Rack Header */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-          <AppText style={{ fontSize: 16 }}>🏋️</AppText>
+        <View style={{ flex: 1 }}>
           <AppText
             style={{
               fontSize: ty.caption,
               fontWeight: "600",
               color: p.muted,
               letterSpacing: 0.5,
-              textTransform: "uppercase",
+
             }}
           >
             {t("loads.rack.title")}
@@ -74,7 +77,7 @@ export function IronRackVisualizer({
         {values.length > 0 ? (
           <View style={{ paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: p.raised }}>
             <AppText style={{ fontSize: ty.caption, color: p.muted }}>
-              {t("loads.rack.rungs", { n: isolateLtr(String(values.length)) })}
+              {t("loads.rack.rungs", { n: isolateLtr(String(values.length + more)) })}
             </AppText>
           </View>
         ) : null}
@@ -95,7 +98,8 @@ export function IronRackVisualizer({
             return (
               <Pressable
                 key={'val_' + v}
-                accessibilityRole="button"
+                accessibilityRole="radio"
+                accessibilityState={{ checked: isSelected }}
                 accessibilityLabel={text + ' ' + unitText}
                 hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                 onPress={() => {
@@ -103,8 +107,8 @@ export function IronRackVisualizer({
                   onSelectLoad(v);
                 }}
                 style={({ pressed }) => ({
-                  minHeight: 40,
-                  minWidth: 44,
+                  minHeight: 48,
+                  minWidth: 48,
                   paddingHorizontal: space.sm,
                   borderRadius: radius.button,
                   justifyContent: "center",
@@ -159,8 +163,10 @@ export function IronRackVisualizer({
         </View>
       )}
 
+      {more > 0 ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("loads.rack.more", { n: isolateLtr(String(more)) })}</AppText> : null}
+
       {/* Selected Rung Inspector */}
-      {selectedLoad !== null ? (
+      {selectedIndex >= 0 && selectedLoad !== null ? (
         <View
           style={{
             marginTop: space.xs,
@@ -189,7 +195,8 @@ export function IronRackVisualizer({
           {/* Barbell Plate Art */}
           {equipment === "barbell" && selectedPlates.length > 0 ? (
             <View style={{ marginTop: 2, gap: 4 }}>
-              <BarArt perSide={selectedPlates} unit={unit} height={50} />
+              <AppText style={{ color: p.muted, fontSize: ty.caption }}>{t("loads.rack.standardBar")}</AppText>
+              <BarArt perSide={selectedPlates.map(v => unitToKg(v, unit))} unit={unit} height={50} />
               <AppText style={{ fontSize: 13, color: p.muted, textAlign: "center" }}>
                 {t("plates.each", { plates: isolateLtr(selectedPlates.join(" · ")) })}
               </AppText>

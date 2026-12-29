@@ -243,13 +243,13 @@ describe("logger motion (PR E)", () => {
     expect(src).not.toContain("Animated.loop");
     expect(src).not.toMatch(/reanimated/i);
   });
-  it("the number is the unrack target; haptics only on Log (tick) and expand (pickup) besides the step table", () => {
+  it("the number is the unrack target; Log delegates its save feedback to the session hook", () => {
     const tree = render(props(compact()));
     expect(nodes(tree).some((x) => x.props.nativeID === "rack-dock-number")).toBe(true);
     nodes(tree).find((x) => x.props.nativeID === "rack-dock-log")!.props.onPress();
-    expect(hap.calls).toEqual(["tick"]);
+    expect(hap.calls).toEqual([]);
     const src = readFileSync(join(__dirname, "..", "src", "components", "RackDock.tsx"), "utf8");
-    expect(src.match(/haptics\.\w+/g)!.sort()).toEqual(["haptics.pickup", "haptics.selection", "haptics.tick", "haptics.tick"].sort());
+    expect(src.match(/haptics\.\w+/g)!.sort()).toEqual(["haptics.pickup", "haptics.selection", "haptics.tick"].sort());
     expect(RACK_MOTION.unrack).toBe(320);
     expect(RACK_MOTION.unrackMiniFrom).toBe(4);
   });

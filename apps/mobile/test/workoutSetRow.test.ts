@@ -204,6 +204,17 @@ async function sectionProps(): Promise<Parameters<typeof WorkoutExerciseSection>
   };
 }
 describe("extracted exercise section wiring", () => {
+  it("shows a real target only on the active exercise, without surfacing a recommendation card or a stop warning underneath it", async () => {
+    const p = await sectionProps();
+    p.info.proposal = { ...p.info.proposal, status: "proposed", load: 67.5, reps: 8 };
+    const render = (extra: Partial<typeof p> = {}) => nodes(WorkoutExerciseSection({ ...p, ...extra }));
+    const target = (tree: Node[]) => tree.find(n => n.props.testID === "active-target-summary");
+    expect(target(render())).toBeDefined();
+    expect(nodes(target(render())).filter(n => n.type as unknown === "AppText").map(n => String(n.props.children)).join(" ")).toContain("67.5");
+    expect(target(render({ active: false }))).toBeUndefined();
+    expect(target(render({ expanded: true }))).toBeUndefined();
+    expect(target(render({ card: { key: p.list[0]!.key, performance: "observed", snapshot: "draft", decision: { action: "stop", reason: "performance_stop", predictedReps: 0, suggestedWeightKg: 60, suggestedReps: 8 } } }))).toBeUndefined();
+  });
   it("defaults to any workout and restores the saved source from local settings", async () => {
     const { freshDb } = await import("./helpers");
     const c = await freshDb();

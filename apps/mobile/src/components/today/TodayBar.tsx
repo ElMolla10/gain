@@ -47,7 +47,8 @@ export function TodayBar({ hero, name, compact = false, onOpenPath, lifted, dim,
   const p = usePalette();
   const { fontScale } = useWindowDimensions();
   const [runwayStep, setRunwayStep] = useState<number>(-1);
-  const h = heroArtHeight(fontScale);
+  // Compact Today makes room for the exercise list; the detail view retains full-size art.
+  const h = compact ? (fontScale > LARGE_TEXT ? 72 : HERO_H_LARGE) : heroArtHeight(fontScale);
   const letters = { s: t("qty.s"), m: t("qty.m") };
   const label = heroA11yLabel(hero, t, lang, unit, letters, name);
   if (hero.kind === "firstRun") {
@@ -65,7 +66,9 @@ export function TodayBar({ hero, name, compact = false, onOpenPath, lifted, dim,
     {compact ? <View style={{ minHeight: ty.label * 1.5 }} /> : null}
   </View>;
   const parts = heroNumberParts(hero, lang, unit, letters);
-  const eyebrow = eyebrowOverride ?? (hero.isGoal ? `${name} · ${t("today.goalTag")}` : name);
+  const exerciseLabel = hero.isGoal ? `${name} · ${t("today.goalTag")}` : name;
+  const compactLabel = t(hero.measure === "reps" && heroLoad(hero) > 0 && hero.kind !== "assisted" ? "today.hero.nextWeight" : "today.hero.nextTarget");
+  const eyebrow = eyebrowOverride ?? (compact ? compactLabel : exerciseLabel);
   const fmt = (kg: number) => formatLoad(kg, lang, unit);
   const captions: React.ReactNode[] = [];
   let art: React.ReactNode = null;
@@ -127,6 +130,8 @@ export function TodayBar({ hero, name, compact = false, onOpenPath, lifted, dim,
           </AppText>
         )}
         {art}
+        {compact ? <AppText style={{ fontSize: ty.body, fontWeight: "600", color: p.text }}>{exerciseLabel}</AppText> : null}
+        {compact && hero.kind === "barbell" && !hero.calc.exact ? <AppText style={{ fontSize: ty.label, color: p.muted }}>{t("today.nearest", { load: fmt(hero.calc.load), target: fmt(hero.load) })}</AppText> : null}
         {objectCaption ? <View style={{ minHeight: ty.label * 1.5 }}>{hero.kind === "stack" ? null : captionText}</View> : compact ? null : captionText}
       </View>
       {!compact && warmups ? (

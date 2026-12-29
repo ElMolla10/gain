@@ -7,19 +7,21 @@ const src = (p: string) => readFileSync(join(__dirname, "..", "src", p), "utf8")
 
 describe("2.1 Plan tab (P-1, P-2, P-6, P-7)", () => {
   const f = src("screens/ProgrammeScreen.tsx");
-  const rows = f.slice(f.indexOf("day.exercises.map((e, k)"), f.indexOf("prog.workoutSettings"));
+  const rows = f.slice(f.indexOf("? day.exercises.map((e) => {"), f.indexOf("prog.workoutSettings"));
   it("the rule sentence is not inside the per-exercise map; it is available in details", () => {
     expect(rows).not.toContain("rangeText(");
     expect(f.match(/t\("prog\.ruleNote"\)/g)).toHaveLength(1);
-    expect(f.indexOf("prog.ruleNote")).toBeGreaterThan(f.indexOf("day.exercises.map((e, k)"));
+    expect(f.indexOf("prog.ruleNote")).toBeGreaterThan(f.indexOf("? day.exercises.map((e) => {"));
   });
   it("the scheme is one isolated run with an en dash", () => {
     expect(rows).toMatch(/isolateLtr\(`\$\{e\.sets\}\$\{NBSP\}×\$\{NBSP\}\$\{range\.min\}\$\{EN_DASH\}\$\{range\.max\}`\)/);
   });
-  it("the active plan comes before secondary Edit and neon Build controls; Reorder stays in the editor", () => {
+  it("Build is the first prominent action; Edit stays below the active plan and Reorder stays in the editor", () => {
     const populated = f.slice(f.indexOf("<Screen tab>"));
     expect(populated).toMatch(/<BigButton hero label=\{t\("coach\.build"\)\}/);
     expect(populated).toMatch(/<BigButton variant="secondary" icon="edit"/);
+    expect(populated.indexOf('label={t("coach.build")}')).toBeLessThan(populated.indexOf("<PlanDayStrip"));
+    expect(populated.match(/label=\{t\("coach\.build"\)\}/g)).toHaveLength(1);
     expect(populated.indexOf('<PlanDayStrip')).toBeLessThan(populated.indexOf('variant="secondary" icon="edit"'));
     expect(populated).not.toContain("prog.workouts.reorder");
     expect(src("components/ProgrammeEditorView.tsx")).toContain("setReorderWorkouts(true)");
@@ -34,7 +36,7 @@ describe("2.1 Plan tab (P-1, P-2, P-6, P-7)", () => {
   });
   it("shows no version anywhere on Plan: no 'Version N' header, no versions screen, details list has no versions row", () => {
     const more = f.slice(f.indexOf('SectionTitle>{t("prog.more")}</SectionTitle>'));
-    const listCard = more.slice(0, more.indexOf("</Card>"));
+    const listCard = more.slice(0, more.indexOf("</View>"));
     expect(listCard).not.toContain('t("prog.exposure.title")');
     expect(listCard).not.toContain("version");
     expect(f).not.toMatch(/prog\.version/);
@@ -94,7 +96,7 @@ describe("Saved splits entry on Plan", () => {
     expect(card).toContain('accessibilityRole="button"');
     expect(card).toContain("accessibilityLabel={`${title}, ${sub}`}");
   });
-  it("matches the day cards (radius, edge, surface) and mirrors its chevron in right-to-left", () => {
+  it("retains a distinct saved-splits navigation card (radius, edge, surface) and mirrors its chevron in right-to-left", () => {
     expect(card).toContain("borderRadius: radius.card");
     expect(card).toContain("borderColor: p.border");
     expect(card).toContain("backgroundColor: pressed ? p.raised : p.card");

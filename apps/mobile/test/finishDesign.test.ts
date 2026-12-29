@@ -37,7 +37,7 @@ describe("Finish design audit (F-1, F-3..F-8)", () => {
     expect(forecast).toMatch(/: more \? \(/);
     expect(forecast).toMatch(/icon="why"/);
   });
-  it("F-5: one row of stats with isolated numbers and unit words in the language", () => {
+  it("F-5: flat scorecard with isolated numbers, unit words and a large-text fallback", () => {
     const cells = finishStatCells({ sets: 14, exercises: 5, volume: "1240", minutes: 48 },
       { sets: "مجموعات", exercises: "تمارين", volume: "الحجم", duration: "المدة", unit: "كجم", min: "د" });
     expect(cells.map((c) => c.key)).toEqual(["sets", "exercises", "volume", "duration"]);
@@ -45,6 +45,9 @@ describe("Finish design audit (F-1, F-3..F-8)", () => {
     expect(finishStatCells({ sets: 0, exercises: 0, volume: null, minutes: null }, { sets: "", exercises: "", volume: "", duration: "", unit: "", min: "" })).toHaveLength(2);
     expect(finish).toMatch(/fontSize: ty\.caption \}\}>\{c\.label\}/);
     expect(finish).not.toMatch(/<AppText ltr/);
+    expect(finish).toContain('flexBasis: stackStats ? "100%" : "45%"');
+    expect(finish).toContain("fontScale > 1.3 || width < 340");
+    expect(forecast.indexOf("{leadTarget ?")).toBeLessThan(forecast.indexOf("{name(lead)}"));
   });
   it("F-6: no trophy emoji; a drawn icon in accent", () => {
     expect(finish).not.toContain("🏆");

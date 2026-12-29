@@ -8,15 +8,15 @@ import { shortReason } from "../logic/nextTarget";
 import { forecastOrder, whyDetail } from "../logic/finishLayout";
 import { localizeReason } from "../logic/units";
 import { radius, space, type as ty, usePalette } from "../theme";
-import { AppText, Card, QuietAction } from "../ui";
+import { AppText, QuietAction } from "../ui";
 import { Icon } from "./Icon";
 
 export type SameDayForecast = NonNullable<Awaited<ReturnType<FinishRepo["previewFinishedDay"]>>>;
 
 /**
  * Forecast of the next OCCURRENCE of the day just completed (not a planned rotation session; read-only suggestions, not accepted
- * targets). Design audit F-1/F-3/F-4/F-8: the lead exercise (the goal lift when there is one) is a target strip with its name as the
- * first line, the load at 36 and the reason as a readable 16 sentence with a "Why" that opens the full reasoning in place; the other
+ * targets). Design audit F-1/F-3/F-4/F-8: the lead exercise (the goal lift when there is one) is a target strip with its
+ * name directly below the load at 36 and the reason as a readable 16 sentence with a "Why" that opens the full reasoning in place; the other
  * exercises are compact 56 dp rows like the Today list. Loads are built in the language's order (F-2).
  */
 export function FinishedDayForecast({ value, leadExerciseId, whyTargets, onWhy }: {
@@ -30,7 +30,7 @@ export function FinishedDayForecast({ value, leadExerciseId, whyTargets, onWhy }
   const { t, lang, unit, direction } = useI18n();
   const p = usePalette();
   const [whyOpen, setWhyOpen] = useState(false);
-  if (value === "none") return <Card><AppText>{t("finish.noNext")}</AppText></Card>;
+  if (value === "none") return <AppText style={{ color: p.muted }}>{t("finish.noNext")}</AppText>;
   const letters = { s: t("qty.s"), m: t("qty.m") };
   const targetOf = (ex: SameDayForecast["exercises"][number]) =>
     ex.proposal.load === null || ex.proposal.currency === "none" ? null
@@ -50,11 +50,11 @@ export function FinishedDayForecast({ value, leadExerciseId, whyTargets, onWhy }
         <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("finish.nextHintShort")}</AppText>
       </View>
       {lead ? (
-        // One strip, no card around it (F-4): name, load, reason, Why.
+        // One strip, no card around it (F-4): load, name, reason, Why.
         <View style={{ backgroundColor: p.tint, borderRadius: radius.card, padding: space.lg, gap: space.xs, borderStartWidth: 4, borderStartColor: p.accent }}>
-          <AppText style={{ fontWeight: "600" }}>{name(lead)}</AppText>
           <AppText style={{ fontSize: ty.caption, fontWeight: "600", color: p.accent, letterSpacing: 0.4 }}>{t("target.label")}</AppText>
           {leadTarget ? <AppText style={{ fontSize: ty.load, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{leadTarget}</AppText> : <AppText style={{ color: p.muted }}>{t("finish.noTarget")}</AppText>}
+          <AppText style={{ fontWeight: "600", fontSize: ty.section }}>{name(lead)}</AppText>
           {sentence ? <AppText>{sentence}</AppText> : null}
           {!savedTargetId && whyOpen && more ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{more}</AppText> : null}
           {/* Saved record: open Why. Otherwise only when there is more to say than the sentence; hidden, not disabled (F-3). */}
@@ -74,11 +74,11 @@ export function FinishedDayForecast({ value, leadExerciseId, whyTargets, onWhy }
         </View>
       ) : null}
       {rest.length > 0 ? (
-        <Card style={{ paddingVertical: space.xs }}>
-          {rest.map((ex, i) => {
+        <View style={{ borderTopWidth: 1, borderColor: p.border }}>
+          {rest.map((ex) => {
             const target = targetOf(ex);
             return (
-              <View key={ex.exerciseId} style={{ minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", columnGap: space.md, paddingVertical: space.sm, borderBottomWidth: i === rest.length - 1 ? 0 : 1, borderColor: p.border }}>
+              <View key={ex.exerciseId} style={{ minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", columnGap: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderColor: p.border }}>
                 <AppText style={{ fontWeight: "600", flexShrink: 1 }}>{name(ex)}</AppText>
                 {target
                   ? <AppText style={{ fontSize: ty.section, fontWeight: "600", color: p.accent, fontVariant: ["tabular-nums"] }}>{target}</AppText>
@@ -86,7 +86,7 @@ export function FinishedDayForecast({ value, leadExerciseId, whyTargets, onWhy }
               </View>
             );
           })}
-        </Card>
+        </View>
       ) : null}
     </View>
   );

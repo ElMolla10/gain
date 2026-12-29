@@ -1,8 +1,9 @@
 import React from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { haptics } from "../haptics";
+import { isolateLtr } from "../i18n/format";
 import { useI18n } from "../i18n";
-import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
+import { MIN_TOUCH, space, type as ty, usePalette } from "../theme";
 import { AppText } from "../ui";
 
 export interface PlanDayItem {
@@ -41,7 +42,7 @@ export function PlanDayStrip({
               key={i}
               accessibilityRole="radio"
               accessibilityState={{ selected }}
-              accessibilityLabel={day.name}
+              accessibilityLabel={`${day.name}, ${t("prog.dayMeta", { n: day.exerciseCount, sets: day.setsCount })}`}
               onPress={() => {
                 haptics.selection();
                 onSelect(i);
@@ -51,10 +52,8 @@ export function PlanDayStrip({
                 minWidth: 80,
                 paddingVertical: space.sm,
                 paddingHorizontal: space.md,
-                borderRadius: radius.card,
-                backgroundColor: selected ? p.tint : p.raised,
-                borderWidth: selected ? 2 : 1,
-                borderColor: selected ? p.accent : p.edge,
+                borderBottomWidth: 2,
+                borderBottomColor: selected ? p.accent : p.border,
                 justifyContent: "center",
                 alignItems: "center",
                 gap: 2,
@@ -76,7 +75,7 @@ export function PlanDayStrip({
                   fontVariant: ["tabular-nums"],
                 }}
               >
-                {`\u2066${day.setsCount}\u2069 ${t("finish.countedLine", { n: day.setsCount }).split(" ")[1] ?? ""}`}
+                {t("prog.volumeRadar.sets", { n: isolateLtr(String(day.setsCount)) })}
               </AppText>
             </Pressable>
           );

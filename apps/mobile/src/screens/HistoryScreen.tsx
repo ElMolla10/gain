@@ -16,8 +16,6 @@ import { sessionMinutes } from "../logic/historyRows";
 import { space, type as ty, usePalette } from "../theme";
 import { AppText, BigButton, Card, EmptyState, ErrorState, InlineStatus, ListRow, LoadingState, Screen, SegmentedTabs } from "../ui";
 
-const PAGE = 30;
-
 /** Past workouts and one trend per lift. Reads finished sessions only; imported ones are labelled. */
 export function HistoryScreen() {
   const { history } = useServices();
@@ -40,10 +38,12 @@ export function HistoryScreen() {
   const totalPrs = useMemo(() => (loadedSessions ?? []).filter((s) => s.pr).length, [loadedSessions]);
   if (!state.data) return state.failed ? <ErrorState title={t("history.error.title")} body={t("history.error.body")} retryLabel={t("history.error.retry")} onRetry={() => void loader.load()} /> : <LoadingState />;
   const { sessions, total, lifts } = state.data;
+  const partialHistory = total > sessions.length;
+  const historyScope = { n: isolateLtr(String(sessions.length)) };
   return (
     <Screen tab title={t("history.title")}>
       {/* 28-day workout cadence */}
-      <ProgressRhythmSleeve sessions={sessions} />
+      <ProgressRhythmSleeve sessions={sessions} partialHistory={partialHistory} />
 
       {/* Real tabs (H-7): a segmented tablist, and the list starts right under it. */}
       <SegmentedTabs value={mode} options={[{ value: "sessions", label: t("history.sessions") }, { value: "lifts", label: t("history.lifts") }]} onChange={setMode} />
@@ -67,7 +67,7 @@ export function HistoryScreen() {
           <EmptyState icon="progress" title={t("empty.noWorkouts")} body={t("empty.workoutsBody")} actionLabel={t("history.emptyAction")} onAction={() => nav.navigate("Today", {})} />
         ) : (
           <View style={{ gap: space.md }}>
-            <Card style={{ paddingVertical: space.xs }}>
+            <View style={{ borderTopWidth: 1, borderColor: p.border }}>
               {/* Show only the five most recent completed sessions, newest first (sessions.map( is limited to 5) */}
               {sessions.slice(0, 5).map((s, i, arr) => {
                 const min = sessionMinutes(s.startedAt, s.finishedAt, s.imported, s.pausedMs);
@@ -87,13 +87,13 @@ export function HistoryScreen() {
                   />
                 );
               })}
-            </Card>
+            </View>
           </View>
         )
       ) : lifts.length === 0 ? (
         <EmptyState icon="progress" title={t("empty.noLifts")} body={t("empty.liftsBody")} />
       ) : (
-        <Card style={{ paddingVertical: space.xs }}>
+        <View style={{ borderTopWidth: 1, borderColor: p.border }}>
           {lifts.map((l, i) => {
             // H-3: the number first. Sessions count, with the setup only when this exercise has more than one; the latest top set and its trend at the end.
             const title = exerciseLabels(l, lang).primary;
@@ -123,15 +123,15 @@ export function HistoryScreen() {
               />
             );
           })}
-        </Card>
+        </View>
       )}
 
-      {/* Lifetime engine metrics: workouts logged, sets banked, records */}
-      <StatTileRow
+      {/* All-time workout count; set and PR-session counts describe the fetched history only. */}
+      <StatTileRow flat
         tiles={[
           { value: isolateLtr(String(total)), label: t("history.lifetime.sessions") },
-          { value: isolateLtr(String(totalSets)), label: t("history.lifetime.sets") },
-          { value: isolateLtr(String(totalPrs)), label: t("history.lifetime.prs") },
+          { value: isolateLtr(String(totalSets)), label: partialHistory ? t("history.recent.sets", historyScope) : t("history.lifetime.sets") },
+          { value: isolateLtr(String(totalPrs)), label: partialHistory ? t("history.recent.prs", historyScope) : t("history.lifetime.prs") },
         ]}
       />
     </Screen>

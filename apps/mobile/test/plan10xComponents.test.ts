@@ -74,6 +74,9 @@ describe("Plan 10x Components", () => {
       expect(str).toContain("Lower A");
       expect(str).toContain("⁦16⁩");
       expect(str).toContain('"selected":true');
+      expect(str).toContain("prog.volumeRadar.sets n=⁦16⁩");
+      expect(str).toContain("prog.dayMeta n=5 sets=16");
+      expect(str).not.toContain("finish.countedLine");
     });
   });
 

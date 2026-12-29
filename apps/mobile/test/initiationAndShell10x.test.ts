@@ -53,7 +53,7 @@ vi.mock("../src/i18n", () => ({
     direction: "ltr",
     fmt: (n: number) => String(n),
     t: (k: string, p?: Record<string, string | number>) => {
-      if (k === "ob.step.progress") return `STEP ${p?.current} OF ${p?.total}`;
+      if (k === "ob.progress") return `Step ${p?.i} of ${p?.n}`;
       if (k === "settings.shell.hero") return "SYSTEM & TRAINING ENGINE";
       if (k === "settings.engine.title") return "GAIN Engine";
       if (k === "privacy.pledge.hero") return "ZERO-SURVEILLANCE PLEDGE";
@@ -70,18 +70,21 @@ vi.mock("../src/i18n", () => ({
 const strip = (s: string) => s.replace(/[\u2066-\u2069]/g, "");
 
 describe("Page 12: Lifter's Initiation & System Shell", () => {
-  it("renders OnboardingStepIndicator with current step and step name", () => {
+  it("renders one accessible segmented progress indicator", () => {
     const tree = expand(
       React.createElement(OnboardingStepIndicator, {
         currentStep: 3,
         totalSteps: 7,
-        stepName: "Schedule",
+        colors: { height: 4, active: "active", inactive: "inactive", inactiveOpacity: 1 },
       })
     );
     const allTexts = strip(texts(tree).join(" "));
 
-    expect(allTexts).toContain("STEP 3 OF 7");
-    expect(allTexts).toContain("Schedule");
+    expect(allTexts).toBe("Step 3 of 7");
+    const progress = nodes(tree).find(n=>n.props.accessibilityRole=== "progressbar")!;
+    expect(progress.props.accessibilityValue).toEqual({min:1,max:7,now:3});
+    expect(nodes(tree).filter(n=>n.props.style?.backgroundColor === "active")).toHaveLength(3);
+    expect(nodes(tree).filter(n=>n.props.style?.backgroundColor === "inactive")).toHaveLength(4);
   });
 
   it("renders SettingsGroupHero with version and active gym badge", () => {

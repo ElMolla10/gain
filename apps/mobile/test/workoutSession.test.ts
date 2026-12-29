@@ -14,8 +14,9 @@ import { plannedWorkRows } from "../src/logic/sessionLine";
 
 // Run the session hook against the real SQLite repositories. Only React's host and
 // native delivery are substituted; no logging, prescription, or rest logic is mocked.
+const feedback = vi.hoisted(() => ({ tick: vi.fn(), untick: vi.fn() }));
 const host = vi.hoisted(() => ({ values: [] as any[], writes: [] as number[], index: 0, effects: [] as (() => void)[], services: null as any, dayId: "" }));
-vi.mock("../src/haptics", () => ({ haptics: { tick: () => {}, untick: () => {}, restOver: () => {}, celebrate: () => {} } }));
+vi.mock("../src/haptics", () => ({ haptics: { tick: feedback.tick, untick: feedback.untick, restOver: () => {}, celebrate: () => {} } }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
   const same = (a: unknown[] | undefined, b: unknown[] | undefined) => !!a && !!b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -146,6 +147,7 @@ describe("one tap on the real session checkmark", () => {
     await vi.advanceTimersByTimeAsync(1);
     const next = ready().exerciseProps(ex, 0)!;
     expect(next.list[0]!.saved).toBe(true);
+    expect(feedback.tick).toHaveBeenCalledTimes(1);
     expect(next.card?.key).toBe(next.list[1]!.key);
     expect(native.alert).not.toHaveBeenCalled();
     expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ setLine: "Set ⁦2⁩ of ⁦3⁩", rest: expect.objectContaining({ endsAt: ready().timer.endsAt }) }));
@@ -179,6 +181,7 @@ describe("one tap on the real session checkmark", () => {
     const result = ready();
     expect(result.rows[ex.exerciseId]![0]!.saved).toBe(false);
     expect(result.timer.endsAt).toBeNull();
+    expect(feedback.tick).not.toHaveBeenCalled();
     expect(native.alert).toHaveBeenCalled();
   });
 
@@ -340,9 +343,19 @@ describe("untick and delete failures", () => {
     ready().exerciseProps(ex, 0)![action](row);
     await vi.waitFor(() => { expect(native.alert).toHaveBeenCalledTimes(1); expect(ready().busy).toBeNull(); });
     const result = ready();
+    expect(feedback.untick).not.toHaveBeenCalled();
     expect(result.rows[ex.exerciseId]!.find(r => r.key === row.key)?.saved).toBe(true);
     expect(result.status.kind).toBe("error");
     expect(await c.workout.listSessionSets(result.loaded.sessionId)).toHaveLength(1);
+  });
+
+  it("untick confirms only after the stored set is deleted", async () => {
+    const { c, ex, row } = await loggedRow();
+    ready().exerciseProps(ex, 0)!.onUntick(row);
+    await vi.waitFor(async () => {
+      expect(await c.workout.listSessionSets(ready().loaded.sessionId)).toHaveLength(0);
+      expect(feedback.untick).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("untick: a failed reload after a successful delete alerts and leaves the row un-ticked", async () => {
@@ -847,6 +860,7 @@ describe("focused logger session navigation", () => {
     await vi.waitFor(() => expect(ready().sets).toHaveLength(1)); ready().activeLog();
     await vi.advanceTimersByTimeAsync(50);
     expect(await c.workout.listSessionSets(s.loaded.sessionId)).toHaveLength(1);
+    expect(feedback.tick).toHaveBeenCalledTimes(1);
   });
   it("keeps add/reorder/remove session-only and preserves logged sets when reordered", async () => {
     const c = await fixture(); let s = ready();

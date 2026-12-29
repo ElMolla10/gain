@@ -52,10 +52,12 @@ describe("haptics (iOS audit 7)", () => {
     state.impact.mockRejectedValueOnce(new Error("x"));
     expect(() => haptics.tick()).not.toThrow();
   });
-  it("the tick and set-type buttons give haptics before the action and react when pressed; rest/hero use haptics", () => {
+  it("row and dock delegate completion haptics to the successful write; rest/hero retain feedback", () => {
     const row = read("src/components/WorkoutSetRow.tsx");
-    expect(row).toMatch(/haptics\.untick\(\); onUntick\(row\);/);
-    expect(row).toMatch(/haptics\.tick\(\); onLog\(row\);/);
+    expect(row).not.toContain("haptics.");
+    const hook = read("src/hooks/useWorkoutSession.ts");
+    expect(hook).toMatch(/await persistRow\(loaded, ex, row\);[\s\S]*?if \(kind !== "none"\) haptics\.tick\(\);/);
+    expect(hook).toMatch(/await workout\.deleteSet\(row\.key\);\s*haptics\.untick\(\);/);
     expect(row.match(/style=\{\(\{ pressed \}\) =>/g)?.length).toBeGreaterThanOrEqual(2);
     expect(read("src/hooks/useWorkoutRest.ts")).toMatch(/if \(rest\.vibrate\) haptics\.restOver\(\);/);
     expect(read("src/components/achievements/EarnMoment.tsx")).toMatch(/haptics\.celebrate\(\);/);

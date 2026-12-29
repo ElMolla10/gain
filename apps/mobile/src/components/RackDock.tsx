@@ -280,7 +280,6 @@ function RackDockImpl({ model, name, logged, timer, restFor, saving, unit, actio
       full={k15}
       onPress={() => {
         pending.current = model;
-        haptics.tick();
         actions.current.log();
       }}
     />

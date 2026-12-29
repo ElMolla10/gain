@@ -16,6 +16,7 @@ import { Alert, AppState, TextInput } from "react-native";
 import { draftKey, restoreSessionDrafts, serializeSessionDrafts } from "../logic/draftPersist";
 import { useServices } from "../AppContext";
 import { diagnostics } from "../diagnostics";
+import { haptics } from "../haptics";
 import { setKeepAwake } from "../keepAwake";
 import { APPLE_HEALTH_KEY, exportFinishedSession } from "../logic/appleHealth";
 import { appleHealth } from "../native/appleHealth";
@@ -490,6 +491,9 @@ export function useWorkoutSession() {
     const previewVersion = prPreviewVersion.current;
     try {
       const kind = await persistRow(loaded, ex, row);
+      // Both the row checkmark and Log set confirm the durable write, not the press.
+      // A no-op, rejected write or duplicate press produces no completion feedback.
+      if (kind !== "none") haptics.tick();
       // No rest timer after a warm-up or a drop set (the next set follows straight away).
       // In a superset the rest comes after the last exercise of the round only.
       if (kind === "logged" && !row.warmup && !isDropRow(row) && !restOffFor(rest.auto, exState[ex.slot]) && restAfterSet(order, exState, ex.slot)) {
@@ -525,6 +529,7 @@ export function useWorkoutSession() {
     clearStrengthPr();
     try {
       await workout.deleteSet(row.key);
+      haptics.untick();
       setOutliers((o) => {
         const { [row.key]: _gone, ...rest2 } = o;
         return rest2;

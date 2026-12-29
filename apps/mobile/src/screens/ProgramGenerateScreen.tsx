@@ -1,7 +1,9 @@
 import type { EquipmentType } from "@gain/engine";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import React, { useCallback, useRef, useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
+import { diagnostics } from "../diagnostics";
+import { footerMode } from "../logic/onboardingLayout";
 import { useServices } from "../AppContext";
 import { DraftInvalid, SessionInProgress, type LibraryExercise } from "../db/programmeRepo";
 import { useI18n } from "../i18n";
@@ -23,7 +25,7 @@ import {
   type GeneratorGoal,
 } from "../logic/programGenerator";
 import { space, type as ty, usePalette } from "../theme";
-import { AppText, BigButton, Chip, Field, Notice, Screen, SectionTitle } from "../ui";
+import { AppText, BigButton, Chip, Field, Notice, RadioGroup, Screen, SectionTitle } from "../ui";
 import { SwitchRow } from "../components/SettingsRows";
 import { GeneratedProgrammeHero } from "../components/coach/GeneratedProgrammeHero";
 
@@ -38,6 +40,7 @@ export function ProgramGenerateScreen() {
   const { programmes, repos, gyms } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
+  const { fontScale } = useWindowDimensions();
   const nav = useNavigation<{ goBack: () => void; navigate: (name: string, params?: object) => void }>();
   const [skipLegs, setSkipLegs] = useState(false);
   const generation = useRef(0);
@@ -51,38 +54,52 @@ export function ProgramGenerateScreen() {
   const [preview, setPreview] = useState<GeneratedProgramme | null>(null);
   const [library, setLibrary] = useState<LibraryExercise[]>([]);
   const [busy, setBusy] = useState(false);
+  const [building, setBuilding] = useState(false);
+  const buildingRef = useRef(false);
+  const preferencesApplied = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const activatingRef = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      void (async () => {
+      const initialGeneration = generation.current;
+      if (!preferencesApplied.current) void (async () => {
         const [raw, gymId, dpw, mins] = await Promise.all([
           repos.getSetting("muscle_priorities"),
           repos.getActiveGymId(),
           repos.getSetting("days_per_week"),
           repos.getSetting("session_minutes"),
         ]);
-        if (!alive) return;
+        const gym = gymId ? await gyms.getGym(gymId) : null;
+        if (!alive || initialGeneration !== generation.current) return;
+        preferencesApplied.current = true;
         setPriorities(parseMusclePriorities(raw));
         const n = Number(dpw);
         if (Number.isInteger(n) && n >= 2 && n <= 6) setDays(n);
         const m = Number(mins);
         if (Number.isInteger(m) && m >= 30) setMinutes(MINUTES_OPTIONS.includes(m as (typeof MINUTES_OPTIONS)[number]) ? m : 75);
-        if (gymId) {
-          const g = await gyms.getGym(gymId);
-          if (alive && g && g.loads.length > 0) setEquipment(g.loads.map((l) => l.equipment));
-        }
-      })();
+        if (gym && gym.loads.length > 0) setEquipment(gym.loads.map((l) => l.equipment));
+      })().catch(e => {
+        if (!alive || initialGeneration !== generation.current) return;
+        preferencesApplied.current = true;
+        diagnostics.record("warn", "load program preferences", e);
+        setMessage(t("coach.preferencesFailed"));
+      });
       return () => {
         alive = false;
+        generation.current++;
+        buildingRef.current = false;
+        setBuilding(false);
       };
-    }, [repos, gyms]),
+    }, [repos, gyms, t]),
   );
 
   function clearPreview() {
+    preferencesApplied.current = true;
     generation.current++;
+    buildingRef.current = false;
+    setBuilding(false);
     setPreview(null);
     setMessage(null);
   }
@@ -93,20 +110,35 @@ export function ProgramGenerateScreen() {
   }
 
   async function build() {
+    if (buildingRef.current || activatingRef.current) return;
     const request = ++generation.current;
+    preferencesApplied.current = true;
+    buildingRef.current = true;
+    setBuilding(true);
     setPreview(null);
     setMessage(null);
-    const [seedKeys, ceilings, lib] = await Promise.all([programmes.seedKeyMap(), repos.getRepCeilingDefaults(), programmes.listExercises()]);
-    if (request !== generation.current) return;
-    setLibrary(lib);
-    const eq = skipLegs ? equipment : equipment.length > 0 ? equipment : [...GYM_EQUIPMENT];
-    const got = generateProgramme(
-      { skipLegs, goal, experience, daysPerWeek: days, sessionMinutes: minutes, equipment: eq, priorities, avoid: splitAvoid(avoidText), lang },
-      { byKey: seedKeys },
-      (key) => ceilingForName(lib.find((e) => e.seedKey === key)?.nameEn ?? key, ceilings),
-    );
-    if (!got) return setMessage(t(skipLegs ? "coach.skipLegs.unavailable" : "ob.programme.none", { n: days }));
-    setPreview(got);
+    try {
+      const [seedKeys, ceilings, lib] = await Promise.all([programmes.seedKeyMap(), repos.getRepCeilingDefaults(), programmes.listExercises()]);
+      if (request !== generation.current) return;
+      setLibrary(lib);
+      const eq = skipLegs ? equipment : equipment.length > 0 ? equipment : [...GYM_EQUIPMENT];
+      const got = generateProgramme(
+        { skipLegs, goal, experience, daysPerWeek: days, sessionMinutes: minutes, equipment: eq, priorities, avoid: splitAvoid(avoidText), lang },
+        { byKey: seedKeys },
+        (key) => ceilingForName(lib.find((e) => e.seedKey === key)?.nameEn ?? key, ceilings),
+      );
+      if (!got) return setMessage(t(skipLegs ? "coach.skipLegs.unavailable" : "ob.programme.none", { n: days }));
+      setPreview(got);
+    } catch (e) {
+      if (request !== generation.current) return;
+      diagnostics.record("warn", "build program preview", e);
+      setMessage(t("coach.buildFailed"));
+    } finally {
+      if (request === generation.current) {
+        buildingRef.current = false;
+        setBuilding(false);
+      }
+    }
   }
 
   async function save() {
@@ -132,36 +164,49 @@ export function ProgramGenerateScreen() {
     }
   }
 
-  return (
-    <Screen>
-      <AppText style={{ color: p.muted }}>{t("coach.build.note")}</AppText>
+  const footer = (label: string, loading: boolean, action: () => void) => (
+    <View style={{ gap: space.sm }}>
       {message ? <Notice kind="error">{message}</Notice> : null}
+      <BigButton hero label={label} loading={loading} onPress={action} />
+    </View>
+  );
+
+  if (preview) return (
+    <Screen key="review" footerInline={footerMode(fontScale) === "inline"} footer={footer(t("coach.blueprint.launch"), busy, () => void save())}>
+      <BigButton variant="secondary" label={t("coach.editChoices")} disabled={busy} onPress={clearPreview} />
+      <GeneratedProgrammeHero preview={preview} library={library} minutes={minutes} busy={busy} onSave={() => void save()} showAction={false} />
+    </Screen>
+  );
+
+  return (
+    <Screen key="choices" footerInline={footerMode(fontScale) === "inline"} footer={footer(t("coach.generate"), building, () => void build())}>
+      <AppText style={{ color: p.muted }}>{t("coach.build.note")}</AppText>
 
       <SectionTitle>{t("coach.goal")}</SectionTitle>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+      <RadioGroup row label={t("coach.goal")}>
         {GOALS.map((g) => (
-          <Chip key={g} label={t(`coach.goal.${g}` as StringKey)} selected={goal === g} onPress={() => { setGoal(g); clearPreview(); }} />
+          <Chip radio key={g} label={t(`coach.goal.${g}` as StringKey)} selected={goal === g} onPress={() => { setGoal(g); clearPreview(); }} />
         ))}
-      </View>
+      </RadioGroup>
       <SectionTitle>{t("coach.experience")}</SectionTitle>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+      <RadioGroup row label={t("coach.experience")}>
         {LEVELS.map((l) => (
-          <Chip key={l} label={t(`coach.experience.${l}` as StringKey)} selected={experience === l} onPress={() => { setExperience(l); clearPreview(); }} />
+          <Chip radio key={l} label={t(`coach.experience.${l}` as StringKey)} selected={experience === l} onPress={() => { setExperience(l); clearPreview(); }} />
         ))}
-      </View>
+      </RadioGroup>
       <SectionTitle>{t("coach.days")}</SectionTitle>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+      <RadioGroup row label={t("coach.days")}>
         {DAYS_OPTIONS.map((d) => (
-          <Chip key={d} label={isolateLtr(String(d))} selected={days === d} onPress={() => { setDays(d); clearPreview(); }} />
+          <Chip radio key={d} label={isolateLtr(String(d))} selected={days === d} onPress={() => { setDays(d); clearPreview(); }} />
         ))}
-      </View>
+      </RadioGroup>
       <SwitchRow label={t("coach.skipLegs")} note={t("coach.skipLegs.note")} value={skipLegs} onChange={(value) => { setSkipLegs(value); clearPreview(); }} />
       <SectionTitle>{t("coach.minutes")}</SectionTitle>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+      <RadioGroup row label={t("coach.minutes")}>
         {MINUTES_OPTIONS.map((m) => (
-          <Chip key={m} label={t("ob.minutesValue", { n: m })} selected={minutes === m} onPress={() => { setMinutes(m); clearPreview(); }} />
+          <Chip radio key={m} label={t("ob.minutesValue", { n: m })} selected={minutes === m} onPress={() => { setMinutes(m); clearPreview(); }} />
         ))}
-      </View>
+      </RadioGroup>
       <SectionTitle>{t("coach.equipment")}</SectionTitle>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
         {GYM_EQUIPMENT.map((eq) => (
@@ -180,17 +225,6 @@ export function ProgramGenerateScreen() {
       />
 
       <Field label={t("coach.avoid")} hint={t("coach.avoid.hint")} value={avoidText} onChangeText={(s) => { setAvoidText(s); clearPreview(); }} />
-      <BigButton label={t("coach.generate")} onPress={() => void build()} />
-
-      {preview ? (
-        <GeneratedProgrammeHero
-          preview={preview}
-          library={library}
-          minutes={minutes}
-          busy={busy}
-          onSave={() => void save()}
-        />
-      ) : null}
     </Screen>
   );
 }

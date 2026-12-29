@@ -244,3 +244,7 @@ The same numeric hierarchy and flat separators extend to the finished-day foreca
 ### Athletic interaction feedback
 
 The row checkmark and primary Log set action share one lightweight iOS haptic after a durable new/updated set write. Unchecking similarly confirms a successful deletion. Failed, ignored or duplicate presses do not play a completion haptic; a later refresh failure does not retract feedback for a write that actually succeeded. Batch-log-and-finish remains quiet until its existing completion feedback. Pressed styling, rest alerts, reduced-motion behavior and Android vibration behavior are unchanged. Device haptic feel remains unverified.
+
+### Athletic onboarding and program review
+
+Full setup uses one segmented, accessible progress indicator instead of two. First-install and existing-user program generation use the same flat preview with the exact generated prescriptions, real set counts and omitted-movement reasons. The form and review are separate views; the review retains a secondary Edit choices action and one primary activation action in the footer (inline when large text requires scrolling). The generator awaits real reads, guards duplicate/stale requests, reports failures beside the primary action, and never writes a program before activation. A failed preferences read is explicitly disclosed rather than silently overwriting user choices. No changes to generator, activation transaction, training calculations, or migrations. Native visual, keyboard and VoiceOver checks remain deferred.

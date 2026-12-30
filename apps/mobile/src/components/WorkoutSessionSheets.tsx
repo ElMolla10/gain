@@ -56,7 +56,7 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
         busy={reorderSaving}
         items={reorderGroups.map(block => ({ id: block.id, name: block.slots.map(slot => namesBySlot.get(slot) ?? slot).join(" + ") }))}
         onCancel={() => setReorderOpen(false)}
-        onDone={(ids) => void commitReorder(ids)}
+        onDone={commitReorder}
       />
       <WorkoutHelp visible={helpOpen} onClose={() => setHelpOpen(false)} />
       <ExerciseOptionsSheet

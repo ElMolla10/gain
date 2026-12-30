@@ -114,3 +114,14 @@ describe("'Remove this day' asks first (data-loss item 8)", () => {
     }
   });
 });
+
+describe("workout settings confirmation", () => {
+  it("commits the exact returned day without reapplying its style preset", () => {
+    const onChange = vi.fn();
+    const tree = nodes(ProgrammeEditorView({ draft, initialSettingsDay: 0, onChange, baseline: null, library: [], daysPerWeek: null, onCreateExercise: async () => "x" }));
+    const settings = tree.find(n => n.type === "WorkoutSettingsModal")!;
+    const edited = { ...draft.days[0]!, trainingStyle: "volume" as const, exercises: draft.days[0]!.exercises.map((e, i) => ({ ...e, sets: i + 4 })) };
+    settings.props.onDone(edited);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...draft, days: [edited, ...draft.days.slice(1)] });
+  });
+});

@@ -391,7 +391,7 @@ export function ArDraftNote() {
 }
 
 /** Whole-number stepper with large − / + buttons. `value` stays readable left-to-right in RTL. */
-export function Stepper(props: { label: string; value: number; onChange: (n: number) => void; min: number; max: number; /** Size of one tap (default 1). */ step?: number }) {
+export function Stepper(props: { label: string; value: number; onChange: (n: number) => void; min: number; max: number; /** Stack the label above count controls on compact or large-text layouts. */ stacked?: boolean; /** Size of one tap (default 1). */ step?: number }) {
   const step = props.step ?? 1;
   const p = usePalette();
   // Long-press auto-repeat (P-9): first repeat after 400 ms, then every 120 ms; stops at min/max, on release and on unmount.
@@ -441,9 +441,9 @@ export function Stepper(props: { label: string; value: number; onChange: (n: num
     </Pressable>
   );
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
+    <View style={{ flexDirection: props.stacked ? "column" : "row", alignItems: props.stacked ? "stretch" : "center", justifyContent: "space-between", gap: space.sm }}>
       <AppText style={{ fontWeight: "600", flexShrink: 1 }}>{props.label}</AppText>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: props.stacked ? "space-between" : "flex-start", gap: space.sm }}>
         {btn("minus", -1, props.value <= props.min)}
         {typing !== null ? (
           <TextInput

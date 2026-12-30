@@ -17,7 +17,7 @@ import { EffectView, ExposureView } from "./ExposureView";
 import { ExercisePicker } from "./ExercisePicker";
 import { ExerciseReorderModal } from "./ExerciseReorderModal";
 import { WorkoutSettingsModal } from "./WorkoutSettingsModal";
-import { applyStyleToExercise, parseTrainingStyle, resolveTrainingStyle, setDayTrainingStyle, setProgrammeTrainingStyle } from "../logic/trainingStyle";
+import { applyStyleToExercise, parseTrainingStyle, resolveTrainingStyle, setProgrammeTrainingStyle } from "../logic/trainingStyle";
 import { MenuSheet } from "./LogParts";
 import { Icon } from "./Icon";
 
@@ -281,9 +281,9 @@ export function ProgrammeEditorView(props: {
         measureOf={measureOf}
         onCancel={() => setSettingsDay(null)}
         onDone={(day) => {
-          const style = parseTrainingStyle(day.trainingStyle);
-          const next = style ? setDayTrainingStyle({ ...d, days: d.days.map((original, i) => i === settingsDay ? { ...day, trainingStyle: style } : original) }, settingsDay, style, measureOf) : { ...d, days: d.days.map((original, i) => i === settingsDay ? day : original) };
-          props.onChange(next);
+          // WorkoutSettingsModal has already applied a selected preset. Commit its
+          // exact draft so custom set counts made after selection are not reset.
+          props.onChange({ ...d, days: d.days.map((original, i) => i === settingsDay ? day : original) });
           setSettingsDay(null);
         }}
       /> : null}

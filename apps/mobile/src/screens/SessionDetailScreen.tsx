@@ -273,9 +273,14 @@ export function SessionDetailScreen() {
     }
   };
   const saveReorder = async (ids: string[]) => {
-    setReorderOpen(false);
-    try { await history.reorderFinishedExercises(sessionId, ids); } catch (e) { diagnostics.record("warn", "reorder finished workout", e); }
+    try {
+      await history.reorderFinishedExercises(sessionId, ids);
+    } catch (e) {
+      diagnostics.record("warn", "reorder finished workout", e);
+      throw e; // The reorder sheet keeps the user's proposed order for retry.
+    }
     await refresh();
+    setReorderOpen(false);
   };
   const saveNote = async () => {
     if (!noteFor) return;
@@ -495,7 +500,7 @@ export function SessionDetailScreen() {
         title={t("history.reorder")}
         items={detail.exercises.map((e) => ({ id: e.exerciseId, name: exerciseLabels(e, lang).primary }))}
         onCancel={() => setReorderOpen(false)}
-        onDone={(ids) => void saveReorder(ids)}
+        onDone={saveReorder}
       />
       <ExercisePicker
         visible={pickerOpen}

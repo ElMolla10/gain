@@ -19,6 +19,7 @@ vi.mock("react-native", () => ({
   },
 }));
 vi.mock("../src/theme", () => ({
+  type: { label: 14, section: 20 },
   space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
   usePalette: () => ({
     card: "#FFFFFF",
@@ -71,7 +72,7 @@ vi.mock("../src/i18n", () => ({
 const strip = (s: string) => s.replace(/[\u2066-\u2069]/g, "");
 
 describe("Page 9: The Decision Ledger & Engine Intelligence", () => {
-  it("renders EngineReasoningCard with advance action and structured sections", () => {
+  it("renders the stored explanation and structured sections without inferring an action", () => {
     const sections: WhySection[] = [
       {
         title: "Verdict",
@@ -102,7 +103,7 @@ describe("Page 9: The Decision Ledger & Engine Intelligence", () => {
     const allTexts = strip(texts(tree).join(" "));
 
     expect(allTexts).toContain("PROGRESSIVE OVERLOAD VERDICT");
-    expect(allTexts).toContain("OVERLOAD ADVANCE");
+    expect(allTexts).not.toContain("OVERLOAD ADVANCE");
     expect(allTexts).toContain("After 100 kg × 5. Increase load. Next rung is 102.5 kg.");
     expect(allTexts).toContain("Target hit 2 sessions in a row cleanly.");
     expect(allTexts).toContain("Experimental progression active.");
@@ -111,7 +112,7 @@ describe("Page 9: The Decision Ledger & Engine Intelligence", () => {
     expect(allTexts).toContain("Equipment & Loading");
   });
 
-  it("renders EngineReasoningCard with deload and consolidate actions", () => {
+  it("renders deload and consolidation sentences without keyword-based verdicts", () => {
     const deloadSections: WhySection[] = [
       {
         title: "Verdict",
@@ -119,7 +120,8 @@ describe("Page 9: The Decision Ledger & Engine Intelligence", () => {
       },
     ];
     const deloadTree = expand(React.createElement(EngineReasoningCard, { sections: deloadSections }));
-    expect(strip(texts(deloadTree).join(" "))).toContain("FATIGUE / RECOVERY");
+    expect(strip(texts(deloadTree).join(" "))).toContain("Lifter fatigued. Decrease load by 10%.");
+    expect(strip(texts(deloadTree).join(" "))).not.toContain("FATIGUE / RECOVERY");
 
     const consolidateSections: WhySection[] = [
       {
@@ -128,7 +130,8 @@ describe("Page 9: The Decision Ledger & Engine Intelligence", () => {
       },
     ];
     const consolidateTree = expand(React.createElement(EngineReasoningCard, { sections: consolidateSections }));
-    expect(strip(texts(consolidateTree).join(" "))).toContain("CONSOLIDATE & REPEAT");
+    expect(strip(texts(consolidateTree).join(" "))).toContain("Consolidate and repeat 80 kg to build volume.");
+    expect(strip(texts(consolidateTree).join(" "))).not.toContain("CONSOLIDATE & REPEAT");
   });
 
   it("renders DecisionCard10x with target, action, and calls onWhy", () => {

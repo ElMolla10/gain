@@ -3,6 +3,8 @@
  * ARABIC IS A DRAFT TRANSLATION (Egyptian-leaning): needs review by Egyptian lifters.
  */
 export const enStop = {
+  "stop.readFailed": "Could not load stopped suggestions.",
+  "stop.saveFailed": "Could not update this suggestion. Try again.",
   "stop.entry": "Things I've stopped suggesting",
   "stop.title": "Stopped suggestions",
   "stop.intro": "When you decline the same kind of jump 3 times on a lift, I stop proposing it. Here is every jump you have declined. Bring one back and I may suggest it again.",
@@ -26,6 +28,8 @@ export const enStop = {
 } as const;
 
 export const arStop: Record<keyof typeof enStop, string> = {
+  "stop.readFailed": "معرفناش نحمّل الاقتراحات الموقوفة.",
+  "stop.saveFailed": "معرفناش نحدّث الاقتراح. جرّب تاني.",
   "stop.entry": "حاجات وقفت أقترحها",
   "stop.title": "اقتراحات موقوفة",
   "stop.intro": "لما ترفض نفس نوع القفزة 3 مرات في تمرين، بوقف أقترحها. هنا كل قفزة رفضتها. رجّع واحدة وممكن أقترحها تاني.",

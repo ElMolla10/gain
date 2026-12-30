@@ -28,7 +28,7 @@ describe("one date format with Western digits (plan 1.2)", () => {
     expect(formatDay(new Date(2025, 8, 16, 12).getTime(), "en", NOW, true)).toBe("16 Sep 2025");
   });
   it("the remaining UI dates use the formatter, never the ISO helper, and are never forced LTR", () => {
-    for (const f of ["components/history/SessionPostMortemHero.tsx", "screens/DecisionLogScreen.tsx", "screens/SyncScreen.tsx", "screens/LiftTrendView.tsx", "components/WeeklyReviewCard.tsx"]) {
+    for (const f of ["components/history/SessionPostMortemHero.tsx", "screens/DecisionLogScreen.tsx", "components/vault/CloudSyncCard.tsx", "screens/LiftTrendView.tsx", "components/WeeklyReviewCard.tsx"]) {
       const src = readFileSync(join(__dirname, "../src", f), "utf8");
       expect(src, f).not.toContain("localDateText");
       expect(src, f).toContain("formatDay(");

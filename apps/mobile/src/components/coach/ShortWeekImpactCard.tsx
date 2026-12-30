@@ -5,13 +5,14 @@ import { useI18n } from "../../i18n";
 import type { StringKey } from "../../i18n/strings";
 import { FLOOR_SESSIONS, FLOOR_SETS, type Cut } from "../../logic/shortWeek";
 import { space, usePalette } from "../../theme";
-import { AppText, BigButton, Card, InlineStatus } from "../../ui";
+import { AppText, BigButton, InlineStatus } from "../../ui";
 
 interface ShortWeekImpactCardProps {
   preview: ShortWeekPreview | null;
   minutes: number | null;
   active: ActiveShortWeek | null;
   nameOf: (id?: string) => string;
+  busy?: boolean;
   onApply: () => Promise<void> | void;
   onUndo: () => Promise<void> | void;
 }
@@ -21,6 +22,7 @@ export function ShortWeekImpactCard({
   minutes,
   active,
   nameOf,
+  busy = false,
   onApply,
   onUndo,
 }: ShortWeekImpactCardProps) {
@@ -43,7 +45,7 @@ export function ShortWeekImpactCard({
     <View style={styles.container}>
       {/* Active Short Week Hero Banner */}
       {active ? (
-        <Card style={styles.activeCard}>
+        <View style={[styles.activeCard, { borderColor: p.border }]} >
           <View style={styles.activeTopRow}>
             <AppText style={[styles.activeKicker, { color: p.muted }]} accessibilityRole="header">
               {t("short.active.title")}
@@ -52,15 +54,19 @@ export function ShortWeekImpactCard({
           <AppText style={[styles.activeText, { color: p.text }]}>
             {t("short.active", { days: active.days })}
           </AppText>
-          <BigButton label={t("short.restore.btn")} variant="secondary" onPress={onUndo} />
-        </Card>
+          {active.cuts.length > 0 ? <View style={{ gap: space.xs }}>
+            <AppText accessibilityRole="header" style={styles.sectionTitle}>{t("short.cuts")}</AppText>
+            {active.cuts.map((c, i) => <AppText key={i} style={{ color: p.muted }}>{cutText(c)}</AppText>)}
+          </View> : null}
+          <BigButton label={t("short.restore.btn")} variant="secondary" disabled={busy} loading={busy} onPress={onUndo} />
+        </View>
       ) : null}
 
       {/* Preview Section */}
-      {preview ? (
+      {preview && !active ? (
         <>
           {/* Kept Rotation Card */}
-          <Card style={styles.card}>
+          <View style={[styles.card, { borderColor: p.border }]}>
             <AppText style={[styles.sectionTitle, { color: p.text }]} accessibilityRole="header">
               {t("short.kept.title")}
             </AppText>
@@ -74,24 +80,11 @@ export function ShortWeekImpactCard({
                     key={i}
                     style={[
                       styles.dayRow,
-                      { backgroundColor: p.card, borderColor: p.border },
+                      { borderColor: p.border },
                     ]}
                   >
-                    <View style={styles.dayInfo}>
-                      <AppText style={[styles.dayName, { color: p.text }]}>{d.name}</AppText>
-                    </View>
-                    <View style={styles.badgesRow}>
-                      <View style={[styles.miniBadge, { backgroundColor: p.card, borderColor: p.border }]}>
-                        <AppText style={[styles.miniBadgeText, { color: p.muted }]}>
-                          {totalSets} sets
-                        </AppText>
-                      </View>
-                      <View style={[styles.miniBadge, { backgroundColor: p.card, borderColor: p.border }]}>
-                        <AppText style={[styles.miniBadgeText, { color: p.muted }]}>
-                          ~{estMin} min
-                        </AppText>
-                      </View>
-                    </View>
+                    <AppText style={[styles.dayName, { color: p.text }]}>{d.name}</AppText>
+                    <AppText style={[styles.miniBadgeText, { color: p.muted }]}>{t("short.dayStats", { sets: totalSets, min: estMin })}</AppText>
                   </View>
                 );
               })}
@@ -113,10 +106,10 @@ export function ShortWeekImpactCard({
             <AppText style={[styles.protectedNote, { color: p.muted }]}>
               {t("short.protected", { sets: FLOOR_SETS, sessions: FLOOR_SESSIONS })}
             </AppText>
-          </Card>
+          </View>
 
           {/* Cuts & Consolidation List */}
-          <Card style={styles.card}>
+          <View style={[styles.card, { borderColor: p.border }]}>
             <AppText style={[styles.sectionTitle, { color: p.text }]} accessibilityRole="header">
               {t("short.cuts")}
             </AppText>
@@ -137,11 +130,11 @@ export function ShortWeekImpactCard({
                 ))}
               </View>
             )}
-          </Card>
+          </View>
 
           {/* Muscle Exposure Shift Matrix */}
           {preview.exposure.length > 0 ? (
-            <Card style={styles.card}>
+            <View style={[styles.card, { borderColor: p.border }]}>
               <AppText style={[styles.sectionTitle, { color: p.text }]} accessibilityRole="header">
                 {t("short.exposure")}
               </AppText>
@@ -149,16 +142,13 @@ export function ShortWeekImpactCard({
                 {preview.exposure.map((c) => {
                   const beforeSets = c.before?.setsPerWeek ?? c.before?.setsPerRotation ?? 0;
                   const afterSets = c.after?.setsPerWeek ?? c.after?.setsPerRotation ?? 0;
-                  const sb = c.before?.sessionsPerWeek ?? 0;
-                  const sa = c.after?.sessionsPerWeek ?? 0;
+                  const sb = c.before?.sessionsPerWeek ?? c.before?.daysPerRotation ?? 0;
+                  const sa = c.after?.sessionsPerWeek ?? c.after?.daysPerRotation ?? 0;
                   return (
                     <View key={c.group} style={[styles.exposureRow, { borderColor: p.border }]}>
-                      <AppText style={[styles.muscleName, { color: p.text }]}>
-                        {t(`muscle.${c.group}` as StringKey)}
-                      </AppText>
                       <AppText style={[styles.exposureData, { color: p.muted }]}>
                         {t("short.exposureLine", {
-                          muscle: "",
+                          muscle: t(`muscle.${c.group}` as StringKey),
                           before: beforeSets,
                           after: afterSets,
                           sb,
@@ -169,12 +159,12 @@ export function ShortWeekImpactCard({
                   );
                 })}
               </View>
-            </Card>
+            </View>
           ) : null}
 
           {/* Apply Button */}
           {!active ? (
-            <BigButton hero label={t("short.apply")} onPress={onApply} />
+            <BigButton hero label={t("short.apply")} disabled={busy} loading={busy} onPress={onApply} />
           ) : null}
         </>
       ) : null}
@@ -187,8 +177,8 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   activeCard: {
-    padding: space.md,
-    borderRadius: 16,
+    paddingVertical: space.md,
+    borderTopWidth: 1,
     gap: space.sm,
   },
   activeTopRow: {
@@ -206,8 +196,8 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   card: {
-    padding: space.md,
-    borderRadius: 16,
+    paddingVertical: space.md,
+    borderTopWidth: 1,
     gap: space.sm,
   },
   sectionTitle: {
@@ -218,31 +208,13 @@ const styles = StyleSheet.create({
     gap: space.xs,
   },
   dayRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: space.md,
+    gap: space.xs,
     paddingVertical: space.sm,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  dayInfo: {
-    flex: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   dayName: {
     fontSize: 14,
     fontWeight: "600",
-  },
-  badgesRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.xs,
-  },
-  miniBadge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
   },
   miniBadgeText: {
     fontSize: 13,
@@ -265,14 +237,8 @@ const styles = StyleSheet.create({
     gap: space.xs,
   },
   exposureRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: space.xs,
-  },
-  muscleName: {
-    fontSize: 14,
-    fontWeight: "600",
+    paddingVertical: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   exposureData: {
     fontSize: 13,

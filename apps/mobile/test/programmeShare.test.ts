@@ -24,4 +24,15 @@ describe("programme share JSON", () => {
     expect(() => parseProgrammeShare("not json")).toThrow(ProgrammeShareError);
     expect(() => parseProgrammeShare(JSON.stringify({ v: 1, kind: "nope", name: "x", days: [] }))).toThrow(ProgrammeShareError);
   });
+  it("rejects malformed nested content and invalid prescriptions before preview or writes", () => {
+    const valid = exportProgrammeShare(draft, library);
+    for (const value of [
+      null,
+      { ...valid, days: [null] },
+      { ...valid, days: [{ name: "A", exercises: [null] }] },
+      { ...valid, days: [{ name: "A", exercises: [{ ...valid.days[0]!.exercises[0], sets: 100 }] }] },
+      { ...valid, days: [{ name: "A", exercises: [{ ...valid.days[0]!.exercises[0], equipment: "unknown" }] }] },
+      { ...valid, days: [{ name: "A", exercises: [valid.days[0]!.exercises[0], valid.days[0]!.exercises[0]] }] },
+    ]) expect(() => parseProgrammeShare(JSON.stringify(value))).toThrow(ProgrammeShareError);
+  });
 });

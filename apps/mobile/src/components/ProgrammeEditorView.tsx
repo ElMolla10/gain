@@ -12,7 +12,7 @@ import {
 } from "../logic/programmeDraft";
 import { rankSimilarExercises, substitutionCandidates } from "../logic/substitutions";
 import { space, type as ty, usePalette } from "../theme";
-import { AppText, BigButton, Card, Chip, Field, IconButton, QuietAction, Stepper } from "../ui";
+import { AppText, BigButton, Chip, Field, IconButton, QuietAction, Stepper } from "../ui";
 import { EffectView, ExposureView } from "./ExposureView";
 import { ExercisePicker } from "./ExercisePicker";
 import { ExerciseReorderModal } from "./ExerciseReorderModal";
@@ -136,7 +136,7 @@ export function ProgrammeEditorView(props: {
   };
 
   return (
-    <View style={{ gap: space.md }}>
+    <View style={{ gap: space.xl }}>
       <Field wrap label={t("prog.name")} value={d.name} onChangeText={(s) => props.onChange(renameProgramme(d, s))} />
       <View style={{ gap: space.sm }}>
         <AppText style={{ fontWeight: "600" }}>{t("prog.style.program")}</AppText>
@@ -146,14 +146,14 @@ export function ProgrammeEditorView(props: {
           <Chip radio label={t("single.style.intensity")} selected={parseTrainingStyle(d.trainingStyle) === "intensity"} onPress={() => props.onChange(setProgrammeTrainingStyle(d, "intensity", measureOf))} />
         </View>
       </View>
-      {d.days.length > 1 ? <BigButton variant="secondary" label={t("prog.workouts.reorder")} onPress={() => setReorderWorkouts(true)} /> : null}
+      {d.days.length > 1 ? <QuietAction icon="drag" label={t("prog.workouts.reorder")} onPress={() => setReorderWorkouts(true)} /> : null}
       {d.days.map((day, di) => (
-        <Card key={di} style={{ gap: space.md }}>
+        <View key={di} style={{ gap: space.md, borderTopWidth: 1, borderColor: p.border, paddingTop: space.lg }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
             <View style={{ flex: 1 }}><Field wrap label={t("prog.day.name")} value={day.name} onChangeText={(s) => props.onChange(renameDay(d, di, s))} /></View>
             <IconButton icon="settings" label={t("prog.workout.settings", { workout: day.name })} onPress={() => setSettingsDay(di)} />
           </View>
-          {day.exercises.length > 1 ? <BigButton variant="secondary" label={t("prog.reorder.button")} onPress={() => setReorderDay(di)} /> : null}
+          {day.exercises.length > 1 ? <QuietAction icon="drag" label={t("prog.reorder.button")} onPress={() => setReorderDay(di)} /> : null}
           {day.exercises.map((e, ei) => (
             <View key={e.exerciseId} style={{ borderTopWidth: 1, borderColor: p.border }}>
               {/* Keep the default view names-only; no sets or settings until tapped. */}
@@ -170,7 +170,7 @@ export function ProgrammeEditorView(props: {
                     flexDirection: "row",
                     alignItems: "center",
                     gap: space.sm,
-                    paddingStart: space.sm,
+                    paddingEnd: space.sm,
                     backgroundColor: pressed ? p.raised : "transparent",
                   })}
                 >
@@ -205,7 +205,7 @@ export function ProgrammeEditorView(props: {
                   <AppText style={{ fontWeight: "600" }}>{t("prog.ex.countIn")}</AppText>
                   <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
                     {(["reps", "time", "distance"] as const).map((m) => (
-                      <Chip key={m} label={t(`prog.ex.count.${m}` as never)} selected={measureOf(e.exerciseId) === m} onPress={() => void props.onSetMeasure!(e.exerciseId, m)} />
+                      <Chip radio key={m} label={t(`prog.ex.count.${m}` as never)} selected={measureOf(e.exerciseId) === m} onPress={() => void props.onSetMeasure!(e.exerciseId, m)} />
                     ))}
                   </View>
                 </View>
@@ -224,8 +224,8 @@ export function ProgrammeEditorView(props: {
                 <View style={{ gap: space.xs }}>
                   <AppText style={{ fontWeight: "600" }}>{t("prog.ex.scheme")}</AppText>
                   <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-                    <Chip label={t("prog.ex.scheme.straight")} selected={!e.topSets} onPress={() => props.onChange(updateExercise(d, di, ei, { topSets: null }))} />
-                    <Chip label={t("prog.ex.scheme.top")} selected={!!e.topSets} onPress={() => props.onChange(updateExercise(d, di, ei, { topSets: e.topSets || 1 }))} />
+                    <Chip radio label={t("prog.ex.scheme.straight")} selected={!e.topSets} onPress={() => props.onChange(updateExercise(d, di, ei, { topSets: null }))} />
+                    <Chip radio label={t("prog.ex.scheme.top")} selected={!!e.topSets} onPress={() => props.onChange(updateExercise(d, di, ei, { topSets: e.topSets || 1 }))} />
                   </View>
                   {e.topSets ? <Stepper label={t("prog.ex.topSets")} value={e.topSets} min={1} max={Math.max(1, e.sets - 1)} onChange={(n) => props.onChange(updateExercise(d, di, ei, { topSets: n }))} /> : null}
                   {/* The scheme you'll get, set by set (P-3): top sets filled, back-offs outlined, from the start edge. */}
@@ -249,12 +249,12 @@ export function ProgrammeEditorView(props: {
                   <AppText style={{ fontWeight: "600" }}>{t("loads.machine.title")}</AppText>
                   <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
                     {(["pin", "plate"] as const).map(kind => (
-                      <Chip key={kind} label={t(`loads.machine.${kind}`)} selected={byId.get(e.exerciseId)?.machineLoadKind === kind} onPress={() => void props.onSetMachineLoadKind!(e.exerciseId, kind)} />
+                      <Chip radio key={kind} label={t(`loads.machine.${kind}`)} selected={byId.get(e.exerciseId)?.machineLoadKind === kind} onPress={() => void props.onSetMachineLoadKind!(e.exerciseId, kind)} />
                     ))}
                   </View>
                   {byId.get(e.exerciseId)?.machineLoadKind === "pin" ? (
                     <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap" }}>
-                      {([2.5, 5] as const).map(step => <Chip key={step} label={t("loads.machine.step", { step })} selected={byId.get(e.exerciseId)?.machinePinStep === step} onPress={() => void props.onSetMachineLoadKind!(e.exerciseId, "pin", step)} />)}
+                      {([2.5, 5] as const).map(step => <Chip radio key={step} label={t("loads.machine.step", { step })} selected={byId.get(e.exerciseId)?.machinePinStep === step} onPress={() => void props.onSetMachineLoadKind!(e.exerciseId, "pin", step)} />)}
                     </View>
                   ) : null}
                   <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("loads.machine.hint")}</AppText>
@@ -266,11 +266,11 @@ export function ProgrammeEditorView(props: {
             </View>
           ))}
           <BigButton variant="secondary" icon="plus" label={t("prog.ex.add")} onPress={() => setPickerDay(di)} />
-          {/* Destructive, so last in the card and ≥24 dp below "Add exercise" (12 card gap + 12); it still asks first (confirmRemoveDay). */}
+          {/* Destructive, so last in the section and ≥24 dp below "Add exercise"; it still asks first (confirmRemoveDay). */}
           <View style={{ marginTop: space.md, alignItems: "flex-start" }}>
             <QuietAction tone="danger" icon="trash" label={t("prog.day.remove")} onPress={() => confirmRemoveDay(di)} />
           </View>
-        </Card>
+        </View>
       ))}
       <BigButton variant="secondary" icon="plus" label={t("prog.day.add")} onPress={() => props.onChange(addDay(d, t("prog.day.default", { n: d.days.length + 1 }).replace(/[\u2066\u2069]/g, "")))} />
       {before && props.baseline ? <EffectView before={before} after={after} beforeDraft={props.baseline} afterDraft={d} nameOf={nameOf} /> : <ExposureView rows={after} />}

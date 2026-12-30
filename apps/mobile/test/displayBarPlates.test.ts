@@ -8,7 +8,7 @@ import { displayBarPlates } from "../src/logic/plateText";
 const plain = (s: string) => s.replace(/[\u2066-\u2069]/g, "").replace(/\u00A0/g, " ");
 const tt = (lang: "en" | "ar") => (k: "plates.each" | "plates.nearest" | "plates.bar", p?: Record<string, string | number>) => translate(lang, k, p);
 
-describe("Goals hero / post-mortem plates: kg loads on the kg-based bar, shown in the lifter's unit (batch item 25)", () => {
+describe("Plate formatting uses kg-based bars and the lifter’s unit; goal/history summaries avoid invented inventory", () => {
   it("100 kg in kg: 40 kg per side as 25 kg + 15 kg", () => {
     const r = displayBarPlates(100, "kg", "en", tt("en"));
     expect(r.perSide).toEqual([25, 15]);
@@ -31,16 +31,13 @@ describe("Goals hero / post-mortem plates: kg loads on the kg-based bar, shown i
     expect(displayBarPlates(null, "lb", "ar", tt("ar"))).toEqual({ perSide: [], text: ar["plates.bar"] });
   });
 
-  it("no pound plate list left in the two cards; too_thin badge is the pace.status string", () => {
-    for (const f of ["goals/GoalHeroIronCard.tsx"]) {
-      const src = readFileSync(join(__dirname, "../src/components", f), "utf8");
-      expect(src).not.toContain("[45, 35, 25, 10, 5, 2.5]");
-      expect(src).toContain("displayBarPlates(");
-    }
+  it("goal and history summaries do not imply a plate inventory they cannot know", () => {
     const history = readFileSync(join(__dirname, "../src/components/history/SessionPostMortemHero.tsx"), "utf8");
-    expect(history).not.toContain("BarArt"); // history cannot know the actual historical plate inventory
+    expect(history).not.toContain("BarArt");
     const card = readFileSync(join(__dirname, "../src/components/goals/GoalHeroIronCard.tsx"), "utf8");
-    expect(card).toMatch(/paceStatus === "too_thin"\s*\?\s*t\("pace.status.too_thin"\)/);
+    expect(card).not.toContain("BarArt");
+    expect(card).not.toContain("displayBarPlates(");
+    expect(card).toContain('t(`pace.status.${paceStatus}`)');
     expect(en["pace.status.too_thin"]).toBe("not enough data yet");
   });
 });

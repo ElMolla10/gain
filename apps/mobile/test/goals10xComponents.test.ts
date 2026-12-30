@@ -97,6 +97,16 @@ describe("Page 6: Goals & Lift Trend 10x Components", () => {
       expect(nodes(tree).find(n => n.props.accessibilityRole === "progressbar")?.props.accessibilityValue.now).toBe(86);
     });
 
+    it("shows insufficient history without current strength or a fake progress bar", () => {
+      const tree = expand(React.createElement(GoalHeroIronCard, {
+        exerciseName: "Machine Press", currentE1rm: null, targetE1rm: 60,
+        unit: "kg", paceStatus: "too_thin",
+      }));
+      expect(strip(texts(tree).join(" "))).toContain("pace.status.too_thin");
+      expect(strip(texts(tree).join(" "))).not.toContain("goals.hero.current");
+      expect(nodes(tree).some(n => n.props.accessibilityRole === "progressbar")).toBe(false);
+    });
+
     it("displays milestone reached message when target load is met or exceeded", () => {
       const tree = expand(
         React.createElement(GoalHeroIronCard, {

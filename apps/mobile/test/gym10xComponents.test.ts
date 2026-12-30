@@ -7,6 +7,7 @@ vi.mock("react", async (orig) => (await import("./achievementRender")).mockReact
 
 vi.mock("react-native", () => ({
   View: "View",
+  useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   Alert: { alert: vi.fn() },
@@ -58,6 +59,8 @@ vi.mock("../src/theme", () => ({
 
 vi.mock("../src/ui", () => ({
   AppText: (props: any) => React.createElement("AppText", props, props.children),
+  Chip: (props: any) => React.createElement("Chip", props),
+  Notice: (props: any) => React.createElement("Notice", props, props.children),
   Card: (props: any) => React.createElement("Card", props, props.children),
   BigButton: (props: any) => React.createElement("BigButton", props),
   Field: (props: any) => React.createElement("Field", props),

@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { useI18n } from "../../i18n";
 import { space, usePalette } from "../../theme";
-import { AppText, BigButton, Card } from "../../ui";
+import { AppText, BigButton } from "../../ui";
 import { SwitchRow } from "../SettingsRows";
 
 interface PrivacyPledgeCardProps {
@@ -28,9 +28,8 @@ export function PrivacyPledgeCard({
   return (
     <View style={styles.container}>
       {/* Zero Surveillance Pledge Hero */}
-      <Card style={styles.pledgeCard}>
+      <View style={[styles.pledgeCard, { borderColor: p.border }]}>
         <View style={styles.topRow}>
-          <AppText style={styles.shieldIcon}>🛡️</AppText>
           <AppText style={[styles.kicker, { color: p.muted }]} accessibilityRole="header">
             {t("privacy.pledge.hero")}
           </AppText>
@@ -67,7 +66,7 @@ export function PrivacyPledgeCard({
             onPress={onOpenDiagnostics}
           /> : null}
         </View>
-      </Card>
+      </View>
     </View>
   );
 }
@@ -77,8 +76,8 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   pledgeCard: {
-    padding: space.lg,
-    borderRadius: 16,
+    paddingVertical: space.md,
+    borderBottomWidth: 1,
     gap: space.md,
   },
   topRow: {
@@ -86,14 +85,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.xs,
   },
-  shieldIcon: {
-    fontSize: 16,
-  },
   kicker: {
-    fontSize: 13,
+    fontSize: 20,
     fontWeight: "700",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
+
   },
   pledgeBody: {
     fontSize: 14,

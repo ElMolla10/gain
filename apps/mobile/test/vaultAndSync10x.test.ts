@@ -46,8 +46,8 @@ vi.mock("../src/i18n", () => ({
     fmt: (n: number) => String(n),
     t: (k: string, p?: Record<string, string | number>) => {
       if (k === "vault.hero.title") return "LOCAL DATA VAULT";
-      if (k === "vault.sync.active") return "ENCRYPTED SYNC ACTIVE";
-      if (k === "vault.sync.offline") return "LOCAL-ONLY VAULT";
+      if (k === "vault.sync.active") return "Sync on";
+      if (k === "vault.sync.offline") return "Sync off";
       if (k === "vault.import.staged") return "STAGED IMPORT FILE";
       if (k === "vault.label.workouts") return "Workouts";
       if (k === "vault.label.sets") return "Sets";
@@ -142,7 +142,7 @@ describe("Page 11: The Vault Importer & Cloud Sync", () => {
         onShowDetails,
       })
     );
-    expect(strip(texts(offTree).join(" "))).toContain("LOCAL-ONLY VAULT");
+    expect(strip(texts(offTree).join(" "))).toContain("Sync off");
     expect(strip(texts(offTree).join(" "))).toContain("Turn on Sync");
 
     // Active state
@@ -156,7 +156,7 @@ describe("Page 11: The Vault Importer & Cloud Sync", () => {
       })
     );
     const onTexts = strip(texts(onTree).join(" "));
-    expect(onTexts).toContain("ENCRYPTED SYNC ACTIVE");
+    expect(onTexts).toContain("Sync on");
     expect(onTexts).not.toContain("Recovery Code");
     expect(onTexts).toContain("Sync Now");
     expect(onTexts).toContain("Sync Details");

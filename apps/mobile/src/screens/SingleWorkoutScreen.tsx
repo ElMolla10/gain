@@ -1,8 +1,8 @@
 import { estimateStartingLoad, findSpec } from "@gain/engine";
 import { topTrustedSet } from "../logic/lastTop";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import React, { useCallback, useLayoutEffect, useState } from "react";
-import { View } from "react-native";
+import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useWindowDimensions, View } from "react-native";
 import { useServices } from "../AppContext";
 import { ExercisePicker } from "../components/ExercisePicker";
 import type { LibraryExercise } from "../db/programmeRepo";
@@ -10,6 +10,7 @@ import { useI18n } from "../i18n";
 import { exerciseLabels, formatLoad, isolateLtr, NBSP } from "../i18n/format";
 import type { StringKey } from "../i18n/strings";
 import { EN_DASH } from "../logic/bidiText";
+import { footerMode } from "../logic/onboardingLayout";
 import { comebackLoad } from "../logic/returnToTraining";
 import {
   applyStyleToPlan,
@@ -26,7 +27,7 @@ import {
 } from "../logic/singleWorkout";
 import type { LibraryGroup } from "../db/library/types";
 import { space, type as ty, usePalette } from "../theme";
-import { AppText, BigButton, Card, Chip, Notice, QuietAction, Screen, SectionTitle } from "../ui";
+import { AppText, BigButton, Chip, ErrorState, LoadingState, Notice, QuietAction, Screen, SectionTitle } from "../ui";
 
 type Nav = {
   navigate: (name: "Workout" | "Tabs", params?: { dayId?: string; screen?: string }) => void;
@@ -48,6 +49,7 @@ export function SingleWorkoutScreen() {
   const { t, lang, unit } = useI18n();
   const p = usePalette();
   const nav = useNavigation<Nav>();
+  const { fontScale } = useWindowDimensions();
 
   const [library, setLibrary] = useState<LibraryExercise[]>([]);
   const [muscles, setMuscles] = useState<LibraryGroup[]>([]);
@@ -56,43 +58,73 @@ export function SingleWorkoutScreen() {
   const [include, setInclude] = useState<string[]>([]);
   const [exclude, setExclude] = useState<string[]>([]);
   const [pick, setPick] = useState<"include" | "exclude" | null>(null);
-  const [plan, setPlan] = useState<SingleWorkoutPlan | null>(null);
-  const [preview, setPreview] = useState<PreviewRow[]>([]);
-  const [variant, setVariant] = useState(0);
+  const [review, setReview] = useState<{ plan: SingleWorkoutPlan; rows: PreviewRow[]; variant: number } | null>(null);
+  const plan = review?.plan ?? null;
   const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"build" | "style" | "start" | "save" | null>(null);
+  const operation = useRef(false);
   const [openDayId, setOpenDayId] = useState<string | null>(null);
-  const [gymReady, setGymReady] = useState(true);
+  const [gymReady, setGymReady] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const readVersion = useRef(0);
+  const focused = useRef(false);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  const saved = useRef(false);
 
   const load = useCallback(async () => {
-    const [lib, gymId, open] = await Promise.all([programmes.listExercises(), repos.getActiveGymId(), workout.getOpenSession()]);
-    setLibrary(lib);
-    setGymReady(!!gymId);
-    setOpenDayId(open?.dayId ?? null);
+    const version = ++readVersion.current;
+    setReady(false);
+    setReadFailed(false);
+    try {
+      const [lib, gymId, open] = await Promise.all([programmes.listExercises(), repos.getActiveGymId(), workout.getOpenSession()]);
+      if (version !== readVersion.current) return;
+      setLibrary(lib);
+      setGymReady(!!gymId);
+      setOpenDayId(open?.dayId ?? null);
+      setReady(true);
+    } catch {
+      if (version === readVersion.current) setReadFailed(true);
+    }
   }, [programmes, repos, workout]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
-  );
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    void load();
+    return () => { focused.current = false; readVersion.current++; };
+  }, [load]));
+
+  const begin = useCallback((kind: NonNullable<typeof busy>) => {
+    if (operation.current) return false;
+    operation.current = true;
+    setBusy(kind);
+    setMessage(null);
+    return true;
+  }, []);
+  const end = useCallback(() => {
+    operation.current = false;
+    setBusy(null);
+  }, []);
+  const resetSaved = useCallback(() => {
+    saved.current = false;
+    setSavedNote(null);
+  }, []);
 
   const buildPreview = useCallback(
-    async (next: SingleWorkoutPlan) => {
-      const gymId = await repos.getActiveGymId();
-      if (!gymId) {
-        setPreview(next.exercises.map((rx) => ({ exerciseId: rx.exerciseId, name: rx.exerciseId, sets: previewSets(rx.sets, next.tired), repMin: rx.repMin, repMax: rx.repMax, load: null })));
-        return;
+    async (next: SingleWorkoutPlan, exercises: LibraryExercise[], gym: Awaited<ReturnType<typeof repos.loadGymFingerprint>> | null): Promise<PreviewRow[]> => {
+      const nameOf = (id: string) => {
+        const ex = exercises.find(e => e.id === id);
+        return ex ? exerciseLabels(ex, lang).primary : id;
+      };
+      if (!gym) {
+        return next.exercises.map((rx) => ({ exerciseId: rx.exerciseId, name: nameOf(rx.exerciseId), sets: previewSets(rx.sets, next.tired), repMin: rx.repMin, repMax: rx.repMax, load: null }));
       }
-      const gym = await repos.loadGymFingerprint(gymId);
       const bwRaw = await repos.getSetting("bodyweight_kg");
       const bw = bwRaw ? Number(bwRaw) : NaN;
       const rows: PreviewRow[] = [];
       for (const rx of next.exercises) {
         const ad = await repos.adHocDayExercise(rx.exerciseId);
-        const lib = library.find((e) => e.id === rx.exerciseId);
-        const name = lib ? exerciseLabels(lib, lang).primary : rx.exerciseId;
+        const name = nameOf(rx.exerciseId);
         if (!ad) {
           rows.push({ exerciseId: rx.exerciseId, name, sets: previewSets(rx.sets, next.tired), repMin: rx.repMin, repMax: rx.repMax, load: null });
           continue;
@@ -145,9 +177,9 @@ export function SingleWorkoutScreen() {
         if (next.tired) load = comebackLoad(load, ad.loadSpec ?? findSpec(gym, ad.equipment), ad.setup, 1);
         rows.push({ exerciseId: rx.exerciseId, name, sets: previewSets(rx.sets, next.tired), repMin: rx.repMin, repMax: rx.repMax, load });
       }
-      setPreview(rows);
+      return rows;
     },
-    [library, lang, repos, workout],
+    [lang, repos, workout],
   );
 
   const recentGroups = useCallback(async () => {
@@ -169,80 +201,99 @@ export function SingleWorkoutScreen() {
 
   const runGenerate = useCallback(
     async (mode: SingleWorkoutMode, nextVariant: number) => {
-      setMessage(null);
+      if (!ready || operation.current || pick !== null) return;
       if (mode === "guided" && (muscles.length === 0 || style === null || tired === null)) {
         setMessage(t("single.needAnswers"));
         return;
       }
-      const gymId = await repos.getActiveGymId();
-      const gym = gymId ? await repos.loadGymFingerprint(gymId) : null;
-      const lib = library.length ? library : await programmes.listExercises();
-      if (!library.length) setLibrary(lib);
-      const recent = mode === "random" ? await recentGroups() : [];
-      const got = generateSingleWorkout({
-        mode,
-        muscles,
-        style: style ?? "volume",
-        tired: mode === "guided" ? !!tired : false,
-        include,
-        exclude,
-        library: lib,
-        gymEquipment: gym?.loads.map((l) => l.equipment) ?? [],
-        recentGroups: recent,
-        variant: nextVariant,
-      });
-      if (!got) {
-        setPlan(null);
-        setPreview([]);
-        setMessage(t("single.none"));
-        return;
+      if (!begin("build")) return;
+      try {
+        const [gymId, lib] = await Promise.all([repos.getActiveGymId(), programmes.listExercises()]);
+        const gym = gymId ? await repos.loadGymFingerprint(gymId) : null;
+        const recent = mode === "random" ? await recentGroups() : [];
+        const got = generateSingleWorkout({
+          mode, muscles, style: style ?? "volume", tired: mode === "guided" ? !!tired : false,
+          include, exclude, library: lib, gymEquipment: gym?.loads.map(l => l.equipment) ?? [],
+          recentGroups: recent, variant: nextVariant,
+        });
+        setGymReady(!!gymId);
+        if (!got) {
+          setMessage(t("single.none"));
+          return;
+        }
+        const rows = await buildPreview(got, lib, gym);
+        setLibrary(lib);
+        setReview({ plan: got, rows, variant: nextVariant });
+        resetSaved();
+      } catch {
+        setMessage(t("single.buildFailed"));
+      } finally {
+        end();
       }
-      setPlan(got);
-      setVariant(nextVariant);
-      setSavedNote(null);
-      await buildPreview(got);
     },
-    [muscles, style, tired, include, exclude, library, programmes, repos, recentGroups, buildPreview, t],
+    [ready, pick, muscles, style, tired, include, exclude, programmes, repos, recentGroups, buildPreview, begin, end, resetSaved, t],
   );
 
   useLayoutEffect(() => {
     nav.setOptions({
       title: t("single.title"),
-      headerRight: () => <QuietAction label={t("single.random")} onPress={() => void runGenerate("random", 0)} />,
+      headerRight: () => ready && !busy && !review && pick === null
+        ? <QuietAction label={t("single.random")} onPress={() => void runGenerate("random", 0)} />
+        : null,
     });
-  }, [nav, t, runGenerate]);
+  }, [nav, t, runGenerate, ready, busy, review, pick]);
+
+  function editChoices() {
+    if (operation.current) return;
+    setReview(null);
+    resetSaved();
+    setMessage(null);
+  }
 
   function toggleMuscle(g: LibraryGroup) {
-    setMuscles((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
-    setPlan(null);
-    setSavedNote(null);
+    if (operation.current) return;
+    setMuscles(cur => cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g]);
   }
 
   async function applyPreviewStyle(next: "intensity" | "volume") {
-    if (!plan) return;
-    const updated = applyStyleToPlan(plan, next);
-    setPlan(updated);
-    setStyle(next);
-    setSavedNote(null);
-    await buildPreview(updated);
+    if (!review || chosenStyleOfPlan(review.plan) === next || !begin("style")) return;
+    try {
+      const updated = applyStyleToPlan(review.plan, next);
+      const gymId = await repos.getActiveGymId();
+      const gym = gymId ? await repos.loadGymFingerprint(gymId) : null;
+      const rows = await buildPreview(updated, library, gym);
+      setGymReady(!!gymId);
+      setReview({ ...review, plan: updated, rows });
+      setStyle(next);
+      resetSaved();
+    } catch {
+      setMessage(t("single.buildFailed"));
+    } finally {
+      end();
+    }
   }
 
   async function start() {
-    if (!plan || busy) return;
-    setBusy(true);
-    setMessage(null);
+    if (!plan || !ready || !begin("start")) return;
     try {
+      const open = await workout.getOpenSession();
+      if (open) {
+        setOpenDayId(open.dayId);
+        if (focused.current) nav.navigate("Workout", { dayId: open.dayId });
+        return;
+      }
       const gymId = await repos.getActiveGymId();
       if (!gymId) {
+        setGymReady(false);
         setMessage(t("single.noGym"));
         return;
       }
       const started = await workout.startSingleWorkout(gymId, plan);
-      nav.navigate("Workout", { dayId: started.dayId });
+      if (focused.current) nav.navigate("Workout", { dayId: started.dayId });
     } catch {
       setMessage(t("single.startFailed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -262,121 +313,129 @@ export function SingleWorkoutScreen() {
   }
 
   async function saveForLater() {
-    if (!plan || busy) return;
-    setBusy(true);
-    setMessage(null);
+    if (!plan || saved.current || !begin("save")) return;
     try {
       await savedOneOffs.save(plan, defaultName(plan), t("single.oneOffs"));
+      saved.current = true;
       setSavedNote(t("single.saved", { folder: t("single.oneOffs") }));
     } catch {
       setMessage(t("single.saveFailed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
-  const namesOf = (ids: string[]) =>
-    ids
-      .map((id) => {
-        const ex = library.find((e) => e.id === id);
-        return ex ? exerciseLabels(ex, lang).primary : id;
-      })
-      .join(" · ");
+  if (readFailed) return <ErrorState title={t("single.readFailed")} retryLabel={t("data.retry")} onRetry={() => void load()} />;
+  if (!ready) return <LoadingState />;
+
+  const blocked = busy !== null;
+  const footer = (label: string, action: () => void, kind: typeof busy, disabled = false) => (
+    <View style={{ gap: space.sm }}>
+      {message ? <Notice kind="error">{message}</Notice> : null}
+      <BigButton hero label={label} loading={busy === kind} disabled={blocked || disabled} onPress={action} />
+    </View>
+  );
+
+  const nameOf = (id: string) => {
+    const ex = library.find(e => e.id === id);
+    return ex ? exerciseLabels(ex, lang).primary : id;
+  };
+
+  if (review && plan) return (
+    <Screen key="review" footerInline={footerMode(fontScale) === "inline"} footer={footer(openDayId ? t("today.resume") : t("single.start"), () => void start(), "start", !gymReady && !openDayId)}>
+      {openDayId ? <Notice kind="warn">{t("single.openWorkout")}</Notice> : null}
+      {!gymReady ? <Notice kind="warn">{t("single.noGym")}</Notice> : null}
+      <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>
+        {plan.mode === "crazy" ? t("single.preview.crazy") : plan.mode === "random" ? t("single.preview.random") : t("single.preview")}
+      </AppText>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.lg }}>
+        <View>
+          <AppText style={{ fontSize: ty.section, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{review.rows.length}</AppText>
+          <AppText style={{ color: p.muted }}>{t("single.exerciseTotal")}</AppText>
+        </View>
+        <View>
+          <AppText style={{ fontSize: ty.section, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{review.rows.reduce((sum, row) => sum + row.sets, 0)}</AppText>
+          <AppText style={{ color: p.muted }}>{t("single.setTotal")}</AppText>
+        </View>
+      </View>
+      {plan.tired ? <AppText style={{ color: p.muted }}>{t("single.preview.tired")}</AppText> : null}
+      <SectionTitle>{t("single.workoutSettings")}</SectionTitle>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+        <Chip radio label={t("single.style.volume")} selected={chosenStyleOfPlan(plan) === "volume"} disabled={blocked} onPress={() => void applyPreviewStyle("volume")} />
+        <Chip radio label={t("single.style.intensity")} selected={chosenStyleOfPlan(plan) === "intensity"} disabled={blocked} onPress={() => void applyPreviewStyle("intensity")} />
+      </View>
+      {busy === "style" || busy === "build" ? <AppText style={{ color: p.muted }} accessibilityLiveRegion="polite">{t("single.building")}</AppText> : null}
+      <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("single.loadHint")}</AppText>
+      <View>
+        {review.rows.map(row => (
+          <View key={row.exerciseId} style={{ gap: space.xs, paddingVertical: space.md, borderTopWidth: 1, borderColor: p.border }}>
+            <AppText style={{ fontWeight: "600" }}>{row.name}</AppText>
+            <AppText style={{ color: p.muted, fontSize: ty.label, fontVariant: ["tabular-nums"] }}>
+              {isolateLtr(`${row.sets}${NBSP}×${NBSP}${row.repMin}${EN_DASH}${row.repMax}`)}
+              {row.load !== null ? ` · ${formatLoad(row.load, lang, unit)}` : ""}
+            </AppText>
+          </View>
+        ))}
+      </View>
+      {savedNote ? <Notice kind="info">{savedNote}</Notice> : null}
+      <BigButton variant="secondary" label={t("single.save")} loading={busy === "save"} disabled={blocked || !!savedNote} onPress={() => void saveForLater()} />
+      <BigButton variant="secondary" label={t("single.again")} loading={busy === "build"} disabled={blocked} onPress={() => void runGenerate(plan.mode, review.variant + 1)} />
+      <BigButton variant="secondary" label={t("coach.editChoices")} disabled={blocked} onPress={editChoices} />
+    </Screen>
+  );
 
   return (
-    <Screen
-      footer={
-        plan ? (
-          <>
-            <BigButton hero label={t("single.start")} disabled={busy || !gymReady} onPress={() => void start()} />
-            <BigButton variant="secondary" label={t("single.save")} disabled={busy} onPress={() => void saveForLater()} />
-            <BigButton variant="secondary" label={t("single.again")} disabled={busy} onPress={() => void runGenerate(plan.mode, variant + 1)} />
-          </>
-        ) : undefined
-      }
-    >
-      {/* Random sits at the trailing edge of this row: top right in English, top left in Arabic. */}
+    <Screen key="choices" footerInline={footerMode(fontScale) === "inline"} footer={footer(t("single.build"), () => void runGenerate("guided", 0), "build")}>
       <View testID="single-workout-random-row" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
         <AppText style={{ color: p.muted, flex: 1 }}>{t("single.note")}</AppText>
-        <QuietAction label={t("single.random")} onPress={() => void runGenerate("random", 0)} />
+        {!blocked ? <QuietAction label={t("single.random")} onPress={() => void runGenerate("random", 0)} /> : null}
       </View>
       {openDayId ? <Notice kind="warn">{t("single.openWorkout")}</Notice> : null}
       {!gymReady ? <Notice kind="warn">{t("single.noGym")}</Notice> : null}
-      {message ? <Notice kind="error">{message}</Notice> : null}
-      {savedNote ? <Notice kind="info">{savedNote}</Notice> : null}
-
-      <BigButton variant="secondary" label={t("single.crazy")} onPress={() => void runGenerate("crazy", 0)} />
+      <BigButton variant="secondary" label={t("single.crazy")} disabled={blocked} onPress={() => void runGenerate("crazy", 0)} />
       <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("single.crazy.note")}</AppText>
 
       <SectionTitle>{t("single.q.muscles")}</SectionTitle>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-        {SINGLE_MUSCLES.map((g) => (
-          <Chip key={g} label={t(`group.${g}` as StringKey)} selected={muscles.includes(g)} onPress={() => toggleMuscle(g)} />
+        {SINGLE_MUSCLES.map(g => (
+          <Chip key={g} label={t(`group.${g}` as StringKey)} selected={muscles.includes(g)} disabled={blocked} onPress={() => toggleMuscle(g)} />
         ))}
       </View>
-
       <SectionTitle>{t("single.q.style")}</SectionTitle>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-        <Chip radio label={t("single.style.intensity")} selected={style === "intensity"} onPress={() => { setStyle("intensity"); setPlan(null); setSavedNote(null); }} />
-        <Chip radio label={t("single.style.volume")} selected={style === "volume"} onPress={() => { setStyle("volume"); setPlan(null); setSavedNote(null); }} />
+        {(["intensity", "volume"] as const).map(value => <Chip key={value} radio label={t(`single.style.${value}`)} selected={style === value} disabled={blocked} onPress={() => { if (!operation.current) setStyle(value); }} />)}
       </View>
-
       <SectionTitle>{t("single.q.tired")}</SectionTitle>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-        <Chip radio label={t("single.tired.yes")} selected={tired === true} onPress={() => { setTired(true); setPlan(null); setSavedNote(null); }} />
-        <Chip radio label={t("single.tired.no")} selected={tired === false} onPress={() => { setTired(false); setPlan(null); setSavedNote(null); }} />
+        <Chip radio label={t("single.tired.yes")} selected={tired === true} disabled={blocked} onPress={() => { if (!operation.current) setTired(true); }} />
+        <Chip radio label={t("single.tired.no")} selected={tired === false} disabled={blocked} onPress={() => { if (!operation.current) setTired(false); }} />
       </View>
-
       <SectionTitle>{t("single.q.likes")}</SectionTitle>
       <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("single.q.likes.note")}</AppText>
-      <QuietAction label={t("single.include")} onPress={() => setPick("include")} />
-      {include.length ? <AppText>{namesOf(include)}</AppText> : null}
-      <QuietAction label={t("single.exclude")} onPress={() => setPick("exclude")} />
-      {exclude.length ? <AppText>{namesOf(exclude)}</AppText> : null}
-
-      {openDayId ? (
-        <BigButton variant="secondary" label={t("today.resume")} onPress={() => nav.navigate("Workout", { dayId: openDayId })} />
-      ) : (
-        <BigButton label={t("single.build")} onPress={() => void runGenerate("guided", 0)} />
-      )}
-
-      {plan ? (
-        <Card>
-          <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>
-            {plan.mode === "crazy" ? t("single.preview.crazy") : plan.mode === "random" ? t("single.preview.random") : t("single.preview")}
-          </AppText>
-          {plan.tired ? <AppText style={{ color: p.muted }}>{t("single.preview.tired")}</AppText> : null}
-          <AppText style={{ fontWeight: "600", paddingTop: space.sm }}>{t("single.workoutSettings")}</AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingTop: space.sm }}>
-            <Chip radio label={t("single.style.volume")} selected={chosenStyleOfPlan(plan) === "volume"} onPress={() => void applyPreviewStyle("volume")} />
-            <Chip radio label={t("single.style.intensity")} selected={chosenStyleOfPlan(plan) === "intensity"} onPress={() => void applyPreviewStyle("intensity")} />
-          </View>
-          {preview.map((row) => (
-            <View key={row.exerciseId} style={{ gap: 2, paddingTop: space.sm, borderTopWidth: 1, borderColor: p.border }}>
-              <AppText style={{ fontWeight: "600" }}>{row.name}</AppText>
-              <AppText style={{ color: p.muted, fontSize: ty.label, fontVariant: ["tabular-nums"] }}>
-                {isolateLtr(`${row.sets}${NBSP}×${NBSP}${row.repMin}${EN_DASH}${row.repMax}`)}
-                {row.load !== null ? ` · ${formatLoad(row.load, lang, unit)}` : ""}
-              </AppText>
-            </View>
-          ))}
-        </Card>
-      ) : null}
+      <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("single.removeHint")}</AppText>
+      <BigButton variant="secondary" label={t("single.include")} disabled={blocked} onPress={() => { if (!operation.current) setPick("include"); }} />
+      {include.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{include.map(id => <Chip key={id} label={nameOf(id)} selected disabled={blocked} onPress={() => { if (!operation.current) setInclude(cur => cur.filter(x => x !== id)); }} />)}</View> : null}
+      <BigButton variant="secondary" label={t("single.exclude")} disabled={blocked} onPress={() => { if (!operation.current) setPick("exclude"); }} />
+      {exclude.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{exclude.map(id => <Chip key={id} label={nameOf(id)} selected disabled={blocked} onPress={() => { if (!operation.current) setExclude(cur => cur.filter(x => x !== id)); }} />)}</View> : null}
+      {openDayId ? <BigButton variant="secondary" label={t("today.resume")} disabled={blocked} onPress={() => { if (!operation.current) nav.navigate("Workout", { dayId: openDayId }); }} /> : null}
 
       <ExercisePicker
         visible={pick !== null}
         exercises={library}
-        exclude={pick === "include" ? include : exclude}
+        exclude={[...include, ...exclude]}
         title={pick === "exclude" ? t("single.exclude") : t("single.include")}
         onClose={() => setPick(null)}
         onPick={(id) => {
-          if (pick === "include") setInclude((cur) => (cur.includes(id) ? cur : [...cur, id]));
-          if (pick === "exclude") setExclude((cur) => (cur.includes(id) ? cur : [...cur, id]));
+          if (pick === "include") setInclude(cur => cur.includes(id) ? cur : [...cur, id]);
+          if (pick === "exclude") setExclude(cur => cur.includes(id) ? cur : [...cur, id]);
           setPick(null);
-          setPlan(null);
-          setSavedNote(null);
         }}
-        onCreate={async (input) => programmes.createExercise(input)}
+        onCreate={async input => {
+          const id = await programmes.createExercise(input);
+          try { setLibrary(await programmes.listExercises()); }
+          catch { setMessage(t("single.readFailed")); }
+          return id;
+        }}
       />
     </Screen>
   );

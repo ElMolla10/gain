@@ -1,13 +1,13 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { useServices } from "../AppContext";
-import { DraftInvalid, SessionInProgress, type ProgrammeInfo } from "../db/programmeRepo";
+import { DraftInvalid, SessionInProgress, type LibraryExercise, type ProgrammeInfo } from "../db/programmeRepo";
 import { CurrentSplitDelete, SplitWorkoutOpen, type SplitLibrary } from "../db/splitLibraryRepo";
 import type { SavedOneOff } from "../db/savedOneOffRepo";
 import { useI18n } from "../i18n";
-import { isolateParam } from "../i18n/format";
+import { exerciseLabels, isolateLtr, isolateParam } from "../i18n/format";
 import { ceilingForName } from "../logic/ceilings";
 import { GYM_EQUIPMENT } from "../logic/gymInput";
 import { markGoalLift } from "../logic/onboarding";
@@ -17,8 +17,8 @@ import { TemplateBrowser } from "../components/TemplateBrowser";
 import { instantiateTemplate, type Template } from "../logic/templates";
 import { useSheetAction } from "../hooks/useSheetAction";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
-import { AppText, ArDraftNote, BigButton, Card, Chip, Field, IconButton, QuietAction, LoadingState, Notice, RadioRow, Screen, SectionTitle, Sheet } from "../ui";
-import { chosenStyleOfPlan, type TrainingStyle } from "../logic/singleWorkout";
+import { AppText, ArDraftNote, BigButton, Chip, ErrorState, Field, IconButton, QuietAction, LoadingState, Notice, RadioRow, Screen, SectionTitle, Sheet } from "../ui";
+import { chosenStyleOfPlan, previewSets, type TrainingStyle } from "../logic/singleWorkout";
 
 type NameSheet = { kind: "newFolder" } | { kind: "renameFolder"; id: string; name: string } | { kind: "renameSplit"; id: string; name: string } | { kind: "renameOneOff"; id: string; name: string };
 type MenuRow = { icon: "edit" | "layers" | "trash" | "plus"; label: string; onPress: () => void; danger?: boolean; selected?: boolean };
@@ -51,6 +51,13 @@ export function ProgrammeSwitchScreen() {
   const { t, lang } = useI18n();
   const p = usePalette();
   const nav = useNavigation<{ goBack: () => void; navigate: (n: "ProgrammeEdit" | "ProgramGenerate" | "Workout" | "OneOffEdit", params?: { programmeId?: string; saveToLibrary?: boolean; dayId?: string; oneOffId?: string }) => void }>();
+  const [exerciseLibrary, setExerciseLibrary] = useState<LibraryExercise[]>([]);
+  const [openDayId, setOpenDayId] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
+  const [reading, setReading] = useState(true);
+  const readVersion = useRef(0);
+  const operation = useRef(false);
+  const focused = useRef(false);
   const [list, setList] = useState<ProgrammeInfo[] | null>(null);
   const [library, setLibrary] = useState<SplitLibrary>({ folders: [], folderOf: {} });
   const [oneOffs, setOneOffs] = useState<SavedOneOff[]>([]);
@@ -66,56 +73,76 @@ export function ProgrammeSwitchScreen() {
   const [nameText, setNameText] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
 
-  const refresh = useCallback(() => {
-    let alive = true;
-    Promise.all([programmes.listProgrammes(), splitLibrary.listLibrary(), savedOneOffs.list()]).then(([rows, lib, saved]) => {
-      if (!alive) return;
-      setList(rows.sort((a, b) => Number(b.isActive) - Number(a.isActive)));
+  const reload = useCallback(async () => {
+    const request = ++readVersion.current;
+    setReadFailed(false);
+    setReading(true);
+    try {
+      const [rows, lib, saved, exercises, open] = await Promise.all([
+        programmes.listProgrammes(), splitLibrary.listLibrary(), savedOneOffs.list(),
+        programmes.listExercises(), workout.getOpenSession(),
+      ]);
+      if (request !== readVersion.current) return;
+      setList([...rows].sort((a, b) => Number(b.isActive) - Number(a.isActive)));
       setLibrary(lib);
       setOneOffs(saved);
-    }).catch(() => { if (alive) { setMessage(t("split.lib.error")); setList([]); } });
-    return () => { alive = false; };
-  }, [programmes, splitLibrary, savedOneOffs, t]);
-  useFocusEffect(refresh);
+      setExerciseLibrary(exercises);
+      setOpenDayId(open?.dayId ?? null);
+    } catch {
+      if (request === readVersion.current) setReadFailed(true);
+    } finally {
+      if (request === readVersion.current) setReading(false);
+    }
+  }, [programmes, splitLibrary, savedOneOffs, workout]);
 
-  const reload = async () => {
-    const [rows, lib, saved] = await Promise.all([programmes.listProgrammes(), splitLibrary.listLibrary(), savedOneOffs.list()]);
-    setList(rows.sort((a, b) => Number(b.isActive) - Number(a.isActive)));
-    setLibrary(lib);
-    setOneOffs(saved);
-  };
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    void reload();
+    return () => { focused.current = false; readVersion.current++; };
+  }, [reload]));
 
-  /** Runs an action that stays on this screen, then reloads the list. */
-  async function act(fn: () => Promise<void>) {
-    if (busy) return;
+  function begin() {
+    if (operation.current || reading || readFailed) return false;
+    operation.current = true;
     setBusy(true);
     setMessage(null);
+    return true;
+  }
+
+  function end() {
+    operation.current = false;
+    setBusy(false);
+  }
+
+  /** Keep the write and its post-write refresh separate so a read failure never asks the user to repeat a completed write. */
+  async function act(fn: () => Promise<void>, afterWrite?: () => void) {
+    if (!begin()) return;
     try {
       await fn();
+      afterWrite?.();
       await reload();
     } catch (e) {
       if (e instanceof CurrentSplitDelete) setMessage(t("split.lib.deleteCurrent"));
       else if (e instanceof SplitWorkoutOpen) setMessage(t("split.lib.deleteOpen"));
       else if (e instanceof SessionInProgress) setMessage(t("split.lib.openWorkout"));
       else setMessage(t("split.lib.error"));
+      if (nameSheet) setNameError(t("split.lib.error"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
-  /** Runs an action that leaves the screen (switch split, start a template). */
   async function run(fn: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setMessage(null);
+    if (!begin()) return;
     try {
       await fn();
-      nav.goBack();
+      if (focused.current) nav.goBack();
     } catch (e) {
-      setBusy(false);
       if (e instanceof SessionInProgress) setMessage(t("split.lib.openWorkout"));
       else if (e instanceof DraftInvalid) setMessage(t("ob.error"));
       else setMessage(t("split.lib.error"));
+    } finally {
+      end();
     }
   }
 
@@ -139,17 +166,16 @@ export function ProgrammeSwitchScreen() {
   }
 
   async function saveName() {
-    if (!nameSheet) return;
+    if (!nameSheet || operation.current) return;
     const value = nameText.trim();
     if (!value) { setNameError(t("split.lib.nameEmpty")); return; }
     const sheet = nameSheet;
-    setNameSheet(null);
     await act(async () => {
       if (sheet.kind === "newFolder") await splitLibrary.createFolder(value);
       else if (sheet.kind === "renameFolder") await splitLibrary.renameFolder(sheet.id, value);
       else if (sheet.kind === "renameOneOff") await savedOneOffs.rename(sheet.id, value);
       else await splitLibrary.renameSplit(sheet.id, value);
-    });
+    }, () => setNameSheet(null));
   }
 
   function confirmDeleteSplit(g: ProgrammeInfo) {
@@ -178,34 +204,31 @@ export function ProgrammeSwitchScreen() {
   };
 
   async function setSavedStyle(row: SavedOneOff, style: TrainingStyle) {
-    if (busy) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      await savedOneOffs.setTrainingStyle(row.id, style);
-      await reload();
-    } catch {
-      setMessage(t("single.saveFailed"));
-    }
-    setBusy(false);
+    // Re-selecting the current style must not reset manually edited sets or reps.
+    if (chosenStyleOfPlan(row.plan) === style) return;
+    await act(async () => { await savedOneOffs.setTrainingStyle(row.id, style); });
   }
 
   async function startSavedOneOff(row: SavedOneOff) {
-    if (busy) return;
-    setBusy(true);
-    setMessage(null);
+    if (!begin()) return;
     try {
+      const open = await workout.getOpenSession();
+      if (open) {
+        setOpenDayId(open.dayId);
+        if (focused.current) nav.navigate("Workout", { dayId: open.dayId });
+        return;
+      }
       const gymId = await repos.getActiveGymId();
       if (!gymId) {
         setMessage(t("single.noGym"));
-        setBusy(false);
         return;
       }
       const started = await workout.startSingleWorkout(gymId, row.plan, row.id);
-      nav.navigate("Workout", { dayId: started.dayId });
+      if (focused.current) nav.navigate("Workout", { dayId: started.dayId });
     } catch {
-      setBusy(false);
       setMessage(t("single.startFailed"));
+    } finally {
+      end();
     }
   }
 
@@ -216,7 +239,8 @@ export function ProgrammeSwitchScreen() {
     ]);
   }
 
-  if (list === null) return <LoadingState />;
+  if (readFailed) return <ErrorState title={t("split.lib.readFailed")} retryLabel={t("data.retry")} onRetry={() => void reload()} />;
+  if (list === null || (reading && !busy)) return <LoadingState />;
   const current = list.find((g) => g.isActive) ?? null;
   const others = list.filter((g) => !g.isActive);
   const unfiled = others.filter((g) => !library.folderOf[g.programmeId]);
@@ -224,11 +248,12 @@ export function ProgrammeSwitchScreen() {
   const splitRow = (g: ProgrammeInfo, inFolder: boolean) => {
     const open = expanded === g.programmeId;
     return (
-      <Card key={g.programmeId} style={{ gap: space.sm, paddingVertical: space.md, ...(inFolder ? { marginStart: space.md } : {}) }}>
+      <View key={g.programmeId} style={{ borderTopWidth: 1, borderColor: p.border, gap: space.sm, paddingVertical: space.md, ...(inFolder ? { marginStart: space.md } : {}) }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
+            accessibilityState={{ expanded: open, disabled: busy }}
+            disabled={busy}
             accessibilityLabel={isolateParam(g.name) + ", " + dayLine(g)}
             onPress={() => setExpanded(open ? null : g.programmeId)}
             style={{ flex: 1, minHeight: MIN_TOUCH, flexDirection: "row", alignItems: "center", gap: space.sm }}
@@ -243,12 +268,11 @@ export function ProgrammeSwitchScreen() {
         </View>
         {open ? (
           <View style={{ gap: space.sm }}>
-            {g.dayNames.map((day, i) => <Name key={i} text={day} />)}
-            <BigButton label={t("prog.switch.use")} disabled={busy} onPress={() => void run(() => programmes.setActiveProgramme(g.programmeId))} />
+            <BigButton variant="secondary" label={t("prog.switch.use")} disabled={busy} onPress={() => void run(() => programmes.setActiveProgramme(g.programmeId))} />
             <BigButton variant="secondary" icon="edit" label={t("split.lib.edit")} disabled={busy} onPress={() => nav.navigate("ProgrammeEdit", { programmeId: g.programmeId })} />
           </View>
         ) : null}
-      </Card>
+      </View>
     );
   };
 
@@ -262,11 +286,12 @@ export function ProgrammeSwitchScreen() {
     const open = expanded === row.id;
     const line = [t("single.oneOff"), t("today.exercises", { n: row.plan.exercises.length })].join(" · ");
     return (
-      <Card key={row.id} style={{ gap: space.sm, paddingVertical: space.md, ...(inFolder ? { marginStart: space.md } : {}) }}>
+      <View key={row.id} style={{ borderTopWidth: 1, borderColor: p.border, gap: space.sm, paddingVertical: space.md, ...(inFolder ? { marginStart: space.md } : {}) }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
+            accessibilityState={{ expanded: open, disabled: busy }}
+            disabled={busy}
             accessibilityLabel={isolateParam(row.name) + ", " + t("single.oneOff")}
             onPress={() => setExpanded(open ? null : row.id)}
             style={{ flex: 1, minHeight: MIN_TOUCH, flexDirection: "row", alignItems: "center", gap: space.sm }}
@@ -281,23 +306,28 @@ export function ProgrammeSwitchScreen() {
         </View>
         {open ? (
           <View style={{ gap: space.sm }}>
-            <AppText style={{ color: p.muted }}>{t("single.oneOff")}</AppText>
             {row.plan.tired ? <AppText style={{ color: p.muted }}>{t("single.preview.tired")}</AppText> : null}
-            {row.plan.exercises.map((ex) => (
-              <AppText key={ex.exerciseId} style={{ color: p.muted, fontSize: ty.label, fontVariant: ["tabular-nums"] }}>
-                {ex.sets} × {ex.repMin}–{ex.repMax}
-              </AppText>
-            ))}
+            {row.plan.exercises.map(ex => {
+              const exercise = exerciseLibrary.find(e => e.id === ex.exerciseId);
+              return (
+                <View key={ex.exerciseId} style={{ gap: space.xs, borderTopWidth: 1, borderColor: p.border, paddingTop: space.sm }}>
+                  <AppText style={{ fontWeight: "600" }}>{exercise ? exerciseLabels(exercise, lang).primary : t("split.lib.exerciseUnavailable")}</AppText>
+                  <AppText style={{ color: p.muted, fontSize: ty.label, fontVariant: ["tabular-nums"] }}>
+                    {isolateLtr(`${previewSets(ex.sets, row.plan.tired)} × ${ex.repMin}–${ex.repMax}`)}
+                  </AppText>
+                </View>
+              );
+            })}
             <AppText style={{ fontWeight: "600" }}>{t("single.workoutSettings")}</AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
               <Chip radio label={t("single.style.volume")} selected={chosenStyleOfPlan(row.plan) === "volume"} disabled={busy} onPress={() => void setSavedStyle(row, "volume")} />
               <Chip radio label={t("single.style.intensity")} selected={chosenStyleOfPlan(row.plan) === "intensity"} disabled={busy} onPress={() => void setSavedStyle(row, "intensity")} />
             </View>
-            <BigButton label={t("single.startSaved")} disabled={busy} onPress={() => void startSavedOneOff(row)} />
+            <BigButton variant="secondary" label={openDayId ? t("today.resume") : t("single.startSaved")} disabled={busy} onPress={() => void startSavedOneOff(row)} />
             <BigButton variant="secondary" icon="edit" label={t("single.editSaved")} disabled={busy} onPress={() => nav.navigate("OneOffEdit", { oneOffId: row.id })} />
           </View>
         ) : null}
-      </Card>
+      </View>
     );
   };
 
@@ -307,13 +337,13 @@ export function ProgrammeSwitchScreen() {
       {message ? <Notice kind="warn">{message}</Notice> : null}
 
       {current ? (
-        <Card tone="tint" style={{ gap: space.sm }}>
+        <View style={{ gap: space.sm, paddingVertical: space.md, borderBottomWidth: 1, borderColor: p.border }}>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.sm }}>
             <View style={{ flex: 1, gap: 2 }}>
               <Name text={current.name} style={{ fontSize: ty.section, fontWeight: "600" }} />
               <AppText style={{ color: p.muted, fontSize: ty.label }}>{daysLabel(current.days)}</AppText>
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 24 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 24, flexShrink: 1, flexWrap: "wrap" }}>
               <Icon name="check" color={p.accent} size={16} />
               <AppText style={{ color: p.accent, fontWeight: "600" }}>{t("prog.current")}</AppText>
             </View>
@@ -321,13 +351,13 @@ export function ProgrammeSwitchScreen() {
           </View>
           {current.dayNames.map((day, i) => <Name key={i} text={day} />)}
           <BigButton variant="secondary" icon="edit" label={t("split.lib.edit")} disabled={busy} onPress={() => nav.navigate("ProgrammeEdit", { programmeId: current.programmeId })} />
-        </Card>
+        </View>
       ) : null}
 
       <SectionTitle
-        action={<QuietAction icon="plus" label={t("split.lib.newFolder")} onPress={() => openName({ kind: "newFolder" })} />}
+        action={!busy ? <QuietAction icon="plus" label={t("split.lib.newFolder")} onPress={() => openName({ kind: "newFolder" })} /> : undefined}
       >{t("prog.switch.mine")}</SectionTitle>
-      {!list.length && !message ? <AppText>{t("prog.split.empty")}</AppText> : null}
+      {!list.length && !oneOffs.length && !library.folders.length && !message ? <AppText>{t("prog.split.empty")}</AppText> : null}
 
       {unfiled.map((g) => splitRow(g, false))}
       {unfiledOneOffs.map((row) => oneOffRow(row, false))}
@@ -338,13 +368,14 @@ export function ProgrammeSwitchScreen() {
         const open = !f.collapsed;
         return (
           <View key={f.id} style={{ gap: space.sm }}>
-            <View style={{ flexDirection: "row", alignItems: "center", borderRadius: radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: p.card }}>
+            <View style={{ flexDirection: "row", alignItems: "center", borderTopWidth: 1, borderColor: p.border }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
+                accessibilityState={{ expanded: open, disabled: busy }}
+                disabled={busy}
                 accessibilityLabel={isolateParam(f.name) + ", " + folderCountLabel(inside.length, insideOneOffs.length)}
                 onPress={() => void act(() => splitLibrary.setFolderCollapsed(f.id, open))}
-                style={({ pressed }) => ({ flex: 1, minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: pressed ? p.raised : "transparent" })}
+                style={({ pressed }) => ({ flex: 1, minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, backgroundColor: pressed ? p.raised : "transparent" })}
               >
                 <Icon name="layers" color={p.accent} size={22} />
                 <View style={{ flex: 1, gap: 2 }}>
@@ -430,16 +461,16 @@ export function ProgrammeSwitchScreen() {
       </Sheet>
 
       {/* Name sheet: new folder, rename folder, rename split. */}
-      <Sheet visible={!!nameSheet} title={t(nameSheet?.kind === "renameFolder" ? "split.lib.renameFolder" : nameSheet?.kind === "renameSplit" ? "split.lib.renameSplit" : nameSheet?.kind === "renameOneOff" ? "single.renameOneOff" : "split.lib.newFolder")} onClose={() => setNameSheet(null)}>
+      <Sheet visible={!!nameSheet} title={t(nameSheet?.kind === "renameFolder" ? "split.lib.renameFolder" : nameSheet?.kind === "renameSplit" ? "split.lib.renameSplit" : nameSheet?.kind === "renameOneOff" ? "single.renameOneOff" : "split.lib.newFolder")} onClose={() => { if (!operation.current) setNameSheet(null); }}>
         <Field
           wrap
           label={t(nameSheet?.kind === "renameSplit" ? "split.lib.splitName" : nameSheet?.kind === "renameOneOff" ? "single.oneOffName" : "split.lib.folderName")}
           value={nameText}
-          onChangeText={(v) => { setNameText(v); setNameError(null); }}
+          onChangeText={(v) => { if (!operation.current) { setNameText(v); setNameError(null); } }}
           placeholder={nameSheet?.kind === "renameSplit" ? undefined : t("split.lib.folderPlaceholder")}
           error={nameError ?? undefined}
         />
-        <BigButton label={t(nameSheet?.kind === "newFolder" ? "split.lib.create" : "common.save")} onPress={() => void saveName()} />
+        <BigButton label={t(nameSheet?.kind === "newFolder" ? "split.lib.create" : "common.save")} loading={busy} onPress={() => void saveName()} />
       </Sheet>
     </Screen>
   );

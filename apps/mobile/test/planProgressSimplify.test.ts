@@ -753,14 +753,14 @@ describe("Plan and Progress screen simplification & Build Program", () => {
       // Chest switch
       const chestSwitch = switches[0]!;
       expect(chestSwitch.props.accessibilityRole).toBe("switch");
-      expect(chestSwitch.props.accessibilityState).toEqual({ checked: true });
+      expect(chestSwitch.props.accessibilityState).toEqual({ checked: true, disabled: false });
       expect(chestSwitch.props.accessibilityLabel).toBe("CHEST, Prioritise");
       expect(chestSwitch.props.accessibilityHint).toContain("Prioritising a muscle increases its weekly sets");
 
       // Back switch
       const backSwitch = switches[1]!;
       expect(backSwitch.props.accessibilityRole).toBe("switch");
-      expect(backSwitch.props.accessibilityState).toEqual({ checked: false });
+      expect(backSwitch.props.accessibilityState).toEqual({ checked: false, disabled: false });
       expect(backSwitch.props.accessibilityLabel).toBe("BACK, Prioritise");
     });
 

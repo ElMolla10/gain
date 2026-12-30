@@ -14,10 +14,10 @@ describe("Undo import: confirm, busy guard, errors (batch item 26)", () => {
   it("confirm text in EN and AR with numbers isolated", () => {
     const en = undoConfirmText({ workouts: 12, sets: 140 }, (k, p) => translate("en", k, p));
     expect(en.title).toBe("Remove this import?");
-    expect(en.body).toBe(`This removes ${LRI}12${PDI} imported workouts and ${LRI}140${PDI} sets from your history. Your own logged workouts are not touched.`);
+    expect(en.body).toBe(`This import contains ${LRI}12${PDI} workouts and ${LRI}140${PDI} logged sets. Undo removes its imported history and saved one-offs, plus its imported split if it is not active. Your own logged workouts are not touched.`);
     const ar = undoConfirmText({ workouts: 12, sets: 140 }, (k, p) => translate("ar", k, p));
     expect(ar.title).toBe("تشيل الاستيراد ده؟");
-    expect(ar.body).toContain(`${LRI}12${PDI} تمرين مستورد`);
+    expect(ar.body).toContain(`${LRI}12${PDI} تمرين`);
     expect(ar.body).toContain(`${LRI}140${PDI} مجموعة`);
   });
 
@@ -52,7 +52,8 @@ describe("Undo import: confirm, busy guard, errors (batch item 26)", () => {
     const screen = src("screens/ImportScreen.tsx");
     expect(screen).not.toContain("false &&");
     expect(screen).toContain('style: "destructive", onPress: () => void undo(batchId)');
-    expect(screen).toContain("if (undoing.current) return;");
+    expect(screen).toContain('if (!begin(t("import.undoing"))) return;');
+    expect(screen).toContain("if (operation.current) return false;");
     expect(screen).toContain('disabled={!!busy} onPress={() => confirmUndo(result.batchId!, { workouts: result.workouts + result.planned + result.splitDays, sets: result.sets })}');
     expect(screen).not.toMatch(/onPress=\{\(\) => void undo\(/);
   });

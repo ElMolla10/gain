@@ -322,6 +322,7 @@ export const enProgramme = {
   "single.editFailed": "Could not save those changes. Nothing was changed.",
   "single.editEmpty": "Keep at least one exercise.",
   "single.editMissing": "This saved workout is no longer here.",
+  "single.editReadFailed": "Could not load this workout. Your saved workout has not changed.",
   "single.editDiscard": "Your edits to this one-off workout aren't saved yet.",
 } as const;
 
@@ -645,5 +646,6 @@ export const arProgramme: Record<keyof typeof enProgramme, string> = {
   "single.editFailed": "معرفتش أحفظ التعديلات دي. مفيش حاجة اتغيرت.",
   "single.editEmpty": "خلّي تمرين واحد على الأقل.",
   "single.editMissing": "التمرينة المحفوظة دي مش موجودة.",
+  "single.editReadFailed": "مقدرناش نفتح التمرينة دي. تمرينتك المحفوظة متغيّرتش.",
   "single.editDiscard": "تعديلات التمرينة المنفردة لسه متحفظتش.",
 };

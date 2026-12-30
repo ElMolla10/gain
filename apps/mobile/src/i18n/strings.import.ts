@@ -3,11 +3,11 @@
  * ARABIC IS A DRAFT TRANSLATION (Egyptian-leaning): needs review by Egyptian lifters.
  */
 export const enImport = {
-  "import.title": "Import history",
+  "import.title": "Import workouts",
   "import.entry": "Import from any app you previously used",
   "import.entryNote": "Bring your past workouts into GAIN so suggestions start from your real history.",
-  "import.intro": "Export your workouts as a CSV file from any app you previously used, or from a spreadsheet with exercise, date, weight and reps columns, then choose the file here. Nothing leaves your phone.",
-  "import.status.note": "Add a status column with completed for a past workout or planned for a workout still to do. If the column is missing, the file is imported as finished history. One planned workout is saved in One-Offs. Several planned workouts in one file become one split in My splits. Add an optional split column to name that split; if the name is blank, the split is named with today's date.",
+  "import.intro": "Choose a CSV with exercise, date, weight and reps columns. The import is processed on this phone.",
+  "import.status.note": "Without a status column, workouts are imported into History. Use status=planned for workouts you want to start later: one goes to One-Offs, several to My splits. An optional split column names the split; otherwise it uses today's date. Use completed for past workouts.",
   "import.source.fitnotes": "Workout app export",
   "import.source.csv": "Spreadsheet CSV",
   "import.map.title": "Match columns",
@@ -33,7 +33,16 @@ export const enImport = {
   "import.unit.kg": "Kilograms (kg)",
   "import.unit.lb": "Pounds (lb), converted to kg",
   "import.unit.fromFile": "The file states its weights are in {unit}.",
-  "import.preview.title": "What is in the file",
+  "import.preview.title": "Import preview",
+  "import.preview.newCount": "New workouts",
+  "import.preview.completed": "{n} completed workouts → History",
+  "import.preview.estimatedSets": "{n} matching sets before exercise mapping changes",
+  "import.preview.loading": "Checking the file…",
+  "import.preview.retry": "Retry preview",
+  "import.setupFailed": "Could not load your gym or exercise library. Try again.",
+  "import.noGym": "Set up a gym before importing.",
+  "import.history.failed": "Could not load earlier imports.",
+  "import.ex.remaining": "{n} exercises still need a choice",
   "import.preview.workouts": "{n} new workouts, {sets} sets",
   "import.preview.range": "From {range}",
   "import.preview.heaviest": "Heaviest set in the file: {load}",
@@ -85,7 +94,7 @@ export const enImport = {
   "import.undo": "Undo this import",
   "import.undone": "Import removed: {workouts} workouts.",
   "import.undo.confirmTitle": "Remove this import?",
-  "import.undo.confirmBody": "This removes {workouts} imported workouts and {sets} sets from your history. Your own logged workouts are not touched.",
+  "import.undo.confirmBody": "This import contains {workouts} workouts and {sets} logged sets. Undo removes its imported history and saved one-offs, plus its imported split if it is not active. Your own logged workouts are not touched.",
   "import.undoing": "Removing the import…",
   "import.undo.failed": "Couldn't remove the import. Nothing was changed.",
   "import.history.title": "Earlier imports",
@@ -93,11 +102,11 @@ export const enImport = {
 } as const;
 
 export const arImport: Record<keyof typeof enImport, string> = {
-  "import.title": "استيراد التاريخ",
+  "import.title": "استيراد التمارين",
   "import.entry": "استورد من أي تطبيق كنت بتستخدمه قبل كده", // DRAFT ar
   "import.entryNote": "هات تمارينك القديمة جوه GAIN عشان الاقتراحات تبدأ من تاريخك الحقيقي.",
-  "import.intro": "اعمل تصدير لتمارينك كملف CSV من أي تطبيق كنت بتستخدمه قبل كده، أو من جدول فيه أعمدة التمرين والتاريخ والوزن والعدّات، وبعدين اختار الملف هنا. مفيش حاجة بتطلع من موبايلك.", // DRAFT ar
-  "import.status.note": "ضيف عمود status واكتب completed للتمرين اللي خلصته أو planned للتمرين اللي لسه هتعمله. لو العمود مش موجود، الملف بيتستورد كتاريخ تمارين خلصت. تمرين مخطط واحد بيتحفظ في التمرينات المنفردة. لو الملف فيه أكتر من تمرين مخطط، بيتعمل منهم تقسيمة واحدة في تقسيماتي. تقدر تضيف عمود split اختياري عشان تسمي التقسيمة؛ لو الاسم فاضي، التقسيمة بتتسمى بتاريخ النهارده.", // DRAFT ar
+  "import.intro": "اختار ملف CSV فيه أعمدة التمرين والتاريخ والوزن والعدّات. الاستيراد بيتنفّذ على موبايلك.", // DRAFT ar
+  "import.status.note": "من غير عمود status التمارين بتدخل في السجل. اكتب planned للتمرين اللي هتبدأه بعدين: واحد في التمرينات المنفردة، وأكتر من واحد في تقسيماتي. عمود split اختياري لتسمية التقسيمة؛ وإلا بتتسمى بتاريخ النهارده. اكتب completed للتمارين اللي خلصت.", // DRAFT ar
   "import.source.fitnotes": "تصدير من تطبيق تمارين", // DRAFT ar
   "import.source.csv": "جدول CSV", // DRAFT ar
   "import.map.title": "طابق الأعمدة",
@@ -123,7 +132,16 @@ export const arImport: Record<keyof typeof enImport, string> = {
   "import.unit.kg": "كيلوجرام (kg)",
   "import.unit.lb": "باوند (lb) وهيتحول لكيلو",
   "import.unit.fromFile": "الملف بيقول إن الأوزان بـ {unit}.",
-  "import.preview.title": "إيه اللي في الملف",
+  "import.preview.title": "مراجعة الاستيراد",
+  "import.preview.newCount": "تمارين جديدة",
+  "import.preview.completed": "{n} تمرين خلصوا ← سجل التمرين",
+  "import.preview.estimatedSets": "{n} مجموعة مطابقة قبل تعديل مطابقة التمارين",
+  "import.preview.loading": "براجع الملف…",
+  "import.preview.retry": "راجع الملف تاني",
+  "import.setupFailed": "مقدرناش نفتح الجيم أو مكتبة التمارين. جرّب تاني.",
+  "import.noGym": "ظبّط جيم قبل الاستيراد.",
+  "import.history.failed": "مقدرناش نفتح الاستيرادات السابقة.",
+  "import.ex.remaining": "{n} تمرين لسه محتاجين اختيار",
   "import.preview.workouts": "{n} تمرين جديد، {sets} مجموعة",
   "import.preview.range": "من {range}",
   "import.preview.heaviest": "أتقل مجموعة في الملف: {load}",
@@ -175,7 +193,7 @@ export const arImport: Record<keyof typeof enImport, string> = {
   "import.undo": "الغي الاستيراد ده",
   "import.undone": "الاستيراد اتشال: {workouts} تمرين.",
   "import.undo.confirmTitle": "تشيل الاستيراد ده؟",
-  "import.undo.confirmBody": "ده هيشيل {workouts} تمرين مستورد و{sets} مجموعة من سجلك. تمارينك اللي سجلتها بنفسك مش هتتأثر.",
+  "import.undo.confirmBody": "الاستيراد ده فيه {workouts} تمرين و{sets} مجموعة مسجلة. الإلغاء بيشيل سجله وتمريناته المنفردة والتقسيمة المستوردة لو مش نشطة. تمارينك اللي سجلتها بنفسك مش هتتغير.",
   "import.undoing": "بنشيل الاستيراد…",
   "import.undo.failed": "معرفناش نشيل الاستيراد. مفيش حاجة اتغيرت.",
   "import.history.title": "استيرادات سابقة",

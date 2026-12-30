@@ -1,4 +1,5 @@
 import type { EquipmentType, ImportParse, SetupType } from "@gain/engine";
+import { formatDay, type DateLang } from "./dateText";
 import type { MappingChoice, TitlePreview } from "../db/importRepo";
 
 /** What the lifter changed for one exported title, on top of the app's suggestion. */
@@ -62,8 +63,8 @@ export function applyEquipmentToUnresolved(titles: TitlePreview[], overrides: Re
   return next;
 }
 
-/** "3 Jan 2026" style range without locale surprises: ISO dates as given. */
-export const dateRange = (a: string | null, b: string | null): string => (a && b ? (a === b ? a : `${a} – ${b}`) : "");
+/** Local dates through the shared date formatter, never raw ISO in the UI. */
+export const dateRange = (a: string | null, b: string | null, lang: DateLang, now = Date.now()): string => (a && b ? (a === b ? formatDay(a, lang, now, true) : `${formatDay(a, lang, now, true)} – ${formatDay(b, lang, now, true)}`) : "");
 
 /** The heaviest set (kg) in an already-converted import, or null when there is none. */
 export function heaviestLoad(parse: ImportParse | null): number | null {

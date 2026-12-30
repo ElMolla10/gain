@@ -73,7 +73,7 @@ const strip = (s: string) => s.replace(/[\u2066-\u2069]/g, "").replace(/\u00A0/g
 
 describe("Page 6: Goals & Lift Trend 10x Components", () => {
   describe("GoalHeroIronCard", () => {
-    it("renders exercise name, target e1RM, plate breakdown, and pace status", () => {
+    it("renders actual estimated strengths and pace without pretending all lifts use a barbell", () => {
       const tree = expand(
         React.createElement(GoalHeroIronCard, {
           exerciseName: "Barbell Back Squat",
@@ -86,20 +86,15 @@ describe("Page 6: Goals & Lift Trend 10x Components", () => {
       );
 
       const allTexts = strip(texts(tree).join(" "));
-      expect(allTexts).toContain("THE NORTH STAR");
-      expect(allTexts).toContain("Ahead of Schedule");
+      expect(allTexts).toContain("pace.status.ahead");
       expect(allTexts).toContain("Barbell Back Squat");
-      expect(allTexts).toContain("Target Milestone: 140 kg");
-      expect(allTexts).toContain("TARGET BAR (140 kg)");
-      expect(allTexts).toContain("CURRENT RECORD (120 kg e1RM)");
-      // Delta
-      expect(allTexts).toContain("+20 kg needed to unlock");
-      // Progress
+      expect(allTexts).toContain("goals.hero.target 140 kg");
+      expect(allTexts).toContain("goals.hero.current 120 kg");
+      expect(allTexts).toContain("20 kg needed to unlock");
       expect(allTexts).toContain("86% of milestone");
-      // Checkpoints ladder
-      expect(allTexts).toContain("CHECKPOINT MILESTONES");
-      expect(allTexts).toContain("✓ 120 kg");
-      expect(allTexts).toContain("⭐ 140 kg");
+      expect(allTexts).not.toContain("TARGET BAR");
+      expect(allTexts).not.toContain("CHECKPOINT MILESTONES");
+      expect(nodes(tree).find(n => n.props.accessibilityRole === "progressbar")?.props.accessibilityValue.now).toBe(86);
     });
 
     it("displays milestone reached message when target load is met or exceeded", () => {

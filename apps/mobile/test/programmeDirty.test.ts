@@ -37,7 +37,7 @@ describe("programme editor discard guard (plan 1.7)", () => {
     expect(isDraftDirty(edited, edited)).toBe(false);
   });
   it("the screen guards removal with usePreventRemove on the dirty flag and steps aside after save", () => {
-    expect(screen).toContain("usePreventRemove(dirty,");
+    expect(screen).toContain("usePreventRemove(dirty || saving,");
     expect(screen).toContain("const dirty = isDraftDirty(initial, draft)");
     expect(screen).toContain('style: "destructive", onPress: () => nav.dispatch(data.action)');
     expect(screen).toContain("if (saved.current) return nav.dispatch(data.action)");

@@ -95,9 +95,9 @@ describe("'Remove this day' asks first (data-loss item 8)", () => {
     expect(plain(translate("ar", "prog.day.removeBody.one", { day: "رجل", n: 1 }))).toContain("1 تمرين ");
   });
 
-  it("the remove control sits at the bottom of the day card as a danger text action, after Add exercise", () => {
+  it("the remove control sits at the bottom of the day section as a danger text action, after Add exercise", () => {
     const tree = nodes(ProgrammeEditorView({ draft, onChange: vi.fn(), baseline: null, library: [], daysPerWeek: null, onCreateExercise: async () => "x" }));
-    const firstCard = tree.find(n => n.type === "Card")!;
+    const firstCard = tree.find(n => n.type === "View" && n.key === "0")!;
     const inCard = nodes(firstCard.props.children);
     const add = inCard.findIndex(n => n.type === "BigButton" && n.props.label === en["prog.ex.add"]);
     const remove = inCard.findIndex(n => n.type === "QuietAction" && n.props.label === en["prog.day.remove"]);

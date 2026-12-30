@@ -33,7 +33,7 @@ describe("iOS-native sheets (iOS audit 9)", () => {
   });
   it("picker and workout settings are iOS page sheets; reorder stays full-screen", () => {
     for (const f of ["src/components/ExercisePicker.tsx", "src/components/WorkoutSettingsModal.tsx"]) {
-      expect(read(f), f).toMatch(/Platform\.OS === "ios" \? \{ presentationStyle: "pageSheet" as const, allowSwipeDismissal: true \} : \{\}/);
+      expect(read(f), f).toMatch(/Platform\.OS === "ios" \? \{ presentationStyle: "pageSheet" as const, allowSwipeDismissal: (?:true|!saving) \} : \{\}/);
       expect(read(f), f).toMatch(/paddingTop: Platform\.OS === "ios" \? 0 : insets\.top/);
     }
     expect(read("src/components/ExerciseReorderModal.tsx")).not.toMatch(/pageSheet/);

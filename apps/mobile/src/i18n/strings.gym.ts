@@ -47,7 +47,7 @@ export const enGym = {
   "plates.each": "Each side: {plates}",
   "plates.nearest": "Nearest: {load}. Each side: {plates}",
   "plates.bar": "Bar only",
-  "plates.none": "No barbell in this gym.",
+  "plates.none": "No barbell available",
   "plates.studio": "Plate calculator",
   "plates.mode.target": "Target → Plates",
   "plates.mode.tally": "Plates → Weight",

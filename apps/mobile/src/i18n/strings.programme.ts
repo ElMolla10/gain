@@ -44,7 +44,7 @@ export const enProgramme = {
   "prog.volumeRadar.sets": "{n} sets",
   "prog.swapLift": "Swap lift",
   "prog.exposure.title": "Planned direct sets per week",
-  "prog.exposure.empty": "No muscle exposure data for the current program.",
+  "prog.exposure.empty": "No muscle exposure data",
   "prog.exposure.note": "Counted from the program: the sets you planned for each muscle group, each exercise under its main movement. Direct sets only: indirect work (for example triceps from pressing) is not counted. It does not say whether the amount is enough.",
   "prog.exposure.unknown": "Your training days per week are not set, so these are per full rotation of the program, not per week.",
   "prog.exposure.row": "{group}: {sets} planned direct sets, {sessions} sessions",

@@ -83,7 +83,7 @@ export function ShortWeekScreen() {
   }
   if (failed) return <Screen>{msg ? <Notice kind="info">{t(msg)}</Notice> : null}<ErrorState title={t("common.error")} retryLabel={t("history.error.retry")} onRetry={() => setAttempt(n => n + 1)} /></Screen>;
   if (snapshot === undefined) return <LoadingState />;
-  if (!snapshot) return <EmptyState icon="progress" title={t("history.saveAsDay.noProgram")} />;
+  if (!snapshot) return <EmptyState icon="progress" title={t("short.noProgram")} />;
   const nameOf = (id?: string) => (id && snapshot.library.get(id) ? exerciseLabels(snapshot.library.get(id)!, lang).primary : id ?? "");
 
   return (

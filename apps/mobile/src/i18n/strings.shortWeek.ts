@@ -5,6 +5,7 @@
 export const enShortWeek = {
   "short.entry": "Short week? Rebuild this week",
   "short.title": "Short week",
+  "short.noProgram": "No active program",
   "short.intro": "Tell me how many days or minutes you have this week. You see exactly what is cut before anything is saved. Your normal program comes back next week, or tap Undo.",
   "short.days": "Days I can train",
   "short.minutes": "Minutes per session",
@@ -45,6 +46,7 @@ export const enShortWeek = {
 export const arShortWeek: Record<keyof typeof enShortWeek, string> = {
   "short.entry": "أسبوع قصير؟ أعد بناء الأسبوع ده",
   "short.title": "أسبوع قصير",
+  "short.noProgram": "مفيش برنامج شغّال",
   "short.intro": "قولي عندك كام يوم أو كام دقيقة الأسبوع ده. هتشوف بالظبط إيه اللي اتشال قبل ما يتحفظ أي حاجة. برنامجك العادي بيرجع الأسبوع الجاي، أو اضغط تراجع.",
   "short.days": "الأيام اللي أقدر أتمرن فيها",
   "short.minutes": "الدقايق في التمرينة",

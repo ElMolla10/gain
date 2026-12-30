@@ -2,7 +2,7 @@ import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { VaultStatsHero } from "../src/components/vault/VaultStatsHero";
 import { CloudSyncCard } from "../src/components/vault/CloudSyncCard";
-import { ImportBatchHero } from "../src/components/vault/ImportBatchHero";
+import { ImportBatchHero, ImportPreviewSummary } from "../src/components/vault/ImportBatchHero";
 import type { DataCounts } from "../src/db/dataRepo";
 import type { SyncInfo } from "../src/sync/engine";
 import type { ImportPreview, BatchInfo } from "../src/db/importRepo";
@@ -20,6 +20,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("../src/theme", () => ({
   space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
+  type: { section: 20, label: 14, load: 36 },
   usePalette: () => ({
     card: "#FFFFFF",
     border: "#E0E0E0",
@@ -63,6 +64,11 @@ vi.mock("../src/i18n", () => ({
       if (k === "sync.never") return "Never synced";
       if (k === "sync.code.title") return "Recovery Code";
       if (k === "sync.code.saveNote") return "Save this code safely.";
+      if (k === "import.preview.title") return "Import preview";
+      if (k === "import.preview.newCount") return "New workouts";
+      if (k === "import.preview.completed") return `${p?.n} completed workouts → History`;
+      if (k === "import.preview.estimatedSets") return `${p?.n} matching sets`;
+      if (k === "import.preview.planned") return `${p?.n} planned workouts → One-Offs`;
       if (k === "import.history.title") return "Import History";
       if (k === "import.history.row") return `${p?.source}: ${p?.workouts} workouts, ${p?.sets} sets`;
       if (k === "import.undo") return "Undo";
@@ -163,18 +169,6 @@ describe("Page 11: The Vault Importer & Cloud Sync", () => {
 
   it("renders ImportBatchHero with parsed metrics and batch history", () => {
     const onUndoBatch = vi.fn();
-    const onPickFile = vi.fn();
-
-    const parsed = {
-      name: "hevy-export-oct2026.csv",
-      parse: {
-        source: "hevy" as const,
-        unit: "kg" as const,
-        workouts: [],
-        warnings: [],
-        rowCount: 0,
-      },
-    };
 
     const preview: ImportPreview = {
       source: "hevy",
@@ -183,7 +177,7 @@ describe("Page 11: The Vault Importer & Cloud Sync", () => {
       duplicateWorkouts: 0,
       emptyWorkouts: 0,
       newSets: 180,
-      plannedWorkouts: 0,
+      plannedWorkouts: 1,
       plannedSplitName: null,
       firstDate: "2026-09-01",
       lastDate: "2026-10-15",
@@ -204,27 +198,18 @@ describe("Page 11: The Vault Importer & Cloud Sync", () => {
       },
     ];
 
-    const tree = expand(
-      React.createElement(ImportBatchHero, {
-        parsed,
-        preview,
-        heaviestKg: 140,
-        batches,
-        onPickFile,
-        onUndoBatch,
-        busy: false,
-      })
-    );
+    const summary = expand(React.createElement(ImportPreviewSummary, { preview, heaviestKg: 140 }));
+    const summaryText = strip(texts(summary).join(" "));
+    expect(summaryText).toContain("Import preview");
+    expect(summaryText).toContain("25");
+    expect(summaryText).toContain("24 completed workouts → History");
+    expect(summaryText).toContain("1 planned workouts → One-Offs");
+    expect(summaryText).toContain("180 matching sets");
+    expect(summaryText).toContain("Heaviest: 140 kg");
+    const tree = expand(React.createElement(ImportBatchHero, { batches, onUndoBatch, busy: false }));
     const allTexts = strip(texts(tree).join(" "));
-
-    expect(allTexts).toContain("STAGED IMPORT FILE");
     expect(allTexts).toContain("hevy-export-oct2026.csv");
     expect(allTexts).toContain("Hevy");
-    expect(allTexts).toContain("25");
-    expect(allTexts).toContain("Workouts");
-    expect(allTexts).toContain("180");
-    expect(allTexts).toContain("Sets");
-    expect(allTexts).toContain("Heaviest: 140 kg");
     expect(allTexts).toContain("Import History");
     expect(allTexts).toContain("Undo");
 

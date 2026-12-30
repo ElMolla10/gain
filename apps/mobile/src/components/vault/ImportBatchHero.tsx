@@ -1,223 +1,60 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import type { BatchInfo, ImportPreview } from "../../db/importRepo";
-import type { ImportParse } from "@gain/engine";
 import { useI18n } from "../../i18n";
 import { isolateLtr } from "../../i18n/format";
 import type { StringKey } from "../../i18n/strings";
 import { formatDay } from "../../logic/dateText";
 import { dateRange } from "../../logic/importFlow";
-import { space, usePalette } from "../../theme";
-import { AppText, BigButton, Card, InlineStatus } from "../../ui";
+import { space, type as ty, usePalette } from "../../theme";
+import { AppText, BigButton, InlineStatus } from "../../ui";
 
-interface ImportBatchHeroProps {
-  parsed: { name: string; parse: ImportParse } | null;
-  preview: ImportPreview | null;
-  heaviestKg: number | null;
-  batches: BatchInfo[];
-  onPickFile: () => void;
-  onUndoBatch: (batch: BatchInfo) => void;
-  busy: boolean;
-}
-
-export function ImportBatchHero({
-  parsed,
-  preview,
-  heaviestKg,
-  batches,
-  onPickFile,
-  onUndoBatch,
-  busy,
-}: ImportBatchHeroProps) {
+/** One preview, using triaged counts (planned workouts are never represented as finished history). */
+export function ImportPreviewSummary({ preview, heaviestKg }: { preview: ImportPreview; heaviestKg: number | null }) {
   const { t, fmt, lang } = useI18n();
   const p = usePalette();
-
+  const completed = preview.newWorkouts - preview.plannedWorkouts;
+  const range = dateRange(preview.firstDate, preview.lastDate, lang);
   return (
-    <View style={styles.container}>
-      {/* Staged File Card */}
-      {parsed ? (
-        <Card style={styles.card}>
-          <View style={styles.topRow}>
-            <AppText style={[styles.kicker, { color: p.muted }]} accessibilityRole="header">
-              {t("vault.import.staged")}
-            </AppText>
-            <View style={[styles.sourceBadge, { backgroundColor: p.card, borderColor: p.border }]}>
-              <AppText style={[styles.sourceText, { color: p.text }]}>
-                {t(`import.source.${parsed.parse.source}` as StringKey)}
-              </AppText>
-            </View>
-          </View>
-
-          <AppText ltr style={[styles.fileName, { color: p.text }]} accessibilityRole="header">
-            {parsed.name}
-          </AppText>
-
-          {/* Preview metrics */}
-          {preview ? (
-            <View style={styles.metricsRow}>
-              <View style={[styles.statBadge, { backgroundColor: p.card, borderColor: p.border }]}>
-                <AppText style={[styles.statNumber, { color: p.text }]}>
-                  {isolateLtr(String(preview.newWorkouts))}
-                </AppText>
-                <AppText style={[styles.statLabel, { color: p.muted }]}>{t("vault.label.workouts")}</AppText>
-              </View>
-              <View style={[styles.statBadge, { backgroundColor: p.card, borderColor: p.border }]}>
-                <AppText style={[styles.statNumber, { color: p.text }]}>
-                  {isolateLtr(String(preview.newSets))}
-                </AppText>
-                <AppText style={[styles.statLabel, { color: p.muted }]}>{t("vault.label.sets")}</AppText>
-              </View>
-            </View>
-          ) : null}
-
-          {preview?.firstDate && preview?.lastDate ? (
-            <AppText style={[styles.rangeText, { color: p.muted }]}>
-              {t("import.preview.range", {
-                range: dateRange(preview.firstDate, preview.lastDate),
-              })}
-            </AppText>
-          ) : null}
-
-          {heaviestKg !== null ? (
-            <AppText style={[styles.heavyText, { color: p.muted }]}>
-              {t("import.preview.heaviest", { load: fmt(heaviestKg) })}
-            </AppText>
-          ) : null}
-
-          {preview && preview.duplicateWorkouts > 0 ? (
-            <InlineStatus
-              kind="info"
-              text={t("import.preview.duplicates", { n: preview.duplicateWorkouts })}
-            />
-          ) : null}
-        </Card>
-      ) : null}
-
-      {/* Import History Batches */}
-      {batches.length > 0 ? (
-        <Card style={styles.card}>
-          <AppText style={[styles.sectionTitle, { color: p.text }]} accessibilityRole="header">
-            {t("import.history.title")}
-          </AppText>
-          <View style={styles.batchesList}>
-            {batches.map((b) => (
-              <View
-                key={b.id}
-                style={[
-                  styles.batchRow,
-                  { backgroundColor: p.card, borderColor: p.border },
-                ]}
-              >
-                <View style={styles.batchInfo}>
-                  <AppText style={[styles.batchTitle, { color: p.text }]}>
-                    {t("import.history.row", {
-                      source: t(`import.source.${b.source}` as StringKey),
-                      workouts: b.workouts,
-                      sets: b.sets,
-                    })}
-                  </AppText>
-                  <AppText style={[styles.batchDate, { color: p.muted }]}>
-                    {formatDay(b.createdAt, lang)}
-                    {b.fileName ? ` · ${isolateLtr(b.fileName)}` : ""}
-                  </AppText>
-                </View>
-                <BigButton
-                  label={t("import.undo")}
-                  variant="secondary"
-                  disabled={busy}
-                  onPress={() => onUndoBatch(b)}
-                />
-              </View>
-            ))}
-          </View>
-        </Card>
-      ) : null}
+    <View style={{ gap: space.md, borderTopWidth: 1, borderColor: p.border, paddingTop: space.lg }}>
+      <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{t("import.preview.title")}</AppText>
+      {preview.newWorkouts > 0 ? <>
+        <View style={{ gap: space.sm }}>
+          <AppText style={{ fontSize: ty.load, fontWeight: "600", fontVariant: ["tabular-nums"] }} ltr>{String(preview.newWorkouts)}</AppText>
+          <AppText style={{ color: p.muted }}>{t("import.preview.newCount")}</AppText>
+          <AppText>{t("import.preview.completed", { n: completed })}</AppText>
+          {preview.plannedSplitName ? <AppText>{t("import.preview.split", { n: preview.plannedWorkouts, name: preview.plannedSplitName })}</AppText>
+            : preview.plannedWorkouts > 0 ? <AppText>{t("import.preview.planned", { n: preview.plannedWorkouts })}</AppText> : null}
+          <AppText style={{ color: p.muted }}>{t("import.preview.estimatedSets", { n: preview.newSets })}</AppText>
+          {range ? <AppText style={{ color: p.muted }}>{t("import.preview.range", { range })}</AppText> : null}
+          {heaviestKg !== null ? <AppText style={{ color: p.muted }}>{t("import.preview.heaviest", { load: fmt(heaviestKg) })}</AppText> : null}
+        </View>
+      </> : <AppText>{t("import.preview.nothing")}</AppText>}
+      {preview.duplicateWorkouts > 0 ? <InlineStatus kind="info" text={t("import.preview.duplicates", { n: preview.duplicateWorkouts })} /> : null}
+      {preview.emptyWorkouts > 0 ? <InlineStatus kind="info" text={t("import.preview.empty", { n: preview.emptyWorkouts })} /> : null}
+      {preview.warnings.length > 0 ? <View style={{ gap: space.xs }}>
+        <InlineStatus kind="warn" text={t("import.preview.warnings", { n: preview.warnings.length })} />
+        <AppText selectable style={{ color: p.muted, fontSize: ty.label }}>{preview.warnings[0]}</AppText>
+      </View> : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    gap: space.md,
-  },
-  card: {
-    padding: space.lg,
-    borderRadius: 16,
-    gap: space.md,
-  },
-  topRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  kicker: {
-    fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  sourceBadge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  sourceText: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  fileName: {
-    fontSize: 17,
-    fontWeight: "700",
-  },
-  metricsRow: {
-    flexDirection: "row",
-    gap: space.sm,
-  },
-  statBadge: {
-    flex: 1,
-    padding: space.sm,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: "center",
-    gap: 2,
-  },
-  statNumber: {
-    fontSize: 17,
-    fontWeight: "800",
-  },
-  statLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    textTransform: "uppercase",
-  },
-  rangeText: {
-    fontSize: 13,
-  },
-  heavyText: {
-    fontSize: 13,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  batchesList: {
-    gap: space.sm,
-  },
-  batchRow: {
-    padding: space.md,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: space.sm,
-  },
-  batchInfo: {
-    gap: 2,
-  },
-  batchTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  batchDate: {
-    fontSize: 13,
-  },
-});
+/** Earlier imports are distinct from the pending preview; undo always goes through the caller's confirmation. */
+export function ImportBatchHero({ batches, onUndoBatch, busy }: { batches: BatchInfo[]; onUndoBatch: (batch: BatchInfo) => void; busy: boolean }) {
+  const { t, lang } = useI18n();
+  const p = usePalette();
+  if (!batches.length) return null;
+  return (
+    <View style={{ gap: space.md, borderTopWidth: 1, borderColor: p.border, paddingTop: space.lg }}>
+      <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{t("import.history.title")}</AppText>
+      {batches.map(b => (
+        <View key={b.id} style={{ gap: space.sm, borderBottomWidth: 1, borderColor: p.border, paddingBottom: space.md }}>
+          <AppText style={{ fontWeight: "600" }}>{t("import.history.row", { source: t(`import.source.${b.source}` as StringKey), workouts: b.workouts, sets: b.sets })}</AppText>
+          <AppText style={{ color: p.muted, fontSize: ty.label }}>{formatDay(b.createdAt, lang)}{b.fileName ? ` · ${isolateLtr(b.fileName)}` : ""}</AppText>
+          <BigButton label={t("import.undo")} variant="danger" disabled={busy} onPress={() => onUndoBatch(b)} />
+        </View>
+      ))}
+    </View>
+  );
+}

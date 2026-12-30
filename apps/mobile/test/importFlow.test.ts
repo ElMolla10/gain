@@ -54,8 +54,8 @@ describe("resolving everything", () => {
     expect(r.mappings["Hack Squat (Machine)"]).toMatchObject({ equipment: "machine" }); // stated by the title: untouched
   });
   it("formats the date range", () => {
-    expect(dateRange("2026-01-02", "2026-02-03")).toBe("2026-01-02 – 2026-02-03");
-    expect(dateRange("2026-01-02", "2026-01-02")).toBe("2026-01-02");
-    expect(dateRange(null, null)).toBe("");
+    expect(dateRange("2026-01-02", "2026-02-03", "en", new Date(2026, 5, 1).getTime())).toBe("2 Jan – 3 Feb");
+    expect(dateRange("2026-01-02", "2026-01-02", "ar", new Date(2026, 5, 1).getTime())).toBe("2 يناير");
+    expect(dateRange(null, null, "en")).toBe("");
   });
 });

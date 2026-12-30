@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { CATALOG_BY_KEY } from "../../db/libraryDraft";
 import { useI18n } from "../../i18n";
@@ -23,11 +23,12 @@ export function AthletePage(props: { split: InspiredSplit }) {
     : props.split.exercises === "structure"
       ? t("insp.structure", { name: person })
       : t("insp.partial", { name: person });
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 350 || fontScale >= 1.3;
   const ctx = { split: props.split, theme, font, person, tag, note, sessions, honesty, lang, t };
   return (
     <View style={{ gap: 14 }}>
-      {hero(ctx)}
-      {days(ctx)}
+      {stacked ? <ReadableAthlete ctx={ctx} /> : <>{hero(ctx)}{days(ctx)}</>}
       <SourceRow theme={theme} splitId={props.split.id} />
     </View>
   );
@@ -45,6 +46,33 @@ type Ctx = {
   lang: Lang;
   t: (key: StringKey, params?: Record<string, string | number>) => string;
 };
+
+/** Keep the original palette and portrait; avoid clipped poster text and narrow tables at larger type. */
+function ReadableAthlete({ ctx }: { ctx: Ctx }) {
+  const { split, theme, person, tag, sessions, note, honesty, lang, t } = ctx;
+  return (
+    <View style={{ paddingHorizontal: 16, gap: 16 }}>
+      <AthletePhoto theme={theme} style={{ width: "100%", aspectRatio: 4 / 3 }} />
+      <Text style={{ color: theme.accentText, fontSize: 13, fontWeight: "700" }}>{tag}</Text>
+      <Text accessibilityRole="header" style={{ color: theme.text, fontSize: 28, fontWeight: "700" }}>{person}</Text>
+      <Text style={{ color: theme.muted }}>{sessions}</Text>
+      <Text style={{ color: theme.body, fontSize: 15 }}>{note}</Text>
+      <Honesty theme={theme} text={honesty} />
+      {split.schedule.map((day, i) => (
+        <View key={i} style={{ borderTopWidth: 1, borderColor: theme.border, paddingTop: 12, gap: 8 }}>
+          <Text accessibilityRole="header" style={{ color: theme.text, fontSize: 17, fontWeight: "700" }}>{dayName(day, lang)}</Text>
+          {showGain(split, day) ? <Text style={{ color: theme.accentText, fontSize: 13 }}>{t("insp.gainDay")}</Text> : null}
+          {day.exercises.map((e, j) => (
+            <View key={j} style={{ gap: 4, borderBottomWidth: j === day.exercises.length - 1 ? 0 : 1, borderColor: theme.border, paddingVertical: 8 }}>
+              <ExName ekey={e.key} lang={lang} color={theme.body} stacked />
+              <Sets splitDayEx={e} lang={lang} t={t} color={theme.accentText} />
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
 
 function pad2(n: number) { return String(n).padStart(2, "0"); }
 
@@ -79,10 +107,10 @@ function Chip({ text, color, border }: { text: string; color: string; border: st
   );
 }
 
-function ExName({ ekey, lang, color }: { ekey: string; lang: Lang; color: string }) {
+function ExName({ ekey, lang, color, stacked }: { ekey: string; lang: Lang; color: string; stacked?: boolean }) {
   const meta = CATALOG_BY_KEY.get(ekey);
   const name = meta ? (lang === "ar" ? meta.ar : meta.en) : ekey;
-  return <Text style={{ flex: 1, color, fontSize: 14, lineHeight: 19 }}>{name}</Text>;
+  return <Text style={{ flex: stacked ? undefined : 1, color, fontSize: 14, lineHeight: stacked ? undefined : 19 }}>{name}</Text>;
 }
 
 function Sets({ splitDayEx, lang, t, color, font }: { splitDayEx: InspiredDay["exercises"][number]; lang: Lang; t: Ctx["t"]; color: string; font?: string }) {
@@ -93,18 +121,22 @@ function Sets({ splitDayEx, lang, t, color, font }: { splitDayEx: InspiredDay["e
 function SourceRow({ theme, splitId }: { theme: InspiredTheme; splitId: string }) {
   const { t } = useI18n();
   const url = t(`insp.src.${splitId}` as StringKey);
+  const [failed, setFailed] = useState(false);
   return (
+    <View style={{ gap: 8 }}>
     <Pressable
       accessibilityRole="link"
-      onPress={() => void Linking.openURL(url).catch(() => undefined)}
-      style={{ marginHorizontal: 16, minHeight: 50, paddingHorizontal: 14, borderRadius: 10, backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+      onPress={() => { setFailed(false); void Linking.openURL(url).catch(() => setFailed(true)); }}
+      style={{ marginHorizontal: 16, minHeight: 50, paddingHorizontal: 14, borderRadius: 10, backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Icon name="export" color={theme.accentText} size={16} />
         <Text style={{ color: theme.accentText, fontSize: 14, fontWeight: "600" }}>{t("insp.source")}</Text>
       </View>
-      <Text style={{ color: theme.muted, fontSize: 13 }}>{sourceDomain(url)}</Text>
+      <Text style={{ color: theme.muted, fontSize: 13, flexShrink: 1 }}>{sourceDomain(url)}</Text>
     </Pressable>
+    {failed ? <Text accessibilityLiveRegion="polite" style={{ color: theme.text, marginHorizontal: 16 }}>{t("insp.sourceError")}</Text> : null}
+    </View>
   );
 }
 

@@ -31,7 +31,8 @@ describe("exercise progression layout", () => {
     expect(screen).not.toContain("footer=");
   });
   it("the gear in the native header opens the setup sheet; each row opens the existing editor", () => {
-    expect(screen).toContain('headerRight: () => <IconButton icon="settings" label={t("trend.setup.open")} onPress={() => setSheet("menu")} />');
+    expect(screen).toContain('headerRight: () => name && !failed ? <IconButton icon="settings" label={t("trend.setup.open")}');
+    expect(screen).toContain('if (!lock.current) setSheet("menu")');
     for (const row of ['t("trend.setup.target")', 't("trend.setup.setsReps")', 't("trend.setup.jumps")', 't("trend.setup.focus")']) expect(screen, row).toMatch(new RegExp(`<ListRow\\s+title={${row.replace(/[.()]/g, "\\$&")}}`));
     for (const editor of ["achievements.setPin(", "programmes.setExercisePrescription(", "specWithJump(", '"ExerciseLoads"', "programmes.updateExercise("]) expect(screen, editor).toContain(editor);
     expect(screen).toContain("<Sheet visible={sheet !== null}");

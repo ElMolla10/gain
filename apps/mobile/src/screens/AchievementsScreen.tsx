@@ -3,6 +3,7 @@ import React, { useCallback, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useServices } from "../AppContext";
 import { diagnostics } from "../diagnostics";
+import { isolateLtr } from "../i18n/format";
 import { useI18n } from "../i18n";
 import type { SurfaceBadge } from "../logic/achievementSurface";
 import { latestPr, medalCount, shelves, slotRow, trainingDays, type ShelfItem } from "../logic/achievementShowcase";
@@ -27,10 +28,12 @@ export function AchievementsScreen() {
   const [attempt, setAttempt] = useState(0);
   const [detail, setDetail] = useState<SurfaceBadge | null>(null);
   const unveiled = useRef(false);
+  const focusVersion = useRef(0);
 
   useFocusEffect(
     useCallback(() => {
       let alive = true;
+      focusVersion.current++;
       setFailed(false);
       void Promise.all([achievements.listCabinet(), achievements.getHome()])
         .then(([cabinet, home]) => {
@@ -44,6 +47,7 @@ export function AchievementsScreen() {
         });
       return () => {
         alive = false;
+        focusVersion.current++;
       };
     }, [achievements, attempt]),
   );
@@ -64,13 +68,22 @@ export function AchievementsScreen() {
   const pr = latestPr(items);
   const unveil = (home.bannerCount ?? 0) > 0 && !unveiled.current;
   const endUnveil = () => {
+    if (unveiled.current) return;
     unveiled.current = true;
     void achievements
       .dismissBanner()
       .then(() => setHome((h) => (h ? { ...h, bannerCount: null } : h)))
       .catch((e) => diagnostics.record("warn", "cabinet", e));
   };
-  const refreshHome = () => void achievements.getHome().then(setHome).catch((e) => diagnostics.record("warn", "cabinet", e));
+  const refreshHome = () => {
+    const revision = focusVersion.current;
+    void achievements.getHome().then(next => {
+      if (revision === focusVersion.current) setHome(next);
+    }).catch(e => {
+      diagnostics.record("warn", "cabinet", e);
+      if (revision === focusVersion.current) setFailed(true);
+    });
+  };
 
   return (
     <Screen tab>
@@ -78,7 +91,11 @@ export function AchievementsScreen() {
         <PlateBadge days={days.days} />
         <AppText accessibilityRole="header" style={{ flex: 1, fontSize: ty.title, fontWeight: "600" }}>{t("achv.cabinet.title")}</AppText>
       </View>
-      <AppText style={{ fontSize: ty.label, color: p.muted }}>{t("achv.compact.summary", { earned: medals.earned, total: medals.total, days: days.days ?? 0 })}</AppText>
+      <AppText style={{ fontSize: ty.section, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
+        {days.days === null
+          ? t("achv.compact.medalsOnly", { earned: medals.earned, total: medals.total })
+          : t("achv.compact.summary", { earned: medals.earned, total: medals.total, days: days.floor ? isolateLtr(`${days.days}+`) : days.days })}
+      </AppText>
       <CabinetUnveil active={unveil} count={home.bannerCount ?? 0} order={unveilOrder(groups)} onDone={endUnveil}>
         <NextMedals cabinet={items} onOpen={setDetail} />
       </CabinetUnveil>

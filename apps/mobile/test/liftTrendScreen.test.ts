@@ -26,6 +26,7 @@ vi.mock("react-native", () => {
   const ReactActual = require("react") as typeof import("react");
   return {
     View: "View",
+    useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
     ScrollView: "ScrollView",
     Pressable: "Pressable",
     TextInput: "TextInput",
@@ -170,6 +171,28 @@ describe("Exercise progression: Summary", () => {
     expect(copyOf(tree)).not.toContain("On pace for");
     (tree.find((n) => n.type === "TextInput")!.props.onEndEditing as () => void)();
     expect(onGoalChange).toHaveBeenCalledWith(140);
+  });
+
+  it("does not clear or change a stored goal on unchanged or invalid input", () => {
+    const onGoalChange = vi.fn();
+    const render = setup(rising, { goalKg: 92.5, onGoalChange });
+    const input = () => render().find(n => n.type === "TextInput")!;
+    expect(input().props.value).toBe("92.5");
+    (input().props.onEndEditing as () => void)();
+    expect(onGoalChange).not.toHaveBeenCalled();
+    (input().props.onChangeText as (s: string) => void)("-100");
+    expect(copyOf(render())).toContain("Enter a valid positive goal weight.");
+    (input().props.onEndEditing as () => void)();
+    expect(onGoalChange).not.toHaveBeenCalled();
+    (input().props.onChangeText as (s: string) => void)("");
+    (input().props.onEndEditing as () => void)();
+    expect(onGoalChange).toHaveBeenCalledWith(null);
+  });
+
+  it("omits estimated rep max for assisted movements", () => {
+    const render = setup(rising, { lift: { ...lift, setup: "assisted" } });
+    const tabs = render().filter(n => n.props.accessibilityRole === "tab");
+    expect(tabs.map(n => n.props.accessibilityLabel)).not.toContain("Rep Max");
   });
 
   it("a saved goal is shown on open; reached, far and not-on-pace goals read plainly", () => {

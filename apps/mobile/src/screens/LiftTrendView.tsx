@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { FlatList, Pressable, TextInput, View } from "react-native";
+import { FlatList, Pressable, TextInput, View, useWindowDimensions } from "react-native";
 import {
   bestSessionVolume,
   bestSetVolume,
@@ -31,7 +31,6 @@ import {
   groupedNumber,
   monthPart,
   monthYear,
-  parseGoal,
   rangeStart,
   repMaxRows,
   sessionVolumeKg,
@@ -42,6 +41,7 @@ import {
   type PrSetRef,
   type SummaryRange,
 } from "../logic/progressionSummary";
+import { parseNumber } from "../logic/gymInput";
 import { kgToUnit, unitToKg, weightText } from "../logic/units";
 import { radius, space, type as ty, usePalette } from "../theme";
 import { AppText, Screen, useInputFont } from "../ui";
@@ -69,6 +69,8 @@ export function LiftTrendView({
   whySentence,
   goalKg,
   onGoalChange,
+  goalBusy = false,
+  goalError,
   prSets,
   now = Date.now(),
 }: {
@@ -84,16 +86,21 @@ export function LiftTrendView({
   /** Saved Summary goal (kg), per exercise and setup. */
   goalKg?: number | null;
   onGoalChange?: (kg: number | null) => void;
+  goalBusy?: boolean;
+  goalError?: string | null;
   /** Verified PRs on this lift and setup; drives the PRs tile and the History chips. */
   prSets?: PrSetRef[];
   now?: number;
 }) {
   const { t, lang, unit, unitText } = useI18n();
   const p = usePalette();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 360 || fontScale > 1.3;
   const inputFont = useInputFont("600");
   const [tab, setTab] = useState<ProgressionTab>("summary");
   const [range, setRange] = useState<SummaryRange>("all");
-  const [goalText, setGoalText] = useState<string>(goalKg ? String(Math.round(kgToUnit(goalKg, unit))) : "");
+  const savedGoalText = goalKg ? String(Number(kgToUnit(goalKg, unit).toFixed(3))) : "";
+  const [goalText, setGoalText] = useState<string>(savedGoalText);
   const assisted = lift.setup === "assisted";
   const timed = trend.timed ?? (isTimedMeasure(lift.measure) ? lift.measure : null);
   const e1rmMode = !timed && !assisted;
@@ -127,8 +134,10 @@ export function LiftTrendView({
   const prCount = prSets ? prSets.length : newestFirst.reduce((n, h) => n + workingSets(h).filter(({ set, index }) => isPrSet(h, set, index)).length, 0);
 
   // ---- Summary -------------------------------------------------------------------------------------------------------------
-  const goalUnit = parseGoal(goalText);
-  const goalKgTyped = goalUnit === null ? null : unitToKg(goalUnit, unit);
+  const parsedGoal = parseNumber(goalText.replace(",", "."));
+  const goalUnit = parsedGoal !== null && parsedGoal > 0 && parsedGoal < 10_000 ? parsedGoal : null;
+  const goalInvalid = goalText.trim() !== "" && goalUnit === null;
+  const goalKgTyped = goalText === savedGoalText ? goalKg ?? null : goalUnit === null ? null : unitToKg(goalUnit, unit);
   const eta: GoalEta | null = e1rmMode && proj.canProject && goalKgTyped !== null ? goalEta(proj, goalKgTyped, now) : null;
   const horizonAt = proj.currentAt !== null ? Math.max(now, proj.currentAt) + 90 * DAY_MS : now;
   const projEndAt = eta?.kind === "eta" ? eta.at : horizonAt;
@@ -142,7 +151,7 @@ export function LiftTrendView({
   const chartEnd = projection ? projection.at : chartPoints[chartPoints.length - 1]?.at ?? now;
   const goalInfo = eta ? goalLine(eta, lang, t) : null;
   const onPaceText =
-    e1rmMode && proj.canProject && !proj.notOnPace && goalKgTyped === null
+    e1rmMode && proj.canProject && !proj.notOnPace && goalKgTyped === null && !goalInvalid
       ? t("trend.goal.onPace", { load: withUnit(String(wholeInUnit(projectE1rm(proj, horizonAt) ?? 0, unit))), when: monthPart(horizonAt, lang, t) })
       : null;
   const headlineNumber = e1rmMode && proj.current !== null ? String(wholeInUnit(proj.current, unit)) : null;
@@ -175,32 +184,33 @@ export function LiftTrendView({
   );
 
   const goalRow = e1rmMode && proj.canProject ? (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, borderTopWidth: 1, borderColor: p.border, paddingTop: space.md }}>
+    <View style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center", gap: space.md, borderTopWidth: 1, borderColor: p.border, paddingTop: space.md }}>
       <AppText style={{ color: p.muted }}>{t("trend.goal.label")}</AppText>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, borderWidth: 1.5, borderColor: goalText ? p.accent : p.edge, borderRadius: radius.pill, paddingHorizontal: space.md, minHeight: 40 }}>
         <TextInput
           accessibilityLabel={t("trend.goal.a11y", { unit: unitText })}
           value={goalText}
           onChangeText={setGoalText}
-          onEndEditing={() => onGoalChange?.(goalKgTyped)}
+          editable={!goalBusy}
+          onEndEditing={() => { if (!goalBusy && !goalInvalid && goalText !== savedGoalText) onGoalChange?.(goalKgTyped); }}
           keyboardType="decimal-pad"
           returnKeyType="done"
-          maxLength={6}
+          maxLength={10}
           {...numberPadAccessory(t)}
-          style={{ ...inputFont, width: 48, color: p.text, fontSize: ty.body, paddingVertical: space.xs, textAlign: "center" }}
+          style={{ ...inputFont, minWidth: 68, flexShrink: 1, color: p.text, fontSize: ty.body, paddingVertical: space.xs, textAlign: "center" }}
         />
         <AppText style={{ fontSize: ty.label, color: p.muted }}>{unitText}</AppText>
       </View>
-      <View style={{ flex: 1, alignItems: "flex-end" }}>
-        <AppText style={{ fontSize: ty.label, fontWeight: goalInfo?.tone === "accent" || (!goalInfo && onPaceText) ? "600" : "400", color: goalInfo ? (goalInfo.tone === "accent" ? p.accent : p.muted) : p.accent }}>
-          {goalInfo?.text ?? onPaceText ?? ""}
+      <View style={{ flex: 1, alignItems: stacked ? "flex-start" : "flex-end" }}>
+        <AppText style={{ fontSize: ty.label, fontWeight: goalInfo?.tone === "accent" || (!goalInfo && onPaceText) ? "600" : "400", color: goalInvalid || goalError ? p.danger : goalInfo ? (goalInfo.tone === "accent" ? p.accent : p.muted) : p.accent }}>
+          {goalInvalid ? t("trend.goal.invalid") : goalError ?? goalInfo?.text ?? onPaceText ?? ""}
         </AppText>
       </View>
     </View>
   ) : null;
 
   const chartCard = (
-    <View style={{ borderRadius: radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: p.card, padding: space.lg, gap: space.md }}>
+    <View style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: p.border, paddingVertical: space.lg, gap: space.md }}>
       <View style={{ gap: space.xs }}>
         {eyebrow(e1rmMode ? t("trend.e1rm") : t("trend.topSet"))}
         <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", columnGap: space.sm }}>
@@ -248,9 +258,9 @@ export function LiftTrendView({
     : "—";
   const bestVolumeText = records.sessionVol ? withUnit(groupedNumber(kgToUnit(records.sessionVol.volume, unit), lang)) : "—";
   const tile = (label: string, value: string) => (
-    <View key={label} style={{ flex: 1, borderRadius: radius.button, borderWidth: 1, borderColor: p.border, backgroundColor: p.card, padding: space.md, gap: 2 }}>
-      <AppText numberOfLines={1} style={{ fontSize: ty.caption, color: p.muted }}>{label}</AppText>
-      <AppText numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: ty.body, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{value}</AppText>
+    <View key={label} style={{ flex: 1, gap: space.xs, borderTopWidth: 1, borderColor: p.border, paddingVertical: space.sm }}>
+      <AppText style={{ fontSize: ty.caption, color: p.muted }}>{label}</AppText>
+      <AppText style={{ fontSize: ty.section, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{value}</AppText>
     </View>
   );
 
@@ -264,11 +274,11 @@ export function LiftTrendView({
           <AppText style={{ color: p.accent, fontWeight: "600" }}>{t("trend.seeAll")}</AppText>
         </Pressable>
       </View>
-      <View style={{ borderRadius: radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: p.card, overflow: "hidden" }}>
+      <View style={{ borderTopWidth: 1, borderColor: p.border }}>
         {recentSessions.map((h, i) => {
           const top = topOf(h);
           return (
-            <View key={`${h.performedAt}-${i}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.lg, minHeight: 52, borderTopWidth: i === 0 ? 0 : 1, borderColor: p.border }}>
+            <View key={`${h.performedAt}-${i}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm, flexWrap: "wrap", paddingVertical: space.sm, minHeight: 52, borderTopWidth: i === 0 ? 0 : 1, borderColor: p.border }}>
               <AppText style={{ color: p.muted }}>{formatDay(sessionAt(h), lang, now)}</AppText>
               <AppText style={{ fontWeight: "700", fontVariant: ["tabular-nums"] }}>{top ? setText(top) : "—"}</AppText>
             </View>
@@ -282,9 +292,9 @@ export function LiftTrendView({
     <>
       {hero}
       {chartCard}
-      <View style={{ flexDirection: "row", gap: space.sm }}>
+      <View style={{ flexDirection: stacked ? "column" : "row", gap: space.md }}>
         {tile(t("trend.stat.bestSet"), bestSetText)}
-        {tile(t("trend.stat.bestVolume"), bestVolumeText)}
+        {!timed ? tile(t("trend.stat.bestVolume"), bestVolumeText) : null}
         {tile(t("trend.stat.prs"), String(prCount))}
       </View>
       {recent}
@@ -297,8 +307,8 @@ export function LiftTrendView({
     const sets = workingSets(h);
     const volume = sessionVolumeKg(h);
     return (
-      <View style={{ borderRadius: radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: p.card, paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm, marginBottom: space.sm }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingVertical: space.md, gap: space.sm }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm }}>
           <AppText style={{ fontWeight: "700" }}>{formatDay(at, lang, now)}</AppText>
           {importedAt.has(at) ? (
             <View style={{ borderWidth: 1, borderColor: p.edge, borderRadius: radius.pill, paddingHorizontal: space.sm }}>
@@ -314,8 +324,8 @@ export function LiftTrendView({
           <View key={index} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 28 }}>
             <AppText style={{ fontWeight: "600", fontVariant: ["tabular-nums"] }}>{loggedText(set)}</AppText>
             {isPrSet(h, set, index) ? (
-              <View style={{ paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: p.fill }}>
-                <AppText style={{ fontSize: ty.caption, fontWeight: "700", color: p.onFill }}>{t("trend.prChip")}</AppText>
+              <View style={{ paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: p.tint, borderWidth: 1, borderColor: p.accent }}>
+                <AppText style={{ fontSize: ty.caption, fontWeight: "700", color: p.accent }}>{t("trend.prChip")}</AppText>
               </View>
             ) : null}
           </View>
@@ -342,7 +352,7 @@ export function LiftTrendView({
         onChange={setTab}
         options={[
           { value: "summary", label: t("trend.tab.summary") },
-          ...(timed ? [] : [{ value: "repMax" as const, label: t("trend.tab.repMax") }]),
+          ...(timed || assisted ? [] : [{ value: "repMax" as const, label: t("trend.tab.repMax") }]),
           { value: "history", label: t("trend.tab.history") },
         ]}
       />

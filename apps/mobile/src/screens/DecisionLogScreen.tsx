@@ -1,6 +1,6 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { renderReason } from "@gain/engine";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { useServices } from "../AppContext";
 import type { DecisionLift, DecisionListItem } from "../db/decisionRepo";
@@ -9,7 +9,7 @@ import { exerciseLabels } from "../i18n/format";
 import { formatDay } from "../logic/dateText";
 import { localizeReason } from "../logic/units";
 import { space, usePalette } from "../theme";
-import { AppText, BigButton, Chip, EmptyState, FilterPanel, LoadingState, Screen } from "../ui";
+import { AppText, BigButton, Chip, EmptyState, ErrorState, FilterPanel, LoadingState, Screen } from "../ui";
 import { DecisionCard10x } from "../components/why/DecisionCard10x";
 
 const PAGE = 40;
@@ -25,30 +25,40 @@ export function DecisionLogScreen() {
   const [total, setTotal] = useState(0);
   const [lifts, setLifts] = useState<DecisionLift[]>([]);
 
-  const load = useCallback(
-    async (exerciseId: string | null, limit: number) => {
-      setItems(await decisions.list({ exerciseId, limit }));
-      setTotal(await decisions.count(exerciseId));
-      setLifts(await decisions.lifts());
-    },
-    [decisions],
-  );
-  useFocusEffect(
-    useCallback(() => {
-      void load(filter, Math.max(PAGE, items?.length ?? 0));
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [load, filter]),
-  );
+  const [limit, setLimit] = useState(PAGE);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const version = useRef(0);
 
+  useFocusEffect(useCallback(() => {
+    const request = ++version.current;
+    setFailed(false);
+    setItems(null);
+    void Promise.all([decisions.list({ exerciseId: filter, limit }), decisions.count(filter), decisions.lifts()])
+      .then(([rows, count, choices]) => {
+        if (request !== version.current) return;
+        setItems(rows);
+        setTotal(count);
+        setLifts(choices);
+      })
+      .catch(() => { if (request === version.current) setFailed(true); });
+    return () => { version.current++; };
+  }, [decisions, filter, limit, attempt]));
+
+  const choose = (exerciseId: string | null) => {
+    setLimit(PAGE);
+    setFilter(exerciseId);
+  };
+  if (failed) return <ErrorState title={t("dec.readFailed")} retryLabel={t("data.retry")} onRetry={() => setAttempt(n => n + 1)} />;
   if (!items) return <LoadingState />;
   return (
     <Screen>
       <AppText style={{ color: p.muted }}>{t("dec.intro")}</AppText>
-      <FilterPanel title={t("pick.filters")} activeCount={filter === null ? 0 : 1} clearLabel={t("tpl.clear")} onClear={() => setFilter(null)}>
+      <FilterPanel title={t("pick.filters")} activeCount={filter === null ? 0 : 1} clearLabel={t("tpl.clear")} onClear={() => choose(null)}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          <Chip label={t("dec.all")} selected={filter === null} onPress={() => setFilter(null)} />
+          <Chip radio label={t("dec.all")} selected={filter === null} onPress={() => choose(null)} />
           {lifts.map((l) => (
-            <Chip key={l.exerciseId} label={exerciseLabels(l, lang).primary} selected={filter === l.exerciseId} onPress={() => setFilter(l.exerciseId)} />
+            <Chip radio key={l.exerciseId} label={exerciseLabels(l, lang).primary} selected={filter === l.exerciseId} onPress={() => choose(l.exerciseId)} />
           ))}
         </View>
       </FilterPanel>
@@ -70,7 +80,7 @@ export function DecisionLogScreen() {
           />
         );
       })}
-      {items.length < total ? <BigButton label={t("dec.more")} variant="secondary" onPress={() => load(filter, items.length + PAGE)} /> : null}
+      {items.length < total ? <BigButton label={t("dec.more")} variant="secondary" onPress={() => setLimit(items.length + PAGE)} /> : null}
     </Screen>
   );
 }

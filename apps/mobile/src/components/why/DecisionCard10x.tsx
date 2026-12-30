@@ -9,7 +9,7 @@ import { actionOf, hasNumber } from "../../logic/decisionText";
 import { loadTargetText } from "../../logic/bidiText";
 import { isTimed, targetQuantity } from "../../logic/quantity";
 import { space, usePalette } from "../../theme";
-import { AppText, BigButton, Card } from "../../ui";
+import { AppText, BigButton } from "../../ui";
 
 interface DecisionCard10xProps {
   decision: DecisionListItem;
@@ -37,16 +37,13 @@ export function DecisionCard10x({ decision: d, sentence, onWhy, dateFormatted }:
 
   // Lifter action status
   const actionText = t(a.key as StringKey, a.editedLoad !== null ? { load: fmt(a.editedLoad) } : undefined);
-  let actionIcon = "✓";
-  if (a.key.includes("edited")) actionIcon = "✎";
-  else if (a.key.includes("declined") || a.key.includes("skipped")) actionIcon = "✕";
 
   return (
-    <Card style={styles.card}>
+    <View style={[styles.card, { borderTopWidth: 1, borderColor: p.border }]}>
       {/* Date & Training Day Header */}
       <View style={styles.headerRow}>
         <AppText style={[styles.dateText, { color: p.muted }]}>{dateFormatted ?? formatDay(d.decidedAt, lang)}</AppText>
-        <View style={[styles.dayBadge, { backgroundColor: p.card, borderColor: p.border }]}>
+        <View style={[styles.dayBadge, { borderColor: p.border }]}>
           <AppText style={[styles.dayText, { color: p.text }]}>{t("dec.for", { day: d.dayName })}</AppText>
         </View>
       </View>
@@ -56,14 +53,13 @@ export function DecisionCard10x({ decision: d, sentence, onWhy, dateFormatted }:
         <AppText style={[styles.exerciseName, { color: p.text }]} accessibilityRole="header">
           {exerciseLabels(d, lang).primary}
         </AppText>
-        <View style={[styles.actionBadge, { backgroundColor: p.card, borderColor: p.border }]}>
-          <AppText style={styles.actionIcon}>{actionIcon}</AppText>
+        <View style={[styles.actionBadge, { borderColor: p.border }]}>
           <AppText style={[styles.actionText, { color: p.text }]}>{actionText}</AppText>
         </View>
       </View>
 
       {/* Target Pill */}
-      <View style={[styles.targetBox, { backgroundColor: p.card, borderColor: p.border }]}>
+      <View style={[styles.targetBox, { borderColor: p.border }]}>
         <AppText style={[styles.targetLabel, { color: p.text }]}>{targetStr}</AppText>
       </View>
 
@@ -85,20 +81,20 @@ export function DecisionCard10x({ decision: d, sentence, onWhy, dateFormatted }:
 
       {/* Why action button */}
       <BigButton label={t("dec.why")} variant="secondary" onPress={onWhy} />
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    padding: space.md,
-    borderRadius: 16,
+    paddingVertical: space.md,
     gap: space.sm,
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap", gap: space.xs,
   },
   dateText: {
     fontSize: 13,
@@ -107,8 +103,7 @@ const styles = StyleSheet.create({
   dayBadge: {
     paddingHorizontal: space.sm,
     paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
+    flexShrink: 1,
   },
   dayText: {
     fontSize: 13,
@@ -131,8 +126,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: space.sm,
     paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
+    flexShrink: 1,
     gap: 4,
   },
   actionIcon: {
@@ -143,14 +137,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   targetBox: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: 10,
-    borderWidth: 1,
+    paddingVertical: space.xs,
   },
   targetLabel: {
-    fontSize: 16,
-    fontWeight: "700",
+    fontSize: 20,
+    fontWeight: "600",
   },
   reasonBox: {
     borderStartWidth: 3,

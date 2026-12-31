@@ -453,7 +453,7 @@ export function FinishScreen() {
           onClose={() => setShareOpen(false)}
           // Each action fires only after the sheet has fully closed (a share sheet opened during the dismiss may never show on iOS) (D-R3).
           items={[
-            ...(detail && summary.totals.counted > 0 ? [{ label: t("progress.share"), onPress: () => afterSheet(() => void achievementShare.current?.()) }] : []),
+            ...(detail && summary.totals.counted > 0 ? [{ label: t("story.share.recap"), onPress: () => afterSheet(() => void achievementShare.current?.()) }] : []),
             { label: t("recap.shareText"), onPress: () => afterSheet(() => void shareWorkoutText()) },
             { label: t("card.share"), onPress: () => afterSheet(() => void shareCard()) },
             ...(link ? [] : [{ label: t("link.share"), onPress: () => afterSheet(() => setAskLink(true)) }]),

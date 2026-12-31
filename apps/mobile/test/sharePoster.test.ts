@@ -10,7 +10,7 @@ import { BENCH, earned, pr, row } from "./achievementFixtures";
 
 const settings = vi.hoisted(() => ({ lang: "en" as "en" | "ar" }));
 vi.mock("react", async (orig) => (await import("./achievementRender")).mockReactHooks(await orig(), { useContext: () => null }));
-vi.mock("react-native", () => ({ View: "View", Pressable: "Pressable", Share: { share: vi.fn() }, useWindowDimensions: () => ({ fontScale: 1, width: 400, height: 800 }) }));
+vi.mock("react-native", () => ({ View: "View", Image: "Image", Pressable: "Pressable", Share: { share: vi.fn() }, useWindowDimensions: () => ({ fontScale: 1, width: 400, height: 800 }) }));
 vi.mock("react-native-svg", () => ({ SvgXml: "SvgXml", default: "Svg", Circle: "Circle", ClipPath: "ClipPath", Defs: "Defs", Ellipse: "Ellipse", G: "G", LinearGradient: "LinearGradient", Path: "Path", RadialGradient: "RadialGradient", Rect: "Rect", Stop: "Stop", Text: "SvgText", TextPath: "TextPath" }));
 vi.mock("../src/diagnostics", () => ({ diagnostics: { record: () => {} } }));
 vi.mock("../src/i18n", () => ({ useI18n: () => ({ lang: settings.lang, unit: "kg", direction: settings.lang === "ar" ? "rtl" : "ltr", t: (k: Parameters<typeof translate>[1], p?: Record<string, string | number>) => translate(settings.lang, k, p) }) }));
@@ -46,7 +46,7 @@ describe("poster copy", () => {
     expect(posterKind(PR())).toBe("pr");
     expect(posterKind(earned("dedicated_25", 1))).toBe("medal");
     expect(posterKind(row({ id: "x", badgeId: "strength_pr", evidence: null }))).toBe("medal");
-    expect(POSTER_H.medal / POSTER_W).toBe(1.25);
+    expect(Object.values(POSTER_H).every(h => h / POSTER_W === 16 / 9)).toBe(true);
     expect(POSTER_H.plate / POSTER_W).toBeCloseTo(16 / 9, 1);
   });
   it("PR, weights hidden (default): the qualitative line, 'Weights hidden', and no load or unit anywhere", () => {
@@ -57,6 +57,7 @@ describe("poster copy", () => {
       expect(c.headline).toBe(translate(lang, "achv.share.heavier"));
       expect(c.sub).toBe(translate(lang, "achv.r2.poster.hidden"));
       expect(c.before).toBeNull();
+      expect(c.lift).toBeNull();
       expect(c.chip).toBeNull();
       for (const bad of ["80", "82.5", "82,5", "kg", "كجم", "+2.5"]) expect(all).not.toContain(bad);
       // The staircase keeps its shape (one step at least) but prints nothing.
@@ -69,6 +70,7 @@ describe("poster copy", () => {
     expect(en.headline).toBe(`${iso("82.5")}\u00A0kg\u00A0×\u00A0${iso("5")}`);
     expect(en.before).toBe(`Before ${iso(`${iso("80")}\u00A0kg\u00A0×\u00A0${iso("5")}`)}`);
     expect(en.chip).toContain("2.5");
+    expect(en.lift).toEqual({ weight: "82.5", unit: "kg", reps: 5 });
     const ar = posterCopy(PR(), ctx("ar", true));
     if (ar.kind !== "pr") throw new Error("kind");
     expect(ar.headline).toBe(`${iso("82.5")}\u00A0كجم\u00A0×\u00A0${iso("5")}`);
@@ -77,6 +79,7 @@ describe("poster copy", () => {
   it("plate: training days, the plate name, 'Training since' from first_session and qualified weeks (AR plural)", () => {
     const en = posterCopy(plate(), { ...ctx("en"), cabinet: [first(), plate()], qualifiedWeeks: 96 });
     if (en.kind !== "plate") throw new Error("kind");
+    expect(en.milestoneCount).toBe(250);
     expect([en.days, en.tier, en.tierName]).toEqual([412, "blue", "Blue plate"]);
     expect(en.since).toBe(`Training since ${iso("9 Mar 2024")}`);
     expect(en.weeks).toBe(`${iso("96")} qualified weeks`);
@@ -111,24 +114,26 @@ describe("poster copy", () => {
 
 describe("SharePoster render", () => {
   const render = (c: ReturnType<typeof posterCopy>) => expand(React.createElement(SharePoster, { copy: c }));
-  it("EN trees: 360 dp wide at the template's height; wordmark LTR; PR hidden draws the staircase with no text", () => {
+  it("EN trees: 360 × 640 story layout; wordmark LTR; PR hidden shows no weights", () => {
     const tree = render(posterCopy(PR(), ctx("en"))) as { props: { style: { width: number; height: number } } };
-    expect([tree.props.style.width, tree.props.style.height]).toEqual([360, 450]);
+    expect([tree.props.style.width, tree.props.style.height]).toEqual([360, 640]);
     const all = texts(tree);
     expect(all).toContain("GAIN");
-    expect(all).toContain("Heavier than last verified best");
-    expect(all.join(" ")).not.toMatch(/kg|82/);
+    expect(all).toContain("HEAVIER THAN LAST VERIFIED BEST");
+    expect(all.join(" ")).not.toMatch(/kg|82/i);
     expect(byType(tree, "SvgText")).toHaveLength(0);
     expect(byType(tree, "AppText").find((n) => n.props.children === "GAIN")!.props.ltr).toBe(true);
     const tall = render(posterCopy(plate(), ctx("en"))) as { props: { style: { height: number } } };
     expect(tall.props.style.height).toBe(640);
+    expect(texts(tall)).toContain("250");
+    expect(texts(tall)).toContain("TRAINING DAYS");
   });
   it("AR trees: Arabic copy, no LTR on Arabic, no tracking on Arabic eyebrows", () => {
     settings.lang = "ar";
     for (const r of [PR(), plate(), earned("dedicated_25", 1)]) {
       const tree = render(posterCopy(r, { ...ctx("ar", true), cabinet: [first(), r] }));
       const nodes = byType(tree, "AppText");
-      expect(texts(tree)).toContain("من سجل تمريني");
+      expect(texts(tree)).toContain("تمرّن. سجّل. اتقدّم.");
       for (const n of nodes) {
         const s = JSON.stringify(n.props.children ?? "");
         if (/[\u0600-\u06FF]/.test(s)) {

@@ -78,6 +78,20 @@ describe("Athletic picker", () => {
     search.props.onChangeText("row");
     expect(nodes(pick()).filter(n => n.type === "Pressable").map(n => n.key)).toEqual(["c"]);
   });
+  it("promotes only eligible favorites once, keeps filters and incompatible swaps intact", () => {
+    const props = { ...pickerProps(), favoriteIds: ["a", "b", "c"], favoriteOnlySimilar: true,
+      ranked: library.map((ex, i) => ({ ex, inGym: i !== 1, similar: true, compatible: i !== 2, muscle: 1 as const, samePattern: true })) };
+    const pick = () => render(() => ExercisePicker(props));
+    pick();
+    const tree = pick();
+    expect(texts(tree)).toContain("fav.pickerTitle");
+    expect(nodes(tree).filter(n => n.type === "Pressable").map(n => n.key)).toEqual(["a", "c"]);
+    expect(nodes(tree).filter(n => n.type === "Pressable" && n.props.accessibilityLabel?.includes("fav.favorite"))).toHaveLength(2);
+    expect(nodes(tree).filter(n => n.type === "Pressable" && n.key === "b")).toHaveLength(0);
+    nodes(tree).find(n => n.type === "Field" && n.props.label === "pick.search")!.props.onChangeText("row");
+    expect(texts(pick())).not.toContain("fav.pickerTitle");
+    expect(nodes(pick()).filter(n => n.type === "Pressable").map(n => n.key)).toEqual(["c"]);
+  });
   it("blocks duplicate creation and close, keeps failed input, and permits retry", async () => {
     const props = pickerProps();
     const pick = () => render(() => ExercisePicker(props));

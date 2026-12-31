@@ -4,13 +4,13 @@ import { useI18n } from "../../i18n";
 import { radius, space, type as ty, usePalette } from "../../theme";
 import { Icon } from "../Icon";
 import { gymDisplayName } from "../../logic/gymDisplayName";
-import { AppText, QuietAction } from "../../ui";
+import { AppText, IconButton, QuietAction } from "../../ui";
 
 /**
  * The header: the date (13/18 600 muted), the day name as the screen's ONE title (28/34 600, header role), decorative page dots beside it,
  * then the label ("Suggested today") and Change (hidden with one day).
  */
-export function TodayHeader({ date, dayName, label, dayIndex, dayCount, onChange, onStep, pagerName, onSettings, onGyms, activeGymName }: { date: string; dayName: string; label: string; dayIndex: number; dayCount: number; onChange: () => void; /** The day pager for screen readers: increment = next day. */ onStep?: (step: 1 | -1) => void; /** The day name the pager speaks (the title can say "Done for today"). */ pagerName?: string; onSettings?: () => void; onGyms?: () => void; activeGymName?: string | null }) {
+export function TodayHeader({ date, dayName, label, dayIndex, dayCount, onChange, onStep, pagerName, onSettings, onGyms, onFavorites, activeGymName }: { date: string; dayName: string; label: string; dayIndex: number; dayCount: number; onChange: () => void; /** The day pager for screen readers: increment = next day. */ onStep?: (step: 1 | -1) => void; /** The day name the pager speaks (the title can say "Done for today"). */ pagerName?: string; onSettings?: () => void; onFavorites?: () => void; onGyms?: () => void; activeGymName?: string | null }) {
   const { t } = useI18n();
   const p = usePalette();
   return (
@@ -44,6 +44,7 @@ export function TodayHeader({ date, dayName, label, dayIndex, dayCount, onChange
               </AppText>
             </Pressable>
           ) : null}
+          {onFavorites ? <IconButton icon="star" label={t("fav.title")} onPress={onFavorites} /> : null}
           {onSettings ? (
             <Pressable
               accessibilityRole="button"

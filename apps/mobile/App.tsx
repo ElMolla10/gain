@@ -95,6 +95,7 @@ import { SingleWorkoutScreen } from "./src/screens/SingleWorkoutScreen";
 import { OneOffEditScreen } from "./src/screens/OneOffEditScreen";
 import { MusclePriorityScreen } from "./src/screens/MusclePriorityScreen";
 import { SportProgramScreen } from "./src/screens/SportProgramScreen";
+import { FavoritesScreen } from "./src/screens/FavoritesScreen";
 import { TodayScreen } from "./src/screens/TodayScreen";
 import { SyncScreen } from "./src/screens/SyncScreen";
 import { createAutoSync } from "./src/sync/auto";
@@ -210,6 +211,7 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
           <Stack.Screen name="Finish" component={FinishScreen} options={{ title: t("finish.title"), headerBackVisible: false, gestureEnabled: false }} />
           <Stack.Screen name="ProgrammeEdit" component={ProgrammeEditScreen} options={{ title: t("prog.edit.title") }} />
           <Stack.Screen name="ProgrammeExposure" component={ProgrammeExposureScreen} options={{ title: t("prog.exposure.title") }} />
+          <Stack.Screen name="Favorites" component={FavoritesScreen} options={{ title: t("fav.title") }} />
           <Stack.Screen name="ProgrammeSwitch" component={ProgrammeSwitchScreen} options={{ title: t("prog.switch.title") }} />
           <Stack.Screen name="InspiredAthletes" component={InspiredAthletesScreen} options={{ headerShown: false }} />
           <Stack.Screen name="InspiredAthlete" component={InspiredAthleteScreen} options={{ headerShown: false }} />

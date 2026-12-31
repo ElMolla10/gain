@@ -25,7 +25,7 @@ import type { ExposureRow } from "../logic/exposure";
 type ProgrammeRouteParams = { activated?: boolean };
 
 type Nav = {
-  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "SportProgram" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout" | "InspiredAthletes", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
+  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "SportProgram" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout" | "InspiredAthletes" | "Favorites", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
   setParams: (params: Partial<ProgrammeRouteParams>) => void;
 };
 
@@ -119,6 +119,7 @@ export function ProgrammeScreen() {
           />
         ) : null}
         <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
+        <BigButton variant="secondary" icon="star" label={t("fav.title")} onPress={() => nav.navigate("Favorites")} />
         <EmptyState icon="plan" title={t("prog.none")} actionLabel={t("prog.switch.entry")} onAction={() => nav.navigate("ProgrammeSwitch")} />
         <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
         <BigButton variant="secondary" label={t("single.entry")} onPress={() => nav.navigate("SingleWorkout")} />
@@ -222,6 +223,7 @@ export function ProgrammeScreen() {
       </View>
 
       {/* Saved splits remains a distinct navigation card below the current split. */}
+      <BigButton variant="secondary" icon="star" label={t("fav.title")} onPress={() => nav.navigate("Favorites")} />
       <SavedSplitsCard count={data.savedCount} onPress={() => nav.navigate("ProgrammeSwitch")} />
 
       {/* One-day workout: does not edit the split or the saved-splits card. */}

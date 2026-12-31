@@ -79,7 +79,7 @@ export function TodayScreen() {
   const { repos, programmes, shortWeek, deload, weeklyPlan, finish, workout, history, gyms, db } = useServices();
   const { t, lang, unit, direction } = useI18n();
   const p = usePalette();
-  const navigation = useNavigation<{ navigate: (name: "Workout" | "Setup" | "Why" | "SessionDetail" | "Gyms" | "Settings", params?: { dayId: string } | { targetId: string } | { sessionId: string }) => void }>();
+  const navigation = useNavigation<{ navigate: (name: "Workout" | "Setup" | "Why" | "SessionDetail" | "Gyms" | "Settings" | "Favorites", params?: { dayId: string } | { targetId: string } | { sessionId: string }) => void }>();
   const [state, setState] = useState<Load<TodayData>>(LOADING);
   const [attempt, setAttempt] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -276,6 +276,7 @@ export function TodayScreen() {
     // No program: an empty workout can still be started (or the open one resumed). One workout open at a time.
     return (
       <Screen tab>
+        <BigButton variant="secondary" icon="star" label={t("fav.title")} onPress={() => navigation.navigate("Favorites")} />
         <EmptyState icon="plan" title={t("today.empty")} actionLabel={t("today.setupPlan")} onAction={() => navigation.navigate("Setup")} />
         <View style={{ alignItems: "center", gap: space.xs }}>
           {noProgramOpen ? (
@@ -409,7 +410,7 @@ export function TodayScreen() {
   return (
     <Screen tab footer={footer} footerInline={stack} scrollEnabled={!scrollLocked}>
       {/* The day name is the one title; the date, the label and Change sit around it (spec §0 row 0). */}
-      <TodayHeader date={formatDay(now, lang, now)} dayName={mode === "done" ? t("today.done.title") : chosen.name} label={mode === "done" ? t("today.done.next", { day: chosen.name }) : labelText} dayIndex={dayIndex} dayCount={data.days.length} onChange={() => setChangeOpen(true)} onStep={stepTo} pagerName={chosen.name} onSettings={() => navigation.navigate("Settings")} onGyms={() => navigation.navigate("Gyms")} activeGymName={data.activeGymName} />
+      <TodayHeader date={formatDay(now, lang, now)} dayName={mode === "done" ? t("today.done.title") : chosen.name} label={mode === "done" ? t("today.done.next", { day: chosen.name }) : labelText} dayIndex={dayIndex} dayCount={data.days.length} onChange={() => setChangeOpen(true)} onStep={stepTo} pagerName={chosen.name} onFavorites={() => navigation.navigate("Favorites")} onSettings={() => navigation.navigate("Settings")} onGyms={() => navigation.navigate("Gyms")} activeGymName={data.activeGymName} />
       {mode === "openElsewhere" ? <InlineStatus kind="warn" text={t("today.finishOpenFirst")} /> : null}
       {mode === "open" && data.openInfo?.startedAt != null ? (
         <AppText style={{ fontSize: ty.label, color: p.muted }}>{t("today.open.started", { time: clock(data.openInfo.startedAt), n: data.openInfo.saved, total: chosen.sets })}</AppText>

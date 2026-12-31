@@ -35,6 +35,8 @@ import { arGym, enGym } from "./strings.gym";
 import { arCoach, enCoach } from "./strings.coach";
 import { arSport, enSport } from "./strings.sport";
 
+import { enFavorites, arFavorites } from "./strings.favorites";
+
 export const en = {
   "app.name": "GAIN",
   "tab.today": "Today",
@@ -246,6 +248,7 @@ export const en = {
   ...enGym,
   ...enCoach,
   ...enSport,
+  ...enFavorites,
   ...enCollection,
   ...enEquipment,
 } as const;
@@ -463,6 +466,7 @@ export const ar: Record<StringKey, string> = {
   ...arGym,
   ...arCoach,
   ...arSport,
+  ...arFavorites,
   ...arCollection,
   ...arEquipment,
 };

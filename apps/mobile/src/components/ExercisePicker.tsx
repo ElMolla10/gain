@@ -42,6 +42,9 @@ export function ExercisePicker(props: {
   title?: string;
   /** What "most similar" is similar to, shown under its heading. */
   similarNote?: string;
+  favoriteIds?: readonly string[];
+  /** A swap only promotes favorites which are compatible and similar. */
+  favoriteOnlySimilar?: boolean;
 }) {
   const { t, lang } = useI18n();
   const p = usePalette();
@@ -84,16 +87,23 @@ export function ExercisePicker(props: {
     return [reason, r.inGym ? "" : t("workout.swap.gear")].filter(Boolean).join(" · ");
   };
   const browsing = !q.trim() && !group && !gear;
+  const favoriteSet = useMemo(() => new Set(props.favoriteIds ?? []), [props.favoriteIds]);
+  const favoriteRows = useMemo(() => found.filter(ex => {
+    if (!favoriteSet.has(ex.id)) return false;
+    const ranked = props.ranked?.[rankOf.get(ex.id) ?? -1];
+    return !props.ranked || !!ranked?.inGym && (!props.favoriteOnlySimilar || ranked.similar && ranked.compatible);
+  }), [found, favoriteSet, props.ranked, rankOf, props.favoriteOnlySimilar]);
   const recommended = useMemo(() => {
     if (!browsing) return [];
-    const available = new Map(found.map(e => [e.id, e]));
+    const promoted = new Set(favoriteRows.map(e => e.id));
+    const available = new Map(found.filter(e => !promoted.has(e.id)).map(e => [e.id, e]));
     const candidates = props.ranked ? topMatches.map(r => r.ex) : props.suggested ?? [];
     return [...new Set(candidates.map(e => e.id))].flatMap(id => available.has(id) ? [available.get(id)!] : []);
-  }, [browsing, found, props.ranked, props.suggested, topMatches]);
+  }, [browsing, found, props.ranked, props.suggested, topMatches, favoriteRows]);
   const remaining = useMemo(() => {
-    const recommendedIds = new Set(recommended.map(e => e.id));
+    const recommendedIds = new Set([...favoriteRows, ...recommended].map(e => e.id));
     return found.filter(e => !recommendedIds.has(e.id));
-  }, [found, recommended]);
+  }, [found, recommended, favoriteRows]);
   const shown = remaining.slice(0, limit);
 
   function startCreating() {
@@ -111,7 +121,7 @@ export function ExercisePicker(props: {
     const meta = [m.group ? t(`group.${m.group}` as StringKey) : "", t(`gear.${m.gear}` as StringKey), e.isCustom ? t("pick.own") : ""].filter(Boolean).join(" · ");
     const why = props.ranked ? whyLine(e.id) : "";
     return (
-      <Pressable key={e.id} accessibilityRole="button" onPress={() => props.onPick(e.id)} style={({ pressed }) => ({
+      <Pressable key={e.id} accessibilityRole="button" accessibilityLabel={favoriteSet.has(e.id) ? [l.primary, meta, t("fav.favorite"), why].filter(Boolean).join(", ") : undefined} onPress={() => props.onPick(e.id)} style={({ pressed }) => ({
         minHeight: 64, paddingVertical: space.sm, borderBottomWidth: 1, borderColor: p.border,
         flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: pressed ? p.raised : "transparent",
       })}>
@@ -121,6 +131,7 @@ export function ExercisePicker(props: {
           <AppText style={{ color: p.muted, fontSize: ty.caption }}>{meta}</AppText>
           {why ? <AppText style={{ color: p.accent, fontSize: ty.caption }}>{why}</AppText> : null}
         </View>
+        {favoriteSet.has(e.id) ? <Icon name="star" color={p.accent} size={20} /> : null}
         <Icon name="chevron" color={p.muted} size={20} mirror />
       </Pressable>
     );
@@ -232,6 +243,7 @@ export function ExercisePicker(props: {
               </FilterPanel>
               <BigButton variant="secondary" icon="plus" label={t("pick.create")} onPress={startCreating} />
               <AppText accessibilityLiveRegion="polite" style={{ color: p.muted, fontSize: ty.caption, fontVariant: ["tabular-nums"] }}>{t("pick.count", { n: found.length })}</AppText>
+              {favoriteRows.length > 0 ? <View style={{ gap: space.sm }}><AppText accessibilityRole="header" style={{ fontWeight: "600", fontSize: ty.section }}>{t("fav.pickerTitle")}</AppText><View>{favoriteRows.map(row)}</View></View> : null}
               {recommended.length > 0 ? <View style={{ gap: space.sm }}>
                 <AppText accessibilityRole="header" style={{ fontWeight: "600", fontSize: ty.section }}>{t(props.ranked ? "workout.swap.similar" : "pick.similar")}</AppText>
                 <AppText style={{ color: p.muted, fontSize: ty.caption }}>{props.ranked ? props.similarNote ?? t("workout.swap.similarNote") : t("pick.similarNote")}</AppText>

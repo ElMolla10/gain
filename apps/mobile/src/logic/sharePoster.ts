@@ -7,18 +7,21 @@ import type { AchievementEvidence } from "@gain/engine";
 type StrengthPrEvidence = Extract<AchievementEvidence, { kind: "strength_pr" }>;
 import type { Lang } from "../i18n/format";
 import type { StringKey } from "../i18n/strings";
-import { countKey, exerciseName, plateCopy } from "./achievementCopy";
+import { countKey, exerciseName } from "./achievementCopy";
 import { evidenceLine, formatSetEvidence } from "./achievementEvidence";
 import { plateTier, prBaseline, prDelta, prStair, type PlateTier, type StairStep } from "./achievementShowcase";
 import { prestigeForBadge, shareCardCopy, type SharePrivacy, type SurfaceBadge } from "./achievementSurface";
 import { formatDayFull } from "./dateText";
-import type { Unit } from "./units";
+import { unitLabel, weightText, type Unit } from "./units";
+import type { SessionDetail } from "../db/historyRepo";
+import type { SessionSummary } from "../db/finishRepo";
+import { workoutRecapStats } from "./workoutRecap";
 
 type T = (key: StringKey, params?: Record<string, string | number>) => string;
 
-/** Poster sizes in dp; captured at 1080 px wide (×3). Medal and PR are 4:5, the plate 9:16. */
+/** Poster sizes in dp; captured at 1080 px wide (×3). All share cards are 9:16 Instagram Stories. */
 export const POSTER_W = 360;
-export const POSTER_H = { medal: 450, pr: 450, plate: 640 } as const;
+export const POSTER_H = { medal: 640, pr: 640, plate: 640, recap: 640 } as const;
 export const POSTER_PX = 1080;
 
 export type PosterKind = keyof typeof POSTER_H;
@@ -33,6 +36,7 @@ export type PosterCopy =
       exercise: string;
       /** Weights on: "Before 12 kg × 6", the new set and the delta chip. Hidden: the qualitative line and "Weights hidden". */
       before: string | null;
+      lift: { weight: string; unit: string; reps: number } | null;
       headline: string;
       chip: string | null;
       sub: string | null;
@@ -41,9 +45,10 @@ export type PosterCopy =
       assisted: boolean;
       footer: string;
     }
-  | { kind: "plate"; badgeId: string; eyebrow: string; days: number; floor: boolean; tier: PlateTier; tierName: string; since: string | null; weeks: string | null; footer: string };
+  | { kind: "plate"; badgeId: string; eyebrow: string; days: number; milestoneCount: number | null; floor: boolean; tier: PlateTier; tierName: string; since: string | null; weeks: string | null; date: string | null; footer: string }
+  | { kind: "recap"; title: string; date: string; sets: number; exercises: number; minutes: number | null; footer: string };
 
-export function posterKind(row: Pick<SurfaceBadge, "badgeId" | "evidence">): PosterKind {
+export function posterKind(row: Pick<SurfaceBadge, "badgeId" | "evidence">): Exclude<PosterKind, "recap"> {
   if (row.badgeId.startsWith("hundred_club_") || row.badgeId.startsWith("lifetime_plate_")) return "plate";
   if (row.evidence?.kind === "strength_pr") return "pr";
   return "medal";
@@ -78,10 +83,12 @@ export function posterCopy(row: SurfaceBadge, ctx: PosterContext): PosterCopy {
       badgeId: row.badgeId,
       eyebrow: t("achv.r2.plate.eyebrow"),
       days,
+      milestoneCount: row.badgeId.startsWith("hundred_club_") ? (row.evidence?.kind === "hundred_club" ? row.evidence.tier : Number(row.badgeId.replace("hundred_club_", "")) || null) : null,
       floor,
       tier,
       tierName: t(`achv.r2.plate.${tier}` as StringKey),
       since: first?.earnedLocalDate ? t("achv.r2.poster.since", { date: formatDayFull(first.earnedLocalDate, lang) }) : null,
+      date,
       weeks: weeks && weeks > 0 ? t(countKey(weeks, lang, "achv.r2.poster.weeks.one", "achv.r2.poster.weeks.few"), { n: weeks }) : null,
       footer,
     };
@@ -98,6 +105,7 @@ export function posterCopy(row: SurfaceBadge, ctx: PosterContext): PosterCopy {
       date,
       exercise: exerciseName(row, lang),
       before: shown ? t("achv.r2.poster.before", { set: formatSetEvidence(e.previousBest.load, e.previousBest.reps, lang, unit) }) : null,
+      lift: shown ? { weight: weightText(e.newBest.load, unit), unit: unitLabel(unit, lang), reps: e.newBest.reps } : null,
       headline: shown ? formatSetEvidence(e.newBest.load, e.newBest.reps, lang, unit) : shareCardCopy(row, ctx).delta,
       chip: shown ? prDelta(e, lang, unit, t) : null,
       sub: shown ? null : t("achv.r2.poster.hidden"),
@@ -119,13 +127,19 @@ export function posterCopy(row: SurfaceBadge, ctx: PosterContext): PosterCopy {
   };
 }
 
-/** Every string a poster prints (for audits). */
+/** Story recap: only aggregate data and the workout title/date, never the full log. */
+export function recapPosterCopy(detail: SessionDetail, summary: SessionSummary, lang: Lang, t: T): PosterCopy {
+  const stats = workoutRecapStats(detail, summary);
+  return { kind: "recap", title: detail.empty ? t("today.emptyWorkout.name") : detail.single ? t("single.name") : detail.dayName, date: formatDayFull(detail.finishedAt, lang), sets: stats.sets, exercises: stats.exercises, minutes: stats.durationMinutes, footer: t("achv.r2.poster.from") };
+}
+
+/** Text-bearing copy fields for privacy audits (including legacy comparison metadata). */
 export function posterTexts(c: PosterCopy): string[] {
   const all =
     c.kind === "medal"
       ? [c.eyebrow, c.title, c.line, c.date]
       : c.kind === "pr"
         ? [c.eyebrow, c.date, c.exercise, c.before, c.headline, c.chip, c.sub]
-        : [c.eyebrow, String(c.days), c.tierName, c.since, c.weeks];
+        : c.kind === "plate" ? [c.eyebrow, String(c.days), c.tierName, c.since, c.weeks, c.date] : [c.title, c.date, String(c.sets), String(c.exercises), c.minutes === null ? null : String(c.minutes)];
   return [...all, c.footer].filter((s): s is string => !!s);
 }

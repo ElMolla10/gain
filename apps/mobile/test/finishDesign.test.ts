@@ -81,7 +81,7 @@ describe("Finish evidence lines read in the language's order (S-1 / F-2)", () =>
 describe("design QA round 1 (D-R1..D-R5)", () => {
   it("D-R1: the achievement card's share is in the Share menu; no standalone button on Finish", () => {
     expect(finish).toContain("shareRef={achievementShare}");
-    expect(finish).toMatch(/label: t\("progress\.share"\), onPress: \(\) => afterSheet/);
+    expect(finish).toMatch(/label: t\("story\.share\.recap"\), onPress: \(\) => afterSheet/);
     const card = src("components/AchievementCard.tsx");
     expect(card).toMatch(/\{shareRef \? null : <BigButton/);
   });

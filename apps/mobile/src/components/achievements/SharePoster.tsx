@@ -38,6 +38,11 @@ export function SharePoster({ copy, onArtReady }: { copy: PosterCopy; onArtReady
   const caption = (txt: string, center = false) => <StoryText size={14} style={{ textAlign: center ? "center" : "auto", letterSpacing: lang === "ar" ? 0 : 1.1 }} lines={2}>{txt}</StoryText>;
   const picture = (source: number, style: React.ComponentProps<typeof Image>["style"]) =>
     <Image source={source} resizeMode="cover" style={style} onLoad={onArtReady} />;
+  const recapRows: [string, string][] = copy.kind === "recap" ? [
+    [String(copy.sets), t("workout.stat.sets")],
+    [String(copy.exercises), t("recap.exercises")],
+    ...(copy.minutes == null ? [] : [[String(copy.minutes), t("story.minutes")] as [string, string]]),
+  ] : [];
   return <View collapsable={false} style={{ width: POSTER_W, height: h, overflow: "hidden", backgroundColor: BLACK, direction: "ltr" }}>
     {copy.kind === "pr" ? picture(prArt, { position: "absolute", top: 0, start: 0, width: POSTER_W, height: h }) : null}
     <View style={{ position: "absolute", start: PAD, top: STORY_SAFE.top, end: PAD }}>
@@ -64,11 +69,7 @@ export function SharePoster({ copy, onArtReady }: { copy: PosterCopy; onArtReady
         <StoryText size={42} lines={1}>{copy.title}</StoryText>
         <Rule />
         <StoryText size={13} style={{ color: LIME, letterSpacing: lang === "ar" ? 0 : 1 }}>{t("story.complete")}</StoryText>
-        {[
-          [String(copy.sets), t("workout.stat.sets")],
-          [String(copy.exercises), t("recap.exercises")],
-          ...(copy.minutes == null ? [] : [[String(copy.minutes), t("story.minutes")]]),
-        ].map(([value, label], i) => <View key={label} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: i ? 0.7 : 0, borderColor: storyBorder }}>
+        {recapRows.map(([value, label], i) => <View key={label} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: i ? 0.7 : 0, borderColor: storyBorder }}>
           <StoryText size={38} latin style={{ width: 85 }}>{value}</StoryText>
           <StoryText size={17} style={{ flex: 1 }}>{label}</StoryText>
         </View>)}

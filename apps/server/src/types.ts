@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  /** Optional secret JSON: acceptedName, displayName, welcome. Unset disables private edition redemption. */
+  PRIVATE_EDITION_CONFIG?: string;
   /** Retired development flag. "1" disables email sign-in with 503; codes are never returned over HTTP. */
   DEV_EMAIL_CODES?: string;
   /** Secret. When set (with EMAIL_FROM) email codes are sent through Resend. */

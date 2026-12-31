@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../edition/edition";
+import { EditionArt } from "../edition/art";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import React, { useCallback, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -24,6 +26,7 @@ export function AchievementsScreen() {
   const [items, setItems] = useState<SurfaceBadge[] | null>(null);
   const [home, setHome] = useState<AchievementHome | null>(null);
   const p = usePalette();
+  const edition = usePrivateEdition();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [detail, setDetail] = useState<SurfaceBadge | null>(null);
@@ -89,6 +92,7 @@ export function AchievementsScreen() {
     <Screen tab>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <PlateBadge days={days.days} />
+        {edition ? <EditionArt kind="flower" size={58} /> : null}
         <AppText accessibilityRole="header" style={{ flex: 1, fontSize: ty.title, fontWeight: "600" }}>{t("achv.cabinet.title")}</AppText>
       </View>
       <AppText style={{ fontSize: ty.section, fontWeight: "600", fontVariant: ["tabular-nums"] }}>

@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../edition/edition";
+import { editionInspiredTheme } from "../edition/subthemes";
 import { useNavigation, usePreventRemove, useRoute } from "@react-navigation/native";
 import React, { useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
@@ -45,7 +47,8 @@ function InspiredDetail({ split }: { split: (typeof INSPIRED_SPLITS)[number] }) 
   const lock = useRef(false);
   const committed = useRef(false);
   usePreventRemove(busy, () => {});
-  const theme = inspiredTheme(split.id);
+  const edition = usePrivateEdition();
+  const theme = editionInspiredTheme(split.id, !!edition);
 
   async function add() {
     if (lock.current || committed.current) return;

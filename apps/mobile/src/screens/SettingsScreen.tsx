@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../edition/edition";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { HealthNote } from "../components/HealthNote";
 import { buildFlags } from "../buildConfig";
@@ -303,6 +304,7 @@ export function SettingsScreen() {
   const { repos } = useServices();
   const p = usePalette();
   const appearance = useAppearance();
+  const edition = usePrivateEdition();
   const version = Constants.expoConfig?.version ?? "0";
   const developer = useDeveloperMode();
   const unlock = useRef(developerUnlock()).current;
@@ -336,7 +338,7 @@ export function SettingsScreen() {
           ]}
           onChange={setUnit}
         />
-        <SelectRow
+        {edition ? <AppText style={{ fontWeight: "600", paddingVertical: space.md }}>{t("edition.appearance")}</AppText> : <SelectRow
           label={t("settings.appearance")}
           note={t("settings.textSizeNote")}
           value={appearance}
@@ -345,7 +347,7 @@ export function SettingsScreen() {
             setAppearance(a);
             void repos.setSetting("appearance", a);
           }}
-        />
+        />}
         {/* Three choices as radio rows (ST-9): readable at 1.5x, no wrapping segments. */}
         <View style={{ paddingVertical: space.md, gap: space.sm }}>
           <AppText style={{ fontSize: ty.body }}>{t("settings.direction")}</AppText>

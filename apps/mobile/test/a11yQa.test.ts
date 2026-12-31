@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { darkPalette, lightPalette, logDarkPalette, logLightPalette } from "../src/palettes";
+import { darkPalette, lightPalette, logDarkPalette, logLightPalette, editionPalette, logEditionPalette } from "../src/palettes";
 
 /**
  * Step 14, code-level QA only. These checks read the palettes and the source. They do NOT replace TalkBack, 200% font size, RTL
@@ -35,7 +35,7 @@ describe("contrast of the palettes (WCAG 2.1 AA)", () => {
     expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 0);
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 1);
   });
-  for (const [name, p] of [["light", lightPalette], ["dark", darkPalette]] as const) {
+  for (const [name, p] of [["light", lightPalette], ["dark", darkPalette], ["edition", editionPalette]] as const) {
     it(`main palette, ${name}: text 4.5:1, outlines 3:1`, () => {
       for (const bg of [p.bg, p.card]) {
         expect(contrast(p.text, bg)).toBeGreaterThanOrEqual(4.5);
@@ -52,7 +52,7 @@ describe("contrast of the palettes (WCAG 2.1 AA)", () => {
       for (const [fg, bg] of [[p.success, p.successBg], [p.warn, p.warnBg], [p.danger, p.dangerBg], [p.text, p.tint], [p.accent, p.raised]] as const) expect(contrast(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     });
   }
-  for (const [name, p] of [["light", logLightPalette], ["dark", logDarkPalette]] as const) {
+  for (const [name, p] of [["light", logLightPalette], ["dark", logDarkPalette], ["edition", logEditionPalette]] as const) {
     it(`workout palette, ${name}: text 4.5:1, outlines 3:1`, () => {
       for (const bg of [p.bg, p.card, p.field, p.doneBg, p.activeBg]) {
         expect(contrast(p.text, bg), `text on ${bg}`).toBeGreaterThanOrEqual(4.5);
@@ -167,6 +167,8 @@ describe("source rules for accessibility, RTL and dark mode", () => {
       // Its preview is exposed through a separate accessible label in AchievementCard.
       if (rel(f) === "src/components/achievements/SharePoster.tsx" && matches.length === 1 &&
           source.includes("a11y-ok: StoryText is a fixed-resolution exported image")) return [];
+      if (rel(f) === "src/edition/EditionPoster.tsx" && matches.length === 1 &&
+          source.includes("a11y-ok: PosterText is a fixed-resolution exported image")) return [];
       return matches.length ? [rel(f)] : [];
     });
     expect(bad).toEqual([]);

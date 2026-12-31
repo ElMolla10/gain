@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../edition/edition";
 import { renderReason, type GymFingerprint, type GymLoadSpec, type SessionSummary } from "@gain/engine";
 import { pagerClaims, pagerCommit, runUnrack, stepDay, TODAY_MOTION } from "../logic/todayMotion";
 import { leadTarget } from "../logic/nextTarget";
@@ -79,6 +80,7 @@ export function TodayScreen() {
   const { repos, programmes, shortWeek, deload, weeklyPlan, finish, workout, history, gyms, db } = useServices();
   const { t, lang, unit, direction } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const navigation = useNavigation<{ navigate: (name: "Workout" | "Setup" | "Why" | "SessionDetail" | "Gyms" | "Settings" | "Favorites", params?: { dayId: string } | { targetId: string } | { sessionId: string }) => void }>();
   const [state, setState] = useState<Load<TodayData>>(LOADING);
   const [attempt, setAttempt] = useState(0);
@@ -490,7 +492,7 @@ export function TodayScreen() {
 
       {/* Today's Bar: the lead lift as the real loaded object, on bg with no card. */}
       {hero && hero.kind !== "firstRun" ? (
-        <View style={{ gap: space.sm }}>
+        <View style={{ gap: space.sm, ...(edition ? { backgroundColor: p.tint, borderRadius: 18, padding: space.md, borderWidth: 1, borderColor: p.border } : {}) }}>
           {mode === "openElsewhere" && openName ? (
             <View style={{ alignSelf: "flex-end", paddingHorizontal: space.sm, borderRadius: radius.pill, backgroundColor: p.raised, borderWidth: 1, borderColor: p.edge }}>
               <AppText style={{ fontSize: ty.caption, fontWeight: "600" }}>{t("today.open.chip", { day: openName })}</AppText>

@@ -1,3 +1,7 @@
+import { createEditionStore } from "./src/edition/secureStore";
+import { EditionGate } from "./src/edition/EditionGate";
+import { readEditionState, type EditionState } from "./src/edition/state";
+import { setPrivateEdition, usePrivateEdition } from "./src/edition/edition";
 import { preloadEquipmentArt } from "./src/components/today/equipmentSources";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer, useNavigation } from "@react-navigation/native";
@@ -10,7 +14,7 @@ import { perfMark, perfMarks, perfNow } from "./src/perfMarks";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { navColors } from "./src/palettes";
 import { TAB_ICON_HEIGHT, TAB_LABEL_MAX_SCALE, tabBarLayout } from "./src/logic/tabBarLayout";
-import { parseAppearance, setAppearance, space, useIsDark, usePalette } from "./src/theme";
+import { getAppearance, parseAppearance, setAppearance, space, useIsDark, usePalette } from "./src/theme";
 import { DeveloperModeProvider, useDeveloperMode } from "./src/DeveloperMode";
 import { ServicesProvider, type AppServices } from "./src/AppContext";
 import { openExpoDb, openExpoMaintenanceDb } from "./src/db/expoDriver";
@@ -120,9 +124,10 @@ const Stack = createNativeStackNavigator();
 /** Tab icon: the kit's 24 px line icon, with a pill behind it when selected so the selected tab is identifiable beyond colour. */
 function TabBarIcon({ name, color, focused }: { name: IconName; color: string; focused: boolean }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   return (
     <View style={{ width: 56, height: TAB_ICON_HEIGHT, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: focused ? p.tint : "transparent", borderWidth: 1.5, borderColor: focused ? p.accent : "transparent" }}>
-      <Icon name={name} color={color} size={24} />
+      <Icon name={edition && name === "today" ? "sunflower" : name} color={color} size={24} />
     </View>
   );
 }
@@ -165,7 +170,7 @@ function SetupRoute() {
   return <OnboardingScreen rerun onDone={() => nav.goBack()} />;
 }
 
-function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
+function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEdition: (s: EditionState) => void; onOnboarded: () => void }) {
   const insets = useSafeAreaInsets();
   const { enabled: developerMode } = useDeveloperMode();
   // "Import my workout history" on the first screen opens Import straight after setup is skipped.
@@ -178,6 +183,9 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
     const base = isDark ? DarkTheme : DefaultTheme;
     return { ...base, colors: { ...base.colors, ...navColors(palette) } };
   }, [isDark, palette]);
+  if ((props.needsOnboarding && props.edition.kind === "unanswered") || (props.edition.kind === "active" && !props.edition.welcomed)) {
+    return <EditionGate state={props.edition} onState={(next) => { setPrivateEdition(next.kind === "active" ? next.edition : null); setAppearance(getAppearance()); props.onEdition(next); }} />;
+  }
   if (props.needsOnboarding) {
     return (
       <View style={{ flex: 1, direction, paddingTop: insets.top }}>
@@ -272,7 +280,7 @@ function Guarded({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   const fontsReady = useBrandFonts();
-  const [boot, setBoot] = useState<{ services: AppServices; lang: Lang; override: RtlOverride; unit: Unit; showSecond: boolean; needsOnboarding: boolean } | "error" | "migration_blocked" | null>(null);
+  const [boot, setBoot] = useState<{ services: AppServices; lang: Lang; override: RtlOverride; unit: Unit; showSecond: boolean; needsOnboarding: boolean; edition: EditionState } | "error" | "migration_blocked" | null>(null);
   const splashHidden = useRef(false);
   const hideSplash = useCallback(() => {
     if (splashHidden.current) return;
@@ -344,6 +352,8 @@ export default function App() {
       const weeklyPlan = createWeeklyPlanRepo(db, deps, repos, goals, programmes, finish, shortWeek);
       await onboarding.markExistingInstall();
       stage = "settings";
+      const edition = await readEditionState(createEditionStore()).catch((): EditionState => ({ kind: "standard" }));
+      setPrivateEdition(edition.kind === "active" ? edition.edition : null);
       setAppearance(parseAppearance(await repos.getSetting("appearance")));
       const rejections = createRejectionRepo(db, deps);
       const history = createHistoryRepo(db, deps, repos, finish, { afterSingleWorkoutEdit: (sessionId) => savedOneOffs.applyAfterSession(sessionId) });
@@ -365,7 +375,7 @@ export default function App() {
         if (rs.on) await syncReminders(reminders, rs, reminderText(await repos.getLanguage()));
       })().catch(() => undefined);
       autoSync(true); // does one local read and nothing else unless the lifter turned Back up and sync on
-      setBoot({ services: { db, repos, workout, mlEvaluation, finish, gyms, programmes, splitLibrary, savedOneOffs, onboarding, imports, goals, weekly, weeklyPlan, shortWeek, deload, rejections, history, achievements, decisions, data, restAlerts: createRestAlerts(), reminders, sync, coachLinks: createCoachLinks(sync), autoSync, restart }, lang: await repos.getLanguage(), override: await repos.getRtlOverride(), unit: await repos.getUnits(), showSecond: (await repos.getSetting("second_name")) === "1", needsOnboarding: (await onboarding.getState()) === null });
+      setBoot({ services: { db, repos, workout, mlEvaluation, finish, gyms, programmes, splitLibrary, savedOneOffs, onboarding, imports, goals, weekly, weeklyPlan, shortWeek, deload, rejections, history, achievements, decisions, data, restAlerts: createRestAlerts(), reminders, sync, coachLinks: createCoachLinks(sync), autoSync, restart }, lang: await repos.getLanguage(), override: await repos.getRtlOverride(), unit: await repos.getUnits(), showSecond: (await repos.getSetting("second_name")) === "1", needsOnboarding: (await onboarding.getState()) === null, edition });
       perfMark("boot", perfNow() - BOOT_T0);
     })().catch((e) => {
       diagnostics.record("error", "boot", e);
@@ -423,7 +433,7 @@ export default function App() {
         <I18nProvider initialLang={boot.lang} initialOverride={boot.override} initialUnit={boot.unit} initialShowSecond={boot.showSecond} onChange={onChange}>
           <DeveloperModeProvider>
             <Guarded>
-              <Shell needsOnboarding={boot.needsOnboarding} onOnboarded={() => setBoot((b) => (b && b !== "error" && b !== "migration_blocked" ? { ...b, needsOnboarding: false } : b))} />
+              <Shell needsOnboarding={boot.needsOnboarding} edition={boot.edition} onEdition={(edition) => setBoot((b) => b && b !== "error" && b !== "migration_blocked" ? { ...b, edition } : b)} onOnboarded={() => setBoot((b) => (b && b !== "error" && b !== "migration_blocked" ? { ...b, needsOnboarding: false } : b))} />
             </Guarded>
           </DeveloperModeProvider>
         </I18nProvider>

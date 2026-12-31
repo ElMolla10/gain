@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "./edition/edition";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, LayoutAnimation, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type KeyboardTypeOptions, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -111,11 +112,12 @@ const InsetCards = React.createContext(false);
 
 export function Card({ children, style, tone = "default" }: { children: React.ReactNode; style?: ViewStyle; tone?: Tone }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   const inset = React.useContext(InsetCards);
   if (inset && tone === "default") return <View style={[{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }, style]}>{children}</View>;
   const bg = tone === "raised" ? p.raised : tone === "tint" ? p.tint : tone === "success" ? p.successBg : tone === "warn" ? p.warnBg : tone === "danger" ? p.dangerBg : p.card;
   const border = tone === "tint" ? p.tint : tone === "success" ? p.success : tone === "warn" ? p.warn : tone === "danger" ? p.danger : p.border;
-  return <View style={[{ backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: radius.card, padding: space.lg, gap: space.sm }, style]}>{children}</View>;
+  return <View style={[{ backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: edition ? 18 : radius.card, padding: space.lg, gap: space.sm }, style]}>{children}</View>;
 }
 
 /** A section heading. `action` (a small link-style control) sits at the end of the row. */
@@ -137,6 +139,7 @@ export type ButtonVariant = "primary" | "secondary" | "quiet" | "danger" | "dang
  */
 export function BigButton(props: { label: string; onPress?: () => void; disabled?: boolean; selected?: boolean; variant?: ButtonVariant; loading?: boolean; icon?: IconName; accessibilityHint?: string; maxFontSizeMultiplier?: number; /** The one primary action on a screen: taller, larger label. */ hero?: boolean }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   const { t } = useI18n();
   // Inside a collapsible card (This week) a primary would compete with the screen's one primary action: draw it secondary (B-R2).
   const inset = React.useContext(InsetCards);
@@ -155,7 +158,7 @@ export function BigButton(props: { label: string; onPress?: () => void; disabled
       onPress={props.onPress}
       style={({ pressed }) => ({
         minHeight: height,
-        borderRadius: radius.button,
+        borderRadius: edition ? 18 : radius.button,
         paddingHorizontal: space.lg,
         paddingVertical: space.sm,
         flexDirection: "row",

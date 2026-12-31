@@ -15,6 +15,7 @@ export function mockReactHooks<R extends Record<string, unknown>>(real: R, extra
     useMemo: <T,>(fn: () => T) => fn(),
     useCallback: <T,>(fn: T) => fn,
     useId: () => ":r1:",
+    useSyncExternalStore: <T,>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
     ...extra,
   };
   const base = (real as { default?: Record<string, unknown> }).default ?? real;

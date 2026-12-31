@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../edition/edition";
+import { EditionArt } from "../edition/art";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -45,6 +47,7 @@ export function ProgrammeScreen() {
   const { programmes, repos } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const nav = useNavigation<Nav>();
   const route = useRoute();
   const params = (route.params ?? {}) as ProgrammeRouteParams;
@@ -105,6 +108,7 @@ export function ProgrammeScreen() {
     const ex = data?.library.get(e.exerciseId);
     return r && r.overridesProgramme && ex ? [{ key: `${di}-${e.exerciseId}`, name: exerciseLabels(ex, lang).primary, text: rangeText(r, (key, params) => t(key, params)) }] : [];
   });
+  const buildArt = edition ? <View style={{ backgroundColor: p.tint, borderRadius: 18, padding: space.md, alignItems: "center" }}><EditionArt kind="welcome" size={94} /></View> : null;
   if (data === null)
     return (
       <Screen tab title={t("prog.title")}>
@@ -118,6 +122,7 @@ export function ProgrammeScreen() {
             onAction={dismissNotice}
           />
         ) : null}
+        {buildArt}
         <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
         <BigButton variant="secondary" icon="star" label={t("fav.title")} onPress={() => nav.navigate("Favorites")} />
         <EmptyState icon="plan" title={t("prog.none")} actionLabel={t("prog.switch.entry")} onAction={() => nav.navigate("ProgrammeSwitch")} />
@@ -146,7 +151,8 @@ export function ProgrammeScreen() {
         <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{data.name}</AppText>
         {data.isSample ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("prog.sampleTag")}</AppText> : null}
       </View>
-      <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
+      {buildArt}
+        <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
       {/* Inspired by athletes sits on Plan itself, above the day list, so it is visible without opening Saved splits. */}
       <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
       <PlanDayStrip

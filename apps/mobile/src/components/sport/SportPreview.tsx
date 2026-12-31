@@ -1,3 +1,6 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { EditionArt } from "../../edition/art";
+import { editionSportTheme } from "../../edition/subthemes";
 import React from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import type { SportId } from "../../logic/sportCatalog";
@@ -58,11 +61,12 @@ export function SportPreview(props: {
   days: PreviewDay[];
   meta?: React.ReactNode;
 }) {
-  const t = SPORT_THEMES[props.sportId];
+  const edition = usePrivateEdition();
+  const t = editionSportTheme(props.sportId, !!edition);
   const font = displayFontFor(props.sportId, props.lang);
   const { width, fontScale } = useWindowDimensions();
-  const collapse = width < 350 || fontScale >= 1.3;
-  const motif = <SportMotif sportId={props.sportId} theme={t} />;
+  const collapse = !!edition || width < 350 || fontScale >= 1.3;
+  const motif = edition && props.sportId === "boxing" ? <View style={{ alignItems: "center" }}><EditionArt kind="boxing" size={142} /></View> : <SportMotif sportId={props.sportId} theme={t} />;
 
   const hero = (() => {
     if (collapse) return (
@@ -433,7 +437,8 @@ export function SportMeta(props: {
   onCustomize: () => void;
   disabled?: boolean;
 }) {
-  const t = SPORT_THEMES[props.sportId];
+  const edition = usePrivateEdition();
+  const t = editionSportTheme(props.sportId, !!edition);
   return (
     <View style={{ paddingHorizontal: 18, paddingTop: 14, gap: 10 }}>
       <Text style={{ fontSize: 13.5, color: t.muted, lineHeight: 20 }}>{props.summary}</Text>

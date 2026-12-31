@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { EditionPoster } from "../../edition/EditionPoster";
 import React, { useRef, useState } from "react";
 import { Image, Share, View, type TextStyle } from "react-native";
 import { diagnostics } from "../../diagnostics";
@@ -34,6 +36,7 @@ function Rule({ centered = false }: { centered?: boolean }) {
  * every date, count, title and load is rendered from local verified workout data. */
 export function SharePoster({ copy, onArtReady }: { copy: PosterCopy; onArtReady?: () => void }) {
   const { t, lang } = useI18n();
+  const edition = usePrivateEdition();
   const h = POSTER_H[copy.kind];
   const caption = (txt: string, center = false) => <StoryText size={14} style={{ textAlign: center ? "center" : "auto", letterSpacing: lang === "ar" ? 0 : 1.1 }} lines={2}>{txt}</StoryText>;
   const picture = (source: number, style: React.ComponentProps<typeof Image>["style"]) =>
@@ -43,6 +46,7 @@ export function SharePoster({ copy, onArtReady }: { copy: PosterCopy; onArtReady
     [String(copy.exercises), t("recap.exercises")],
     ...(copy.minutes == null ? [] : [[String(copy.minutes), t("story.minutes")] as [string, string]]),
   ] : [];
+  if (edition) return <EditionPoster edition={edition} copy={copy} onArtReady={onArtReady} />;
   return <View collapsable={false} style={{ width: POSTER_W, height: h, overflow: "hidden", backgroundColor: BLACK, direction: "ltr" }}>
     {copy.kind === "pr" ? picture(prArt, { position: "absolute", top: 0, start: 0, width: POSTER_W, height: h }) : null}
     <View style={{ position: "absolute", start: PAD, top: STORY_SAFE.top, end: PAD }}>

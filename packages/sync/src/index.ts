@@ -231,3 +231,5 @@ export function validateCoachCard(p: unknown): string | null {
   if (JSON.stringify(p).length > COACH_LIMITS.maxBytes) return "too_big";
   return null;
 }
+
+export { arabicFirstName, readPrivateEdition, type PrivateEdition } from "./privateEdition";

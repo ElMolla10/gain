@@ -38,6 +38,23 @@ import { arSport, enSport } from "./strings.sport";
 import { enFavorites, arFavorites } from "./strings.favorites";
 
 export const en = {
+  "edition.name.title": "What's your name?",
+  "edition.name.arabic": "اكتبي اسمك الأول بالعربي",
+  "edition.name.help": "Please enter your first name in Arabic.",
+  "edition.name.field": "الاسم الأول",
+  "edition.name.placeholder": "مثال: مريم",
+  "edition.name.error": "Use Arabic letters only.",
+  "edition.name.submit": "Continue",
+  "edition.name.skip": "Continue without a name",
+  "edition.name.network": "Could not connect. Try again, or continue without a name.",
+  "edition.name.privacy": "Submitting checks eligibility. Your name is not saved unless you receive the edition.",
+  "edition.label": "{name} Edition",
+  "edition.begin": "Let's begin",
+  "edition.today": "Welcome, {name}",
+  "edition.finished": "You showed up, {name}.",
+  "edition.appearance": "Your exclusive theme",
+  "edition.growth": "Every little step counts.",
+
   "app.name": "GAIN",
   "tab.today": "Today",
   "tab.settings": "Settings",
@@ -256,6 +273,23 @@ export const en = {
 export type StringKey = keyof typeof en;
 
 export const ar: Record<StringKey, string> = {
+  "edition.name.title": "ما اسمك؟",
+  "edition.name.arabic": "اكتبي اسمك الأول بالعربي",
+  "edition.name.help": "الاسم الأول بحروف عربية فقط",
+  "edition.name.field": "الاسم الأول",
+  "edition.name.placeholder": "مثال: مريم",
+  "edition.name.error": "اكتبي اسمك بحروف عربية فقط",
+  "edition.name.submit": "متابعة",
+  "edition.name.skip": "متابعة بدون اسم",
+  "edition.name.network": "تعذر الاتصال. حاولي مرة أخرى أو تابعي بدون اسم.",
+  "edition.name.privacy": "يُستخدم الاسم للتحقق فقط ولا يُحفظ إلا عند تفعيل النسخة الخاصة.",
+  "edition.label": "نسخة {name}",
+  "edition.begin": "هيا نبدأ",
+  "edition.today": "أهلاً، {name}",
+  "edition.finished": "أحسنتِ، {name}",
+  "edition.appearance": "مظهرك الحصري",
+  "edition.growth": "كل خطوة صغيرة لها قيمة.",
+
   "app.name": "GAIN",
   "tab.today": "النهارده",
   "tab.settings": "الإعدادات",

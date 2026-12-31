@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../edition/edition";
+import { EditionArt } from "../edition/art";
 import { liftPace } from "@gain/engine";
 import { AchievementCard } from "../components/AchievementCard";
 import { HeroAchievement } from "../components/HeroAchievement";
@@ -44,6 +46,7 @@ export function FinishScreen() {
   const { workout, finish, history, goals, programmes, coachLinks, autoSync, achievements, repos } = useServices();
   const { t, lang, unit, unitText } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const { width, fontScale } = useWindowDimensions();
   const stackStats = fontScale > 1.3 || width < 340;
   const navigation = useNavigation<{ navigate: (n: string, params?: object) => void; popToTop: () => void }>();
@@ -351,6 +354,10 @@ export function FinishScreen() {
       <View style={{ gap: space.sm }}>
         <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{t("finish.title")}</AppText>
         <SaveStatusLine since={finishedAt} />
+        {edition && !noSets ? <View style={{ alignItems: "center", backgroundColor: p.card, borderRadius: radius.card, borderColor: p.border, borderWidth: 1, padding: space.md }}>
+          <EditionArt kind="welcome" size={148} />
+          <AppText style={{ fontSize: ty.section, fontWeight: "700", textAlign: "center" }}>{t("edition.finished", { name: edition.displayName })}</AppText>
+        </View> : null}
       </View>
 
       {/* 2. The hand-off: the next workout's weights, right under the title (F-1). Forecast of the next occurrence of THIS day. */}

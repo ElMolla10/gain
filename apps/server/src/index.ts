@@ -1,3 +1,4 @@
+import { claimPrivateEdition } from "./privateEdition";
 import * as authApi from "./auth";
 import * as coachApi from "./coach";
 import * as syncApi from "./sync";
@@ -28,6 +29,7 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
     if (ks === "writes" && m === "POST" && path !== "/v1/auth/recover" && path !== "/v1/auth/logout") throw new HttpError(503, "service_paused", {});
     if (Number(req.headers.get("content-length") ?? "0") > MAX_REQUEST_BYTES) throw new HttpError(413, "too_big");
 
+    if (path === "/v1/private-edition/claim" && m === "POST") return await claimPrivateEdition(req, env, now);
     if (path === "/v1/account" && m === "POST") return await authApi.createAccount(req, env, now);
     if (path === "/v1/auth/recover" && m === "POST") return await authApi.recover(req, env, now);
     if (path === "/v1/auth/email/start" && m === "POST") return await authApi.emailStart(req, env, now, deps.fetch);

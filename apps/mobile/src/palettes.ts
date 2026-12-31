@@ -119,6 +119,15 @@ export const lightPalette: Palette = {
   onDanger: "#FFFFFF",
 };
 
+/** A device-specific, warm ivory and sunflower identity. Existing light/dark palettes are unchanged. */
+export const editionPalette: Palette = {
+  ...lightPalette,
+  bg: "#FBF7EF", card: "#FFFCF6", raised: "#F4EBDD", text: "#2A1C12", muted: "#705843",
+  accent: "#805000", fill: "#F9BE22", onFill: "#2A1C12", fillPressed: "#E8A918", fillEdge: "#966100",
+  tint: "#FFF0B8", border: "#E5D7C4", edge: "#9D7955", disabled: "#E6DACB", onDisabled: "#624B38",
+  doneFill: "#F9E7A5", doneEdge: "#966100", onDone: "#704600", doneSolid: "#966100", onDoneSolid: "#FFFFFF",
+};
+
 /**
  * Colours of the active workout screen. It is the same identity as every other screen (same accent, same surfaces): the logger is
  * a view over the main palette plus two extras (`field`, `doneBg`). Status is never colour alone: ticks, "W" and text carry it too.
@@ -159,6 +168,7 @@ const logOf = (p: Palette, doneBg: string, activeBg: string = p.tint): LogPalett
 export const logDarkPalette: LogPalette = logOf(darkPalette, "#1C2315");
 // Light: the current-set wash is a step stronger than `tint` (#E7F2C4 is only 1.08:1 on bone); text on it stays about 13:1.
 export const logLightPalette: LogPalette = logOf(lightPalette, "#EEF4DC", "#DCEBB0");
+export const logEditionPalette: LogPalette = logOf(editionPalette, "#F9ECCD", "#FFE8A0");
 
 /** Colours handed to the navigation container, so tab bar, headers and the logger all use the one identity. */
 export function navColors(p: Palette): { primary: string; background: string; card: string; text: string; border: string; notification: string } {
@@ -303,6 +313,15 @@ export const achievementArtLight: AchievementArt = {
   medalProgressBossText: "#F2F4EC",
   medalLockedFill: "#E9ECE1",
   ringTrack: "#D3D8C5",
+};
+
+export const achievementArtEdition: AchievementArt = {
+  ...achievementArtLight, track: "#E5D7C4", arcDone: editionPalette.accent,
+  ghost: editionPalette.edge, loaded: editionPalette.fill, loadedEdge: editionPalette.accent,
+  stage: editionPalette.bg, ledge: "#E9D7B4", ledgeHi: "#FFF4D4",
+  medalProgressFill: "#E7D6B6", medalProgressEdge: "#9D7955", medalProgressMotif: "#805000",
+  medalProgressBoss: "#805000", medalProgressBossText: "#FFF6E5", medalLockedFill: "#EDE3D5",
+  ringTrack: "#E5D7C4",
 };
 
 /** Medal materials, one per prestige tier (spec §3.2). Metals look the same on both themes; only the surroundings change. */

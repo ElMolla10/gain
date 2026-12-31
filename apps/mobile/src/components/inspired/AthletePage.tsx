@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { editionInspiredTheme } from "../../edition/subthemes";
 import React, { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { CATALOG_BY_KEY } from "../../db/libraryDraft";
@@ -12,7 +14,8 @@ type Lang = "en" | "ar";
 
 export function AthletePage(props: { split: InspiredSplit }) {
   const { t, lang } = useI18n();
-  const theme = inspiredTheme(props.split.id);
+  const edition = usePrivateEdition();
+  const theme = editionInspiredTheme(props.split.id, !!edition);
   const font = displayFontFor(theme, lang);
   const person = lang === "ar" ? props.split.personAr : props.split.personEn;
   const tag = lang === "ar" ? theme.tagAr : theme.tagEn;
@@ -24,7 +27,7 @@ export function AthletePage(props: { split: InspiredSplit }) {
       ? t("insp.structure", { name: person })
       : t("insp.partial", { name: person });
   const { width, fontScale } = useWindowDimensions();
-  const stacked = width < 350 || fontScale >= 1.3;
+  const stacked = !!edition || width < 350 || fontScale >= 1.3;
   const ctx = { split: props.split, theme, font, person, tag, note, sessions, honesty, lang, t };
   return (
     <View style={{ gap: 14 }}>

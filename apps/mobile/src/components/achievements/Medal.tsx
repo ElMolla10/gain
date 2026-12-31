@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../../edition/edition";
 import { collectionDefinition } from "@gain/engine";
 import { MilestoneArt } from "../MilestoneArt";
 import React, { useId } from "react";
@@ -119,12 +120,13 @@ function Boss({ badgeId, mat, art, state, month, lod }: { badgeId: string; mat: 
  */
 export function Medal({ badgeId, state, size, progress = 0, month, tilt, spec = 0.35, opacity }: MedalProps) {
   const art = useAchievementArt();
+  const edition = usePrivateEdition();
   const uid = useId().replace(/[^A-Za-z0-9]/g, "");
   const master = MEDAL_ART[badgeId === "strength_pr_v2" ? "strength_pr" : badgeId];
   if (collectionDefinition(badgeId)) return <MilestoneArt badgeId={badgeId} state={state} size={size} />;
   if (!master) return null;
   const lod = size <= MEDAL_LOD;
-  const mat = materialFor(badgeId);
+  const mat = edition ? MEDAL_MATERIALS.bronze : materialFor(badgeId);
   const tx = tilt?.x ?? 0;
   const ty = tilt?.y ?? 0;
   const motif = lod ? master.lod : master.motif;

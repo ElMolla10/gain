@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { Appearance as NativeAppearance, useColorScheme } from "react-native";
 
+import { getPrivateEdition, usePrivateEdition } from "./edition/edition";
 import { gainTokens } from "./design/tokens";
-import { APPEARANCES, parseAppearance, type Appearance, darkPalette, lightPalette, logDarkPalette, logLightPalette, type LogPalette, type Palette, achievementArtDark, achievementArtLight, type AchievementArt } from "./palettes";
+import { APPEARANCES, parseAppearance, type Appearance, darkPalette, lightPalette, logDarkPalette, logLightPalette, type LogPalette, type Palette, achievementArtDark, achievementArtLight, editionPalette, logEditionPalette, achievementArtEdition, type AchievementArt } from "./palettes";
 export type { AchievementArt, LogPalette, Palette };
 
 /**
@@ -23,7 +24,7 @@ function applyNative(a: Appearance): void {
   try { NativeAppearance?.setColorScheme?.(a === "system" ? "unspecified" : a); } catch { /* best effort */ }
 }
 export function setAppearance(a: Appearance): void {
-  applyNative(a);
+  applyNative(getPrivateEdition() ? "light" : a);
   if (a === appearance) return;
   appearance = a;
   listeners.forEach((l) => l());
@@ -43,20 +44,24 @@ export function useAppearance(): Appearance {
 export function useIsDark(): boolean {
   const system = useColorScheme();
   const a = useSyncExternalStore(subscribe, getAppearance, getAppearance);
-  return a === "system" ? system === "dark" : a === "dark";
+  const edition = usePrivateEdition();
+  return !edition && (a === "system" ? system === "dark" : a === "dark");
 }
 
 export function usePalette(): Palette {
-  return useIsDark() ? darkPalette : lightPalette;
+  const dark = useIsDark();
+  return usePrivateEdition() ? editionPalette : dark ? darkPalette : lightPalette;
 }
 
 /** Decorative tokens for the round-2 achievement art (plate, sleeve, medals, ledges) in the active appearance. */
 export function useAchievementArt(): AchievementArt {
-  return useIsDark() ? achievementArtDark : achievementArtLight;
+  const dark = useIsDark();
+  return usePrivateEdition() ? achievementArtEdition : dark ? achievementArtDark : achievementArtLight;
 }
 
 export function useLogPalette(): LogPalette {
-  return useIsDark() ? logDarkPalette : logLightPalette;
+  const dark = useIsDark();
+  return usePrivateEdition() ? logEditionPalette : dark ? logDarkPalette : logLightPalette;
 }
 
 /** Spacing: 4 px base; 16 gutters; 24 between sections (kit tokens). `lg` and `xl` are the gutter and the section gap. */

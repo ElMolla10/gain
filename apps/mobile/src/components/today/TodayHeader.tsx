@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { EditionArt } from "../../edition/art";
 import React from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n";
@@ -13,8 +15,13 @@ import { AppText, IconButton, QuietAction } from "../../ui";
 export function TodayHeader({ date, dayName, label, dayIndex, dayCount, onChange, onStep, pagerName, onSettings, onGyms, onFavorites, activeGymName }: { date: string; dayName: string; label: string; dayIndex: number; dayCount: number; onChange: () => void; /** The day pager for screen readers: increment = next day. */ onStep?: (step: 1 | -1) => void; /** The day name the pager speaks (the title can say "Done for today"). */ pagerName?: string; onSettings?: () => void; onFavorites?: () => void; onGyms?: () => void; activeGymName?: string | null }) {
   const { t } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   return (
     <View style={{ gap: 2 }}>
+      {edition ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, marginBottom: space.sm }}>
+        <AppText style={{ flex: 1, fontSize: ty.title, fontWeight: "bold" }}>{t("edition.today", { name: edition.displayName })}</AppText>
+        <EditionArt kind="flower" size={72} />
+      </View> : null}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", columnGap: space.sm }}>
         <AppText style={{ fontSize: ty.caption, lineHeight: 18, fontWeight: "600", color: p.muted, flexShrink: 1 }}>{date}</AppText>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, flexShrink: 1, minWidth: 0, marginStart: "auto" }}>

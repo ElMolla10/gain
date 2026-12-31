@@ -42,8 +42,8 @@ export function AchievementCard({ detail, summary, shareRef }: {
   const scale = 0.6;
   return <View style={{ gap: space.sm }}>
     <AppText accessibilityRole="header" style={{ fontWeight: "600" }}>{t("progress.cardPreview")}</AppText>
-    <View style={{ alignSelf: "center", width: POSTER_W * scale, height: POSTER_H.recap * scale, overflow: "hidden", borderRadius: 8 }}>
-      <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, transform: [{ scale }], transformOrigin: "top left" }}>
+    <View accessible accessibilityLabel={[t("progress.cardPreview"), stats.sets + " " + t("workout.stat.sets"), stats.exercises + " " + t("recap.exercises"), ...(stats.durationMinutes == null ? [] : [stats.durationMinutes + " " + t("story.minutes")])].join(", ")} style={{ alignSelf: "center", width: POSTER_W * scale, height: POSTER_H.recap * scale, overflow: "hidden", borderRadius: 8 }}>
+      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", top: 0, start: 0, transform: [{ scale }], transformOrigin: "top left" }}>
         <SharePoster copy={copy} />
       </View>
     </View>

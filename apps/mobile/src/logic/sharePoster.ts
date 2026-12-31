@@ -48,7 +48,7 @@ export type PosterCopy =
   | { kind: "plate"; badgeId: string; eyebrow: string; days: number; milestoneCount: number | null; floor: boolean; tier: PlateTier; tierName: string; since: string | null; weeks: string | null; date: string | null; footer: string }
   | { kind: "recap"; title: string; date: string; sets: number; exercises: number; minutes: number | null; footer: string };
 
-export function posterKind(row: Pick<SurfaceBadge, "badgeId" | "evidence">): PosterKind {
+export function posterKind(row: Pick<SurfaceBadge, "badgeId" | "evidence">): Exclude<PosterKind, "recap"> {
   if (row.badgeId.startsWith("hundred_club_") || row.badgeId.startsWith("lifetime_plate_")) return "plate";
   if (row.evidence?.kind === "strength_pr") return "pr";
   return "medal";

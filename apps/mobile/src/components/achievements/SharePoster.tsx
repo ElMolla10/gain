@@ -8,9 +8,10 @@ import prArt from "../../../assets/share-stories/pr.webp";
 import recapArt from "../../../assets/share-stories/recap.webp";
 import medalArt from "../../../assets/share-stories/medal.webp";
 
-const WHITE = "#FAFAFA";
-const LIME = "#C8F44A";
-const BLACK = "#101010";
+const WHITE = "#FAFAFA"; // a11y-ok: exported artwork has a fixed high-contrast palette, independent of UI theme.
+const LIME = "#C8F44A"; // a11y-ok: artwork accent.
+const BLACK = "#101010"; // a11y-ok: artwork background.
+const storyBorder = "#666666"; // a11y-ok: decorative artwork separator.
 const PAD = 22;
 // Everything that must stay readable sits within the Story safe area.
 export const STORY_SAFE = { top: 98, bottom: 80 } as const;
@@ -18,6 +19,7 @@ export const STORY_SAFE = { top: 98, bottom: 80 } as const;
 function StoryText({ children, size, style, latin = false, lines = 1 }: { children: string; size: number; style?: TextStyle; latin?: boolean; lines?: number }) {
   const { lang } = useI18n();
   const arabic = !latin && (lang === "ar" || /[\u0600-\u06ff]/.test(children));
+  // a11y-ok: StoryText is a fixed-resolution exported image; the visible preview has an accessible summary.
   return <AppText ltr={latin} allowFontScaling={false} numberOfLines={lines} adjustsFontSizeToFit minimumFontScale={0.5}
     style={{ fontFamily: arabic ? "Cairo_Bold" : "Anton_Regular", fontSize: size, lineHeight: Math.ceil(size * 1.28), color: WHITE, letterSpacing: 0, ...style }}>
     {arabic ? children : children.toLocaleUpperCase("en")}
@@ -33,16 +35,16 @@ function Rule({ centered = false }: { centered?: boolean }) {
 export function SharePoster({ copy, onArtReady }: { copy: PosterCopy; onArtReady?: () => void }) {
   const { t, lang } = useI18n();
   const h = POSTER_H[copy.kind];
-  const caption = (txt: string, center = false) => <StoryText size={14} style={{ textAlign: center ? "center" : "left", letterSpacing: lang === "ar" ? 0 : 1.1 }} lines={2}>{txt}</StoryText>;
+  const caption = (txt: string, center = false) => <StoryText size={14} style={{ textAlign: center ? "center" : "auto", letterSpacing: lang === "ar" ? 0 : 1.1 }} lines={2}>{txt}</StoryText>;
   const picture = (source: number, style: React.ComponentProps<typeof Image>["style"]) =>
     <Image source={source} resizeMode="cover" style={style} onLoad={onArtReady} />;
   return <View collapsable={false} style={{ width: POSTER_W, height: h, overflow: "hidden", backgroundColor: BLACK, direction: "ltr" }}>
-    {copy.kind === "pr" ? picture(prArt, { position: "absolute", top: 0, left: 0, width: POSTER_W, height: h }) : null}
-    <View style={{ position: "absolute", left: PAD, top: STORY_SAFE.top, right: PAD }}>
-      <StoryText size={24} latin style={{ letterSpacing: 1 }}>GAIN</StoryText>
+    {copy.kind === "pr" ? picture(prArt, { position: "absolute", top: 0, start: 0, width: POSTER_W, height: h }) : null}
+    <View style={{ position: "absolute", start: PAD, top: STORY_SAFE.top, end: PAD }}>
+      <StoryText size={24} latin style={{ letterSpacing: 1 }}>{t("app.name")}</StoryText>
     </View>
     {copy.kind === "pr" ? (
-      <View style={{ position: "absolute", left: PAD, right: PAD, top: 145, bottom: 130, justifyContent: "center", gap: 8 }}>
+      <View style={{ position: "absolute", start: PAD, end: PAD, top: 145, bottom: 130, justifyContent: "center", gap: 8 }}>
         <StoryText size={26} lines={2}>{copy.exercise}</StoryText>
         {copy.lift ? <>
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
@@ -57,8 +59,8 @@ export function SharePoster({ copy, onArtReady }: { copy: PosterCopy; onArtReady
         {copy.sub ? caption(copy.sub) : null}
       </View>
     ) : copy.kind === "recap" ? <>
-      {picture(recapArt, { position: "absolute", top: 138, left: 0, width: POSTER_W, height: 134 })}
-      <View style={{ position: "absolute", top: 280, left: PAD, right: PAD, bottom: 112, gap: 3 }}>
+      {picture(recapArt, { position: "absolute", top: 138, start: 0, width: POSTER_W, height: 134 })}
+      <View style={{ position: "absolute", top: 280, start: PAD, end: PAD, bottom: 112, gap: 3 }}>
         <StoryText size={42} lines={1}>{copy.title}</StoryText>
         <Rule />
         <StoryText size={13} style={{ color: LIME, letterSpacing: lang === "ar" ? 0 : 1 }}>{t("story.complete")}</StoryText>
@@ -66,29 +68,29 @@ export function SharePoster({ copy, onArtReady }: { copy: PosterCopy; onArtReady
           [String(copy.sets), t("workout.stat.sets")],
           [String(copy.exercises), t("recap.exercises")],
           ...(copy.minutes == null ? [] : [[String(copy.minutes), t("story.minutes")]]),
-        ].map(([value, label], i) => <View key={label} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: i ? 0.7 : 0, borderColor: "#666" }}>
+        ].map(([value, label], i) => <View key={label} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: i ? 0.7 : 0, borderColor: storyBorder }}>
           <StoryText size={38} latin style={{ width: 85 }}>{value}</StoryText>
           <StoryText size={17} style={{ flex: 1 }}>{label}</StoryText>
         </View>)}
       </View>
     </> : <>
-      <View style={{ position: "absolute", top: 140, left: PAD, right: PAD, alignItems: "center" }}>
+      <View style={{ position: "absolute", top: 140, start: PAD, end: PAD, alignItems: "center" }}>
         {caption(t("story.milestone"), true)}
       </View>
-      {picture(medalArt, { position: "absolute", top: 168, left: 23, width: 314, height: 314 })}
-      <View style={{ position: "absolute", top: 233, left: 88, right: 88, height: 185, justifyContent: "center", alignItems: "center" }}>
+      {picture(medalArt, { position: "absolute", top: 168, start: 23, width: 314, height: 314 })}
+      <View style={{ position: "absolute", top: 233, start: 88, end: 88, height: 185, justifyContent: "center", alignItems: "center" }}>
         {copy.kind === "plate" ? <>
           <StoryText size={86} latin>{String(copy.milestoneCount ?? copy.days) + (copy.milestoneCount == null && copy.floor ? "+" : "")}</StoryText>
           <StoryText size={24} style={{ textAlign: "center" }} lines={2}>{t("story.days")}</StoryText>
         </> : <StoryText size={36} style={{ textAlign: "center" }} lines={4}>{copy.title}</StoryText>}
       </View>
-      <View style={{ position: "absolute", top: 487, left: PAD, right: PAD, gap: 5, alignItems: "center" }}>
+      <View style={{ position: "absolute", top: 487, start: PAD, end: PAD, gap: 5, alignItems: "center" }}>
         <Rule centered />
         {caption(t("story.consistency"), true)}
         {copy.kind === "medal" && copy.line ? <StoryText size={11} style={{ textAlign: "center" }} lines={2}>{copy.line}</StoryText> : null}
       </View>
     </>}
-    <View style={{ position: "absolute", left: PAD, right: PAD, bottom: STORY_SAFE.bottom, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+    <View style={{ position: "absolute", start: PAD, end: PAD, bottom: STORY_SAFE.bottom, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
       <StoryText size={11} style={{ flexShrink: 1 }}>{copy.date ?? ""}</StoryText>
       <StoryText size={11} style={{ flexShrink: 1 }}>{t("story.tagline")}</StoryText>
     </View>

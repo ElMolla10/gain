@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { arabicFirstName } from "@gain/sync";
 import { localEditionForName } from "../src/edition/localEdition";
-import { claimEdition, markEditionWelcomed, readEditionState, shouldShowEditionGate, skipEdition } from "../src/edition/state";
+import { claimEdition, markEditionWelcomed, readEditionState, selectedPrivateEdition, setEditionAppearance, shouldShowEditionGate, skipEdition } from "../src/edition/state";
 import { memorySecretStore } from "../src/sync/secretStore";
 import { editionPalette, logEditionPalette, darkPalette, lightPalette } from "../src/palettes";
 import { editionSportTheme, editionInspiredTheme } from "../src/edition/subthemes";
@@ -49,6 +49,35 @@ describe("device edition", () => {
     await markEditionWelcomed(store, s);
     expect(await readEditionState(store)).toEqual({ kind: "active", edition, welcomed: true });
   });
+  it("switches a previously activated phone to standard and back without repeating the name or greeting", async () => {
+    const store = memorySecretStore();
+    const claimed = await claimEdition(store, approved);
+    if (claimed.kind !== "active") throw Error("not active");
+    const legacy = await markEditionWelcomed(store, claimed);
+    if (legacy.kind !== "active") throw Error("not active");
+    expect(selectedPrivateEdition(legacy)).toEqual(edition);
+    const standard = await setEditionAppearance(store, legacy, false);
+    expect(selectedPrivateEdition(standard)).toBeNull();
+    expect(shouldShowEditionGate(standard, true)).toBe(false);
+    const restored = await readEditionState(store);
+    expect(restored).toEqual({ kind: "active", edition, welcomed: true, enabled: false });
+    expect(selectedPrivateEdition(restored)).toBeNull();
+    if (restored.kind !== "active") throw Error("lost unlock");
+    await setEditionAppearance(store, restored, true);
+    const enabled = await readEditionState(store);
+    expect(selectedPrivateEdition(enabled)).toEqual(edition);
+    expect(shouldShowEditionGate(enabled)).toBe(false);
+  });
+
+  it("does not change persisted appearance if the storage write fails", async () => {
+    const store = memorySecretStore();
+    const claimed = await claimEdition(store, approved);
+    if (claimed.kind !== "active") throw Error("not active");
+    const failingStore = { ...store, set: async () => { throw Error("storage failure"); } };
+    await expect(setEditionAppearance(failingStore, claimed, false)).rejects.toThrow("storage failure");
+    expect(selectedPrivateEdition(await readEditionState(store))).toEqual(edition);
+  });
+
   it("activates on two independent phones even with all network calls failing", async () => {
     const fetch = vi.fn(async () => { throw Error("offline"); });
     vi.stubGlobal("fetch", fetch);

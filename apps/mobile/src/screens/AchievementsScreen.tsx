@@ -100,6 +100,10 @@ export function AchievementsScreen() {
           ? t("achv.compact.medalsOnly", { earned: medals.earned, total: medals.total })
           : t("achv.compact.summary", { earned: medals.earned, total: medals.total, days: days.floor ? isolateLtr(`${days.days}+`) : days.days })}
       </AppText>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("career.entry")} onPress={()=>nav.navigate("Career",{})} style={{minHeight:56, padding:space.md, gap:space.xs, borderRadius:16, borderWidth:1, borderColor:p.edge, backgroundColor:p.card}}>
+        <AppText style={{fontSize:ty.section,fontWeight:"600",color:p.accent}}>{t("career.entry")}</AppText>
+        <AppText style={{color:p.muted,fontSize:ty.label}}>{t("career.entryNote")}</AppText>
+      </Pressable>
       <CabinetUnveil active={unveil} count={home.bannerCount ?? 0} order={unveilOrder(groups)} onDone={endUnveil}>
         <NextMedals cabinet={items} onOpen={setDetail} />
       </CabinetUnveil>

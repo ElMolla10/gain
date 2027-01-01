@@ -90,6 +90,7 @@ import { ProgrammeExposureScreen } from "./src/screens/ProgrammeMoreScreens";
 import { StoppedSuggestionsScreen } from "./src/screens/StoppedSuggestionsScreen";
 import { ShortWeekScreen } from "./src/screens/ShortWeekScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
+import { CareerScreen } from "./src/screens/CareerScreen";
 import { GymsScreen } from "./src/screens/GymsScreen";
 import { GymEditScreen } from "./src/screens/GymEditScreen";
 import { PlateCalcScreen } from "./src/screens/PlateCalcScreen";
@@ -249,6 +250,7 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
           <Stack.Screen name="SaveWorkoutDay" component={SaveWorkoutDayScreen} options={{ title: t("history.saveAsDay.title") }} />
           <Stack.Screen name="LiftTrend" component={LiftTrendScreen} options={{ title: t("trend.title") }} />
           <Stack.Screen name="Achievements" component={AchievementsScreen} options={{ title: t("achv.cabinet.title") }} />
+          <Stack.Screen name="Career" component={CareerScreen} options={{ title: t("career.title") }} />
           <Stack.Screen name="Ledger" component={LiftersLedgerScreen} options={{ title: t("achv.ledger.title") }} />
           <Stack.Screen name="ExerciseLoads" component={ExerciseLoadsScreen} options={{ title: t("loads.title") }} />
           {developerMode ? <Stack.Screen name="StoppedSuggestions" component={StoppedSuggestionsScreen} options={{ title: t("stop.title") }} /> : null}

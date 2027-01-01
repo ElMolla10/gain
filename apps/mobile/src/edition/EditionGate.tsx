@@ -2,7 +2,6 @@ import React, { useRef, useState } from "react";
 import { ScrollView, TextInput, View, Keyboard, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { randomUUID } from "expo-crypto";
 import { arabicFirstName } from "@gain/sync";
 import { useI18n } from "../i18n";
 import { familyFor } from "../fonts";
@@ -10,7 +9,6 @@ import { editionPalette as p } from "../palettes";
 import { AppText } from "../ui";
 import { Pressable, ActivityIndicator } from "react-native";
 import { createEditionStore } from "./secureStore";
-import { createFetchTransport } from "../sync/transport";
 import { claimEdition, markEditionWelcomed, skipEdition, type EditionState } from "./state";
 
 import { EditionArt } from "./art";
@@ -21,7 +19,7 @@ export function EditionGate({ state, onState }: { state: EditionState; onState: 
   const { height, width } = useWindowDimensions();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"invalid" | "network" | null>(null);
+  const [error, setError] = useState<"invalid" | "storage" | null>(null);
   const lock = useRef(false);
   const active = state.kind === "active";
   const store = createEditionStore();
@@ -34,14 +32,14 @@ export function EditionGate({ state, onState }: { state: EditionState; onState: 
     setError(null);
     Keyboard.dismiss();
     try {
-      const next = action === "claim" ? await claimEdition(store, createFetchTransport(undefined, fetch, 8000), () => (randomUUID() + randomUUID()).replace(/-/g, ""), name)
+      const next = action === "claim" ? await claimEdition(store, name)
         : action === "welcome" && state.kind === "active" ? await markEditionWelcomed(store, state)
         : await skipEdition(store);
       onState(next);
     } catch {
       // A SecureStore outage must never lock someone out of standard GAIN.
       if (action === "skip") onState({ kind: "standard" });
-      else setError("network");
+      else setError("storage");
     } finally { lock.current = false; setBusy(false); }
   }
   const button = (label: string, action: "claim" | "skip" | "welcome", primary: boolean) => (
@@ -74,7 +72,7 @@ export function EditionGate({ state, onState }: { state: EditionState; onState: 
           editable={!busy} returnKeyType="go" onSubmitEditing={() => void run("claim")}
           style={{ minHeight: 48, color: p.text, fontSize: 20, fontFamily: familyFor({ arabic: true, weight: "600" }), writingDirection: "rtl", textAlign: "right" /* a11y-ok: explicit Arabic input */ }} />
       </View> : null}
-      {error ? <AppText accessibilityLiveRegion="polite" style={{ color: p.danger }}>{t(error === "invalid" ? "edition.name.error" : "edition.name.network")}</AppText> : null}
+      {error ? <AppText accessibilityLiveRegion="polite" style={{ color: p.danger }}>{t(error === "invalid" ? "edition.name.error" : "edition.name.storage")}</AppText> : null}
       <View style={{ gap: 8 }}>
         {button(t(active ? "edition.begin" : "edition.name.submit"), active ? "welcome" : "claim", true)}
         {!active ? <>{button(t("edition.name.skip"), "skip", false)}<AppText style={{ color: p.muted, fontSize: 13, textAlign: "center" }}>{t("edition.name.privacy")}</AppText></> : null}

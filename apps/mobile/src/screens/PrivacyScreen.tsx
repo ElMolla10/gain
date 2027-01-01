@@ -44,8 +44,8 @@ export function PrivacyScreen() {
         onOpenDiagnostics={developerMode ? () => nav.navigate("Diagnostics") : undefined}
       />
       <Notice kind="warn">{t("privacy.draft")}</Notice>
-      {block("privacy.local.title", ["privacy.local.body", "privacy.ai.body"])}
-      {block("privacy.leaves.title", ["privacy.leaves.edition", ...(hasSelfUpdater(buildFlags, Platform.OS) ? (["privacy.leaves.update"] as const) : []), buildFlags.emailSignIn ? "privacy.leaves.sync" : "privacy.leaves.syncNoEmail", "privacy.leaves.link", osTextKey("privacy.leaves.share", Platform.OS), osTextKey("privacy.leaves.backup", Platform.OS)])}
+      {block("privacy.local.title", ["privacy.local.body", "privacy.ai.body", "privacy.local.edition"])}
+      {block("privacy.leaves.title", [...(hasSelfUpdater(buildFlags, Platform.OS) ? (["privacy.leaves.update"] as const) : []), buildFlags.emailSignIn ? "privacy.leaves.sync" : "privacy.leaves.syncNoEmail", "privacy.leaves.link", osTextKey("privacy.leaves.share", Platform.OS), osTextKey("privacy.leaves.backup", Platform.OS)])}
       {developerMode ? <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }}>
         <AppText style={{ fontWeight: "600", fontSize: 20 }} accessibilityRole="header">{t("privacy.crash.title")}</AppText>
         <AppText>{t("privacy.crash.body")}</AppText>

@@ -44,13 +44,13 @@ export function HistoryScreen() {
   const historyScope = { n: isolateLtr(String(sessions.length)) };
   return (
     <Screen tab title={t("history.title")}>
+      {/* 28-day workout cadence */}
+      <ProgressRhythmSleeve sessions={sessions} partialHistory={partialHistory} />
       {edition ? <StatTileRow tiles={[
           { value: isolateLtr(String(total)), label: t("history.lifetime.sessions") },
           { value: isolateLtr(String(totalSets)), label: partialHistory ? t("history.recent.sets", historyScope) : t("history.lifetime.sets") },
           { value: isolateLtr(String(totalPrs)), label: partialHistory ? t("history.recent.prs", historyScope) : t("history.lifetime.prs") },
         ]} /> : null}
-      {/* 28-day workout cadence */}
-      <ProgressRhythmSleeve sessions={sessions} partialHistory={partialHistory} />
 
       {/* Real tabs (H-7): a segmented tablist, and the list starts right under it. */}
       <SegmentedTabs value={mode} options={[{ value: "sessions", label: t("history.sessions") }, { value: "lifts", label: t("history.lifts") }]} onChange={setMode} />

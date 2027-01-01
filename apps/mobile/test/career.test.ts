@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isSyncedSetting } from "@gain/sync";
 import { BODY_GROUPS, CAREER_SETTING, TEST_IDS, athleteRatings, bodybuilderRatings, changeProfile, clearAssessment, parseCareer, recordTest, validProfile, type CareerProfile, type CareerSet, type CareerState } from "../src/logic/career";
+import { femaleReferenceAnchor } from "../src/logic/careerFemale";
 import { readCareerSets } from "../src/db/careerRepo";
 import { freshDb } from "./helpers";
 const now = 1_700_000_000_000;
@@ -85,6 +86,41 @@ describe("career cards pilot",()=>{
     expect(r.groups.legs.score).toBeGreaterThan(50);
     expect(bodybuilderRatings([a,a,a],profile,now).groups.legs.score).toBeNull();
     expect(BODY_GROUPS).toHaveLength(6);
+  });
+  it("uses movement-specific adult female reference curves and interpolates only within their support",()=>{
+    expect(femaleReferenceAnchor("bench_press",40)).toBe(33);
+    expect(femaleReferenceAnchor("bench_press",70)).toBe(53);
+    expect(femaleReferenceAnchor("hip_thrust",60)).toBe(100);
+    expect(femaleReferenceAnchor("db_lunge",120)).toBe(24);
+    for(const w of [39,121,NaN,Infinity]) expect(femaleReferenceAnchor("bench_press",w)).toBeNull();
+    expect(femaleReferenceAnchor("leg_press",60)).toBeNull();
+    expect(femaleReferenceAnchor("constructor",60)).toBeNull();
+    const f:CareerProfile={...profile,reference:"female",weightKg:60};
+    const hip=set({seedKey:"hip_thrust",lineId:"hip",muscle:"glutes",load:75,reps:10,weightKg:60});
+    expect(bodybuilderRatings([hip],f,now).groups.legs.evidence[0]).toMatchObject({score:60,basis:"reference"});
+    expect(bodybuilderRatings([hip],profile,now).groups.legs.score).toBeNull();
+    expect(bodybuilderRatings([set()],profile,now).groups.chest.score).toBe(55);
+    expect(athleteRatings(completed())?.ratings).toEqual({strength:51,calisthenics:48,power:60,speed:60,endurance:60,mobility:60});
+  });
+  it("uses historical bodyweight and selects the best female calibrated set, not the heaviest lift",()=>{
+    const f:CareerProfile={...profile,reference:"female",weightKg:80};
+    const low=set({weightKg:40,reps:6,load:30,at:now-2000});
+    const high=set({weightKg:100,reps:6,load:50,sessionId:"two"});
+    const score=bodybuilderRatings([low],f,now).groups.chest.score;
+    expect(score).toBe(65);
+    expect(bodybuilderRatings([low,high],f,now).groups.chest.score).toBe(score);
+    expect(bodybuilderRatings([low],{...f,weightKg:60},now).groups.chest.score).toBe(score);
+    expect(bodybuilderRatings([low],{...f,heightCm:190},now).groups.chest.score).toBeLessThan(score!);
+    expect(bodybuilderRatings([set({load:30,reps:6,weightKg:null})],f,now).groups.chest.score).toBe(37);
+  });
+  it("falls back to personal progress outside female curve support and never assigns machine reference scores",()=>{
+    const f:CareerProfile={...profile,reference:"female"};
+    const a=set({weightKg:125,load:50,at:now-2000});
+    const b=set({...a,sessionId:"two",load:55,at:now-1000});
+    expect(bodybuilderRatings([a],f,now).groups.chest.score).toBeNull();
+    expect(bodybuilderRatings([a,b],f,now).groups.chest.evidence[0]).toMatchObject({basis:"personal",sessions:2});
+    expect(bodybuilderRatings([set({gear:"machine"})],f,now).groups.chest.score).toBeNull();
+    expect(bodybuilderRatings([set({reps:16})],f,now).groups.chest.score).toBeNull();
   });
   it("reads only trusted finished workout sets and preserves history and local profile",async()=>{
     const c=await freshDb();await c.repos.seedIfNeeded();

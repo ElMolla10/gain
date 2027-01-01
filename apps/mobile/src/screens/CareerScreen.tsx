@@ -127,6 +127,7 @@ export function CareerScreen() {
       {tab==="body"?<>
         <RatingCard athlete={false} provisional={body.provisional} overall={body.overall} ratings={BODY_GROUPS.map(id=>({id,value:body.groups[id].score}))} onChoose={id=>setSelected(id===selected?null:id)}/>
         <AppText style={{color:p.muted}}>{t("career.coverage",{n:body.coverage})} · {t("career.bodyNote")}</AppText>
+        {state.profile.reference === "female" ? <AppText style={{color:p.muted,fontSize:ty.label}}>{t("career.femaleBodyNote")}</AppText> : null}
         {selected?<Card>
           <AppText accessibilityRole="header" style={{fontSize:ty.section,fontWeight:"600"}}>{t(`career.${selected}`)} · {t("career.details")}</AppText>
           {body.groups[selected].muscles.map(m=><AppText key={m.muscle}>{t(`career.muscle.${m.muscle}` as StringKey)} · {m.score}</AppText>)}

@@ -1,6 +1,7 @@
 import { usePrivateEdition } from "../edition/edition";
 import { InvalidEditionPin } from "../edition/state";
 import { normalizeDigits } from "../logic/gymInput";
+import { numberPadAccessory } from "../numberPad";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { HealthNote } from "../components/HealthNote";
 import { buildFlags } from "../buildConfig";
@@ -13,7 +14,7 @@ import { osTextKey } from "../logic/platform";
 import { useServices } from "../AppContext";
 import { useI18n } from "../i18n";
 import { INPUT_HEIGHT, space, type as ty, useAppearance, usePalette, setAppearance, APPEARANCES } from "../theme";
-import { AppText, BigButton, Chip, InlineStatus, RadioGroup, RadioRow, Screen, Stepper, useInputFont } from "../ui";
+import { AppText, Chip, InlineStatus, RadioGroup, RadioRow, Screen, Stepper, useInputFont } from "../ui";
 import { Block, Group, LinkRow, SelectRow, SwitchRow } from "../components/SettingsRows";
 import { SettingsSection } from "../components/settings/SettingsSection";
 import { unitLabel } from "../logic/units";
@@ -392,6 +393,7 @@ export function SettingsScreen({ onPersonalize, unlockedEditionName, onEditionAp
             accessibilityLabel={t("edition.pin.title")}
             secureTextEntry
             keyboardType="number-pad"
+            {...numberPadAccessory(t)}
             maxLength={4}
             value={editionPin}
             editable={!editionSaving}
@@ -401,8 +403,10 @@ export function SettingsScreen({ onPersonalize, unlockedEditionName, onEditionAp
             style={{ ...pinFont, minHeight: INPUT_HEIGHT, borderWidth: 1.5, borderColor: p.edge, borderRadius: 12, paddingHorizontal: space.md, color: p.text, fontSize: ty.section }}
           />
           {editionError ? <InlineStatus kind="error" text={t(editionError === "pin" ? "edition.pin.error" : "edition.appearance.error")} /> : null}
-          <BigButton label={t("edition.pin.confirm")} disabled={editionSaving || editionPin.length !== 4} loading={editionSaving} onPress={() => void changeEdition()} />
-          <BigButton label={t("common.cancel")} variant="secondary" disabled={editionSaving} onPress={closeEditionPin} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            <Chip label={t("edition.pin.confirm")} selected disabled={editionSaving || editionPin.length !== 4} onPress={() => void changeEdition()} />
+            <Chip label={t("common.cancel")} disabled={editionSaving} onPress={closeEditionPin} />
+          </View>
         </View> : null}
         {!edition ? <SelectRow
           label={t("settings.appearance")}

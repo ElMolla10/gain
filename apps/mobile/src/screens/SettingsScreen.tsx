@@ -299,12 +299,22 @@ function AppleHealthRow() {
   );
 }
 
-export function SettingsScreen({ onPersonalize }: { onPersonalize?: () => void } = {}) {
+export function SettingsScreen({ onPersonalize, unlockedEditionName, onEditionAppearance }: { onPersonalize?: () => void; unlockedEditionName?: string; onEditionAppearance?: (enabled: boolean) => Promise<void> } = {}) {
   const { t, lang, setLang, rtlOverride, setRtlOverride, needsRestart, unit, setUnit, showSecondName, setShowSecond } = useI18n();
   const { repos } = useServices();
   const p = usePalette();
   const appearance = useAppearance();
   const edition = usePrivateEdition();
+  const editionChanging = useRef(false);
+  const [editionError, setEditionError] = useState(false);
+  const changeEdition = async (enabled: boolean) => {
+    if (editionChanging.current || !onEditionAppearance || enabled === !!edition) return;
+    editionChanging.current = true;
+    setEditionError(false);
+    try { await onEditionAppearance(enabled); }
+    catch { setEditionError(true); }
+    finally { editionChanging.current = false; }
+  };
   const version = Constants.expoConfig?.version ?? "0";
   const developer = useDeveloperMode();
   const unlock = useRef(developerUnlock()).current;
@@ -338,7 +348,17 @@ export function SettingsScreen({ onPersonalize }: { onPersonalize?: () => void }
           ]}
           onChange={setUnit}
         />
-        {edition ? <AppText style={{ fontWeight: "600", paddingVertical: space.md }}>{t("edition.appearance")}</AppText> : <SelectRow
+        {unlockedEditionName && onEditionAppearance ? <SelectRow
+          label={t("edition.appearance")}
+          value={edition ? "private" : "standard"}
+          options={[
+            { value: "standard", label: t("edition.standard") },
+            { value: "private", label: t("edition.label", { name: unlockedEditionName }) },
+          ]}
+          onChange={(value) => void changeEdition(value === "private")}
+        /> : null}
+        {editionError ? <InlineStatus kind="error" text={t("edition.appearance.error")} /> : null}
+        {!edition ? <SelectRow
           label={t("settings.appearance")}
           note={t("settings.textSizeNote")}
           value={appearance}
@@ -347,8 +367,8 @@ export function SettingsScreen({ onPersonalize }: { onPersonalize?: () => void }
             setAppearance(a);
             void repos.setSetting("appearance", a);
           }}
-        />}
-        {!edition && onPersonalize ? <LinkRow label={t("edition.name.title")} note={t("edition.name.help")} onPress={onPersonalize} /> : null}
+        /> : null}
+        {!unlockedEditionName && !edition && onPersonalize ? <LinkRow label={t("edition.name.title")} note={t("edition.name.help")} onPress={onPersonalize} /> : null}
         {/* Three choices as radio rows (ST-9): readable at 1.5x, no wrapping segments. */}
         <View style={{ paddingVertical: space.md, gap: space.sm }}>
           <AppText style={{ fontSize: ty.body }}>{t("settings.direction")}</AppText>

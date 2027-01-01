@@ -1,6 +1,6 @@
 import { createEditionStore } from "./src/edition/secureStore";
 import { EditionGate } from "./src/edition/EditionGate";
-import { readEditionState, shouldShowEditionGate, type EditionState } from "./src/edition/state";
+import { readEditionState, selectedPrivateEdition, setEditionAppearance, shouldShowEditionGate, type EditionState } from "./src/edition/state";
 import { setPrivateEdition, usePrivateEdition } from "./src/edition/edition";
 import { preloadEquipmentArt } from "./src/components/today/equipmentSources";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
@@ -185,8 +185,18 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
     const base = isDark ? DarkTheme : DefaultTheme;
     return { ...base, colors: { ...base.colors, ...navColors(palette) } };
   }, [isDark, palette]);
+  const applyEdition = (next: EditionState) => {
+    setPrivateEdition(selectedPrivateEdition(next));
+    setAppearance(getAppearance());
+    setEditionRequested(false);
+    props.onEdition(next);
+  };
+  const changeEditionAppearance = async (enabled: boolean) => {
+    if (props.edition.kind !== "active") return;
+    applyEdition(await setEditionAppearance(createEditionStore(), props.edition, enabled));
+  };
   if (shouldShowEditionGate(props.edition, editionRequested)) {
-    return <EditionGate state={props.edition} onState={(next) => { setPrivateEdition(next.kind === "active" ? next.edition : null); setAppearance(getAppearance()); setEditionRequested(false); props.onEdition(next); }} />;
+    return <EditionGate state={props.edition} onState={applyEdition} />;
   }
   if (props.needsOnboarding) {
     return (
@@ -208,7 +218,7 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
         <Stack.Navigator
           screenOptions={{
             // One title per screen (N-2): the native header is the title; 17 on iOS, 20 on Android, as each platform draws it.
-            headerTitleStyle: { fontSize: Platform.select({ ios: 17, default: 20 }), fontFamily: props.edition.kind === "active" ? (lang === "ar" ? "ElMessiri_Bold" : "DMSerifDisplay_Regular") : familyFor({ weight: "600", arabic: lang === "ar" }), color: palette.text },
+            headerTitleStyle: { fontSize: Platform.select({ ios: 17, default: 20 }), fontFamily: selectedPrivateEdition(props.edition) ? (lang === "ar" ? "ElMessiri_Bold" : "DMSerifDisplay_Regular") : familyFor({ weight: "600", arabic: lang === "ar" }), color: palette.text },
             headerStyle: { backgroundColor: palette.bg },
             headerTintColor: palette.text,
             headerShadowVisible: false,
@@ -228,7 +238,7 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
           <Stack.Screen name="Setup" component={SetupRoute} options={{ title: t("ob.welcome") }} />
           <Stack.Screen name="Import" component={ImportScreen} options={{ title: t("import.title") }} />
           <Stack.Screen name="Goals" component={GoalsScreen} options={{ title: t("goals.title") }} />
-          <Stack.Screen name="Settings" options={{ title: t("settings.title"), headerBackButtonDisplayMode: "minimal" }}>{() => <SettingsScreen onPersonalize={() => setEditionRequested(true)} />}</Stack.Screen>
+          <Stack.Screen name="Settings" options={{ title: t("settings.title"), headerBackButtonDisplayMode: "minimal" }}>{() => <SettingsScreen onPersonalize={() => setEditionRequested(true)} unlockedEditionName={props.edition.kind === "active" ? props.edition.edition.displayName : undefined} onEditionAppearance={changeEditionAppearance} />}</Stack.Screen>
           <Stack.Screen name="Data" component={DataScreen} options={{ title: t("data.title") }} />
           <Stack.Screen name="Sync" component={SyncScreen} options={{ title: t("sync.title") }} />
           <Stack.Screen name="Privacy" component={PrivacyScreen} options={{ title: t("privacy.title") }} />
@@ -355,7 +365,7 @@ export default function App() {
       await onboarding.markExistingInstall();
       stage = "settings";
       const edition = await readEditionState(createEditionStore()).catch((): EditionState => ({ kind: "standard" }));
-      setPrivateEdition(edition.kind === "active" ? edition.edition : null);
+      setPrivateEdition(selectedPrivateEdition(edition));
       setAppearance(parseAppearance(await repos.getSetting("appearance")));
       const rejections = createRejectionRepo(db, deps);
       const history = createHistoryRepo(db, deps, repos, finish, { afterSingleWorkoutEdit: (sessionId) => savedOneOffs.applyAfterSession(sessionId) });

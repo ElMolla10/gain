@@ -299,7 +299,7 @@ function AppleHealthRow() {
   );
 }
 
-export function SettingsScreen() {
+export function SettingsScreen({ onPersonalize }: { onPersonalize?: () => void } = {}) {
   const { t, lang, setLang, rtlOverride, setRtlOverride, needsRestart, unit, setUnit, showSecondName, setShowSecond } = useI18n();
   const { repos } = useServices();
   const p = usePalette();
@@ -348,6 +348,7 @@ export function SettingsScreen() {
             void repos.setSetting("appearance", a);
           }}
         />}
+        {!edition && onPersonalize ? <LinkRow label={t("edition.name.title")} note={t("edition.name.help")} onPress={onPersonalize} /> : null}
         {/* Three choices as radio rows (ST-9): readable at 1.5x, no wrapping segments. */}
         <View style={{ paddingVertical: space.md, gap: space.sm }}>
           <AppText style={{ fontSize: ty.body }}>{t("settings.direction")}</AppText>

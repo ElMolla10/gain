@@ -1,15 +1,17 @@
 # Athletic Career Mode — GAIN idea
 
-Status: Approved concept; scoring brainstorm, not an approved specification.
+Status: Athlete card concept and six attributes approved by user; scoring benchmarks and implementation still open.
 Date: 2027-01-01
 
 ## Product concept
 
+Career Mode offers two distinct card options: the approved Athlete Card for sports and general athletic performance, and a [Bodybuilder Card](BODYBUILDER-CAREER-CARD.md) for gym-focused users. Users can choose which card to show; the possibility of maintaining both profiles on one device is a proposed UX detail. A gym-only user is never required to log field tests to obtain a bodybuilding rating. Both belong in the future Profile tab, with no extra bottom tab.
+
 A shareable, sports-inspired athlete card that evolves with measured performance rather than workout XP. In the eventual Profile tab; do not introduce an additional tab. Keep the existing GAIN design language, while making the card feel collectible. Provide a rating history, evidence for each attribute and evolving athlete archetypes.
 
-## Initial scoring discussion
+## Approved athlete card direction
 
-Six distinct attributes are proposed:
+Six approved attributes (measurement protocols still proposed):
 
 | Attribute | Candidate evidence |
 | --- | --- |
@@ -20,7 +22,7 @@ Six distinct attributes are proposed:
 | Endurance (END) | Standardized run, row or other validated conditioning test, with separate modalities |
 | Mobility (MOB) | Defined, repeatable movement tests; not a medical or injury-risk score |
 
-Power and explosiveness are one concept here, instead of scoring the same evidence twice. These metrics and their protocols are candidates only; agree with the user before finalizing. No Athletic Transfer Map is included.
+Power and explosiveness are one concept here, instead of scoring the same evidence twice. The attribute names are approved. The individual metrics, protocols, weights and benchmark thresholds remain candidates only; agree with the user before finalizing. No Athletic Transfer Map is included.
 
 ### Rating architecture to discuss
 
@@ -39,6 +41,10 @@ Existing gym logs can populate supported scores automatically. A tap on an attri
 
 ### First implementation decision (not approved)
 
-The MVP could begin with Strength and Calisthenics from existing logs, and expand to dedicated optional test logging for field abilities. Agree on the exact six attributes, reference standards, missing-evidence treatment, and archetype rules before implementation. Do not claim the prototype ratings are scientifically validated.
+The MVP could begin with Strength and Calisthenics from existing logs, and expand to dedicated optional test logging for field abilities. Agree on the reference standards, missing-evidence treatment, and archetype rules before implementation. Do not claim the prototype ratings are scientifically validated.
 
-Related idea: [Athletic Quests](ATHLETIC-QUESTS.md).
+### Saved visual direction
+
+Dark premium GAIN design, prominent 0–99 OVR, user name, optional portrait, athlete archetype, six abbreviated ratings (STR, CAL, PWR, SPD, END, MOB), and rating-change indication. Shareable card; illustrative ratings are not claims about a real user's ability.
+
+Related ideas: [Bodybuilder Card](BODYBUILDER-CAREER-CARD.md) and [Athletic Quests](ATHLETIC-QUESTS.md).

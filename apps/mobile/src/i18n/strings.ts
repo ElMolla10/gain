@@ -1,3 +1,4 @@
+import { enCareer, arCareer } from "./strings.career";
 import { enEquipment, arEquipment } from "./strings.equipment";
 import { enCollection, arCollection } from "./strings.collection";
 import { enProgress, arProgress } from "./strings.progress";
@@ -38,6 +39,7 @@ import { arSport, enSport } from "./strings.sport";
 import { enFavorites, arFavorites } from "./strings.favorites";
 
 export const en = {
+  ...enCareer,
   "edition.name.title": "What's your name?",
   "edition.name.arabic": "اكتبي اسمك الأول بالعربي",
   "edition.name.help": "Please enter your first name in Arabic.",
@@ -278,6 +280,7 @@ export const en = {
 export type StringKey = keyof typeof en;
 
 export const ar: Record<StringKey, string> = {
+  ...arCareer,
   "edition.name.title": "ما اسمك؟",
   "edition.name.arabic": "اكتبي اسمك الأول بالعربي",
   "edition.name.help": "الاسم الأول بحروف عربية فقط",

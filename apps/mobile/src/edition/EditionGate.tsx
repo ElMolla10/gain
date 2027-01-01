@@ -44,7 +44,7 @@ export function EditionGate({ state, onState }: { state: EditionState; onState: 
   }
   const button = (label: string, action: "claim" | "skip" | "welcome", primary: boolean) => (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => void run(action)}
-      style={({ pressed }) => ({ minHeight: 54, padding: 14, borderRadius: 18, backgroundColor: primary ? pressed ? p.fillPressed : p.fill : p.bg, borderWidth: 1, borderColor: primary ? p.fillEdge : p.border, alignItems: "center", justifyContent: "center" })}>
+      style={({ pressed }) => ({ minHeight: 54, padding: 14, borderRadius: 30, backgroundColor: primary ? pressed ? p.fillPressed : p.fill : p.bg, borderWidth: 1, borderColor: primary ? p.fillEdge : p.border, alignItems: "center", justifyContent: "center" })}>
       {busy && primary ? <ActivityIndicator color={p.onFill} /> : <AppText style={{ color: p.text, fontSize: 20, fontWeight: "700", textAlign: "center" }}>{label}</AppText>}
     </Pressable>
   );
@@ -52,20 +52,20 @@ export function EditionGate({ state, onState }: { state: EditionState; onState: 
     <StatusBar style="dark" />
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ flexGrow: 1, padding: 24, gap: 18, justifyContent: "space-between" }}>
       <View style={{ alignItems: "center", gap: 4 }}>
-        <AppText ltr style={{ color: p.text, fontSize: 36, fontWeight: "bold", letterSpacing: 6 }}>{t("app.name")}</AppText>
+        <AppText ltr style={{ color: p.text, fontSize: 36, fontWeight: "bold", fontFamily: "DMSerifDisplay_Regular", letterSpacing: 4 }}>{t("app.name")}</AppText>
         {active ? <AppText style={{ color: p.accent, fontSize: 17 }}>{t("edition.label", { name: state.edition.displayName })}</AppText> : null}
       </View>
       <View style={{ alignItems: "center", gap: 16 }}>
         <EditionArt kind={active ? "welcome" : "flower"} size={artSize} />
         {active ? (
-          <AppText accessibilityRole="header" style={{ color: p.text, fontSize: 28, fontWeight: "700", textAlign: "center", writingDirection: "rtl", lineHeight: 44 }}>{state.edition.welcome}</AppText>
+          <AppText accessibilityRole="header" style={{ color: p.text, fontSize: 36, fontFamily: "ElMessiri_Bold", fontWeight: "700", textAlign: "center", writingDirection: "rtl", lineHeight: 48 }}>{state.edition.welcome}</AppText>
         ) : <>
-          <AppText accessibilityRole="header" style={{ color: p.text, fontSize: 28, fontWeight: "700", textAlign: "center" }}>{t("edition.name.title")}</AppText>
+          <AppText accessibilityRole="header" style={{ color: p.text, fontSize: 36, fontWeight: "700", textAlign: "center" }}>{t("edition.name.title")}</AppText>
           <AppText style={{ color: p.text, fontSize: 20, fontWeight: "700", textAlign: "center", writingDirection: "rtl" }}>{t("edition.name.arabic")}</AppText>
           <AppText style={{ color: p.muted, textAlign: "center" }}>{t("edition.name.help")}</AppText>
         </>}
       </View>
-      {!active ? <View style={{ borderRadius: 18, borderWidth: 1, borderColor: p.edge, padding: 16, gap: 4 }}>
+      {!active ? <View style={{ borderRadius: 26, backgroundColor: p.card, borderWidth: 1, borderColor: p.edge, padding: 16, gap: 4 }}>
         <AppText style={{ color: p.text, fontWeight: "600", writingDirection: "rtl" }}>{t("edition.name.field")}</AppText>
         <TextInput accessibilityLabel={t("edition.name.field")} value={name} onChangeText={v => { setName(v); setError(null); }}
           placeholder={t("edition.name.placeholder")} placeholderTextColor={p.muted} autoCorrect={false} autoCapitalize="none" maxLength={64}

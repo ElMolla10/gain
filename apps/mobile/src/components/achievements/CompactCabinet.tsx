@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../../edition/edition";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n";
@@ -52,6 +53,7 @@ export function LatestPrCard({ pr, cabinet, onOpenLedger }: { pr: ReturnType<typ
 export function CompactShelves({ groups, quest, onOpen, onQuestChanged }: { groups: ShelfGroup[]; quest: MonthQuest | null; onOpen: (item: ShelfItem) => void; onQuestChanged: () => void }) {
   const { t, lang } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const [open, setOpen] = useState<string | null>(null);
   return <View style={{ gap: space.sm }}>
     <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{t("achv.compact.medals")}</AppText>
@@ -59,7 +61,7 @@ export function CompactShelves({ groups, quest, onOpen, onQuestChanged }: { grou
       const expanded = open === group.shelf;
       const title = t(`achv.r2.shelf.${group.shelf}` as StringKey);
       const count = t("achv.r2.shelf.count", { earned: group.earned, total: group.items.length });
-      return <View key={group.shelf} style={{ borderTopWidth: 1, borderColor: p.border }}>
+      return <View key={group.shelf} style={{ borderTopWidth: 1, borderColor: p.border, ...(edition ? { backgroundColor: p.card, borderRadius: 24, paddingHorizontal: space.md, borderWidth: 1 } : {}) }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${title}, ${count}`} accessibilityState={{ expanded }} onPress={() => setOpen(expanded ? null : group.shelf)} style={({ pressed }) => ({ minHeight: 56, paddingVertical: space.md, flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: pressed ? p.raised : "transparent" })}>
           <AppText style={{ flex: 1, fontWeight: "600" }}>{title}</AppText>
           <AppText style={{ color: p.muted, flexShrink: 1 }}>{count}</AppText>
@@ -70,7 +72,7 @@ export function CompactShelves({ groups, quest, onOpen, onQuestChanged }: { grou
             const name = item.badgeId === "strength_pr" ? t("achv.compact.pr") : t(slotNameKey(item) as StringKey);
             const state = item.state === "earned" ? (item.repeatable ? t("achv.compact.prCount", { n: item.count }) : t("achv.compact.earned")) : item.state === "locked" ? t("achv.r2.medal.locked") : t("achv.r2.medal.of", { x: item.row?.progressCurrent ?? 0, y: item.row?.progressTarget ?? 0 });
             return <Pressable key={item.slot} accessibilityRole="button" accessibilityLabel={medalA11y(item, name, lang, t)} accessibilityHint={t("achv.r2.medal.hint")} onPress={() => onOpen(item)} style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, paddingVertical: space.xs, backgroundColor: pressed ? p.raised : "transparent" })}>
-              <Medal badgeId={item.badgeId} state={item.state} size={32} />
+              <Medal badgeId={item.badgeId} state={item.state} size={edition ? 48 : 32} />
               <AppText style={{ flex: 1 }}>{name}</AppText>
               <AppText style={{ fontSize: ty.label, color: p.muted, flexShrink: 1 }}>{state}</AppText>
             </Pressable>;

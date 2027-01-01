@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../edition/edition";
+import { EditionArt } from "../edition/art";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
@@ -22,6 +24,7 @@ export function FavoritesScreen() {
   const { db, repos, programmes, savedOneOffs, workout } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const nav = useNavigation<{ navigate: (name: "Workout", params: { dayId: string }) => void }>();
   const repo = useMemo(() => favoritesRepo(db, repos), [db, repos]);
   const [section, setSection] = useState<"workout" | "exercise">("workout");
@@ -152,6 +155,7 @@ export function FavoritesScreen() {
   const currentDays = live.days.filter(d => d.latest && matching(`${d.programmeName} ${d.name}`));
   const currentSaved = live.saved.filter(s => matching(s.name));
   return <Screen>
+    {edition ? <View style={{ alignItems: "center", backgroundColor: p.tint, borderRadius: 28, padding: space.md }}><EditionArt kind="flower" size={120} /></View> : null}
     <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
       <Chip radio selected={section === "workout"} label={t("fav.workouts")} onPress={() => setSection("workout")} />
       <Chip radio selected={section === "exercise"} label={t("fav.exercises")} onPress={() => setSection("exercise")} />

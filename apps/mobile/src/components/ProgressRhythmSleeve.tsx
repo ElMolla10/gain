@@ -1,3 +1,6 @@
+import { usePrivateEdition } from "../edition/edition";
+import { EditionArt } from "../edition/art";
+import { Icon } from "./Icon";
 import React from "react";
 import { View } from "react-native";
 import { useI18n } from "../i18n";
@@ -33,6 +36,7 @@ export function rhythmDayKey(ms: number): string {
 export function ProgressRhythmSleeve({ sessions, now, partialHistory = false }: ProgressRhythmSleeveProps) {
   const { t, lang } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const ref = now ?? Date.now();
 
   const sessionMap = new Map<string, { count: number; hasPr: boolean }>();
@@ -75,13 +79,14 @@ export function ProgressRhythmSleeve({ sessions, now, partialHistory = false }: 
   }
 
   return (
-    <Card style={{ padding: space.md, gap: space.sm }}>
+    <Card tone={edition ? "tint" : "default"} style={{ padding: edition ? space.lg : space.md, gap: space.sm }}>
       <View
         accessible
         accessibilityRole="summary"
         accessibilityLabel={[t("history.rhythm.a11y", { workouts: workoutsInWindow, avg: cadenceFormatted }), scopeNote].filter(Boolean).join(". ")}
         style={{ gap: space.sm }}
       >
+      {edition ? <View style={{ alignSelf: "center" }}><EditionArt kind="flower" size={94} /></View> : null}
       <AppText style={{ fontSize: ty.label, fontWeight: "600", color: p.muted }}>
         {t("history.rhythm.title")}
       </AppText>
@@ -89,13 +94,17 @@ export function ProgressRhythmSleeve({ sessions, now, partialHistory = false }: 
         {t("history.rhythm.cadence", { n: isolateLtr(cadenceFormatted) })}
       </AppText>
       {/* Four seven-day blocks, in chronological order. Wrap naturally on narrow screens. */}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingVertical: space.xs }}>
+      <View style={{ flexDirection: edition ? "column" : "row", flexWrap: edition ? "nowrap" : "wrap", gap: space.sm, paddingVertical: space.xs }}>
         {weeks.map((week, wIdx) => (
-          <View key={wIdx} style={{ flexGrow: 1, flexBasis: 64, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
+          <View key={wIdx} style={{ flexGrow: 1, flexBasis: edition ? "auto" : 64, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
             {week.map((day) => {
               const bg = day.hasPr ? p.fill : day.hasWorkout ? p.text : "transparent";
               const border = day.isToday ? p.accent : day.hasPr ? p.fillEdge : day.hasWorkout ? "transparent" : p.edge;
-              return (
+              return edition ? (
+                <View key={day.dayIndex} style={{ flex: 1, aspectRatio: 1, maxWidth: 38, borderRadius: 24, backgroundColor: day.hasPr ? p.fill : day.hasWorkout ? p.card : "transparent", borderWidth: day.isToday ? 2 : 1, borderColor: day.isToday ? p.accent : p.edge, alignItems: "center", justifyContent: "center" }}>
+                  {day.hasWorkout ? <Icon name={day.hasPr ? "sunflower" : "check"} color={p.accent} size={16} /> : null}
+                </View>
+              ) : (
                 <View key={day.dayIndex} style={{ width: 6, height: 16, borderRadius: radius.pill, backgroundColor: bg, borderColor: border, borderWidth: day.isToday ? 2 : day.hasPr ? 1 : day.hasWorkout ? 0 : 1 }} />
               );
             })}

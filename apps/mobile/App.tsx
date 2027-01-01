@@ -126,13 +126,14 @@ function TabBarIcon({ name, color, focused }: { name: IconName; color: string; f
   const p = usePalette();
   const edition = usePrivateEdition();
   return (
-    <View style={{ width: 56, height: TAB_ICON_HEIGHT, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: focused ? p.tint : "transparent", borderWidth: 1.5, borderColor: focused ? p.accent : "transparent" }}>
-      <Icon name={edition && name === "today" ? "sunflower" : name} color={color} size={24} />
+    <View style={{ width: 56, height: TAB_ICON_HEIGHT, borderRadius: edition ? 24 : 16, alignItems: "center", justifyContent: "center", backgroundColor: focused ? (edition ? p.fill : p.tint) : "transparent", borderWidth: edition ? 0 : 1.5, borderColor: focused ? p.accent : "transparent" }}>
+      <Icon name={edition && name === "today" ? "sunflower" : name} color={edition && focused ? p.onFill : color} size={24} />
     </View>
   );
 }
 
 function Tabs() {
+  const edition = usePrivateEdition();
   const { t, lang } = useI18n();
   const p = usePalette();
   // The container height must include the icon, wrapped labels and the bottom safe area.
@@ -148,7 +149,7 @@ function Tabs() {
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarStyle: { height: tabLayout.height, backgroundColor: p.card, borderTopColor: p.border, paddingTop: tabLayout.paddingTop },
+        tabBarStyle: { height: tabLayout.height, backgroundColor: p.card, borderTopColor: p.border, paddingTop: tabLayout.paddingTop, ...(edition ? { marginHorizontal: 8, borderRadius: 28, borderWidth: 1, borderColor: p.border, overflow: "hidden" } : {}) },
         tabBarItemStyle: { minHeight: tabLayout.itemHeight },
         tabBarIconStyle: { height: TAB_ICON_HEIGHT },
         tabBarLabelPosition: "below-icon",
@@ -207,7 +208,7 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
         <Stack.Navigator
           screenOptions={{
             // One title per screen (N-2): the native header is the title; 17 on iOS, 20 on Android, as each platform draws it.
-            headerTitleStyle: { fontSize: Platform.select({ ios: 17, default: 20 }), fontFamily: familyFor({ weight: "600", arabic: lang === "ar" }), color: palette.text },
+            headerTitleStyle: { fontSize: Platform.select({ ios: 17, default: 20 }), fontFamily: props.edition.kind === "active" ? (lang === "ar" ? "ElMessiri_Bold" : "DMSerifDisplay_Regular") : familyFor({ weight: "600", arabic: lang === "ar" }), color: palette.text },
             headerStyle: { backgroundColor: palette.bg },
             headerTintColor: palette.text,
             headerShadowVisible: false,

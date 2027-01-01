@@ -108,7 +108,7 @@ export function ProgrammeScreen() {
     const ex = data?.library.get(e.exerciseId);
     return r && r.overridesProgramme && ex ? [{ key: `${di}-${e.exerciseId}`, name: exerciseLabels(ex, lang).primary, text: rangeText(r, (key, params) => t(key, params)) }] : [];
   });
-  const buildArt = edition ? <View style={{ backgroundColor: p.tint, borderRadius: 18, padding: space.md, alignItems: "center" }}><EditionArt kind="welcome" size={94} /></View> : null;
+  const buildArt = edition ? <View style={{ alignItems: "center" }}><EditionArt kind="recap" size={150} /></View> : null;
   if (data === null)
     return (
       <Screen tab title={t("prog.title")}>
@@ -122,8 +122,10 @@ export function ProgrammeScreen() {
             onAction={dismissNotice}
           />
         ) : null}
+        <View style={edition ? { backgroundColor: p.tint, borderRadius: 28, padding: space.lg, gap: space.md } : undefined}>
         {buildArt}
         <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
+        </View>
         <BigButton variant="secondary" icon="star" label={t("fav.title")} onPress={() => nav.navigate("Favorites")} />
         <EmptyState icon="plan" title={t("prog.none")} actionLabel={t("prog.switch.entry")} onAction={() => nav.navigate("ProgrammeSwitch")} />
         <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
@@ -151,8 +153,10 @@ export function ProgrammeScreen() {
         <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{data.name}</AppText>
         {data.isSample ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("prog.sampleTag")}</AppText> : null}
       </View>
-      {buildArt}
+      <View style={edition ? { backgroundColor: p.tint, borderRadius: 28, padding: space.lg, gap: space.md } : undefined}>
+        {buildArt}
         <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
+        </View>
       {/* Inspired by athletes sits on Plan itself, above the day list, so it is visible without opening Saved splits. */}
       <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
       <PlanDayStrip

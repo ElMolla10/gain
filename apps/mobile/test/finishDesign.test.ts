@@ -12,8 +12,10 @@ describe("Finish design audit (F-1, F-3..F-8)", () => {
   it("F-1: next workout comes right after the title, before stats, PBs and sharing", () => {
     const i = (s: string) => finish.indexOf(s);
     expect(i("finish.title")).toBeGreaterThan(-1);
-    expect(i("<FinishedDayForecast")).toBeGreaterThan(i("<SaveStatusLine"));
-    expect(i("statCells.map")).toBeGreaterThan(i("<FinishedDayForecast"));
+    expect(i("<FinishedDayForecast")).toBeGreaterThan(-1);
+    expect(i("{!edition ? forecast : null}")).toBeGreaterThan(i("<SaveStatusLine"));
+    expect(i("statCells.map")).toBeGreaterThan(i("{!edition ? forecast : null}"));
+    expect(i("{edition ? forecast : null}")).toBeGreaterThan(i("statCells.map"));
     expect(i("recap.personalBests")).toBeGreaterThan(i("statCells.map"));
     expect(i("<HeroAchievement")).toBeGreaterThan(i("statCells.map"));
     expect(i("<MenuSheet")).toBeGreaterThan(i("<AchievementCard"));

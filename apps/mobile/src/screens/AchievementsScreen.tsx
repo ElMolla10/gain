@@ -90,10 +90,10 @@ export function AchievementsScreen() {
 
   return (
     <Screen tab>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+      <View style={edition ? { alignItems: "center", gap: space.md, padding: space.xl, backgroundColor: p.tint, borderRadius: 28 } : { flexDirection: "row", alignItems: "center", gap: space.sm }}>
+        {edition ? <EditionArt kind="medal" size={156} /> : null}
         <PlateBadge days={days.days} />
-        {edition ? <EditionArt kind="flower" size={58} /> : null}
-        <AppText accessibilityRole="header" style={{ flex: 1, fontSize: ty.title, fontWeight: "600" }}>{t("achv.cabinet.title")}</AppText>
+        <AppText accessibilityRole="header" style={{ flex: edition ? undefined : 1, fontSize: edition ? 36 : ty.title, textAlign: edition ? "center" : undefined, fontWeight: "600" }}>{t("achv.cabinet.title")}</AppText>
       </View>
       <AppText style={{ fontSize: ty.section, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
         {days.days === null

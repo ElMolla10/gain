@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../../edition/edition";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { Icon, type IconName } from "../Icon";
@@ -11,9 +12,10 @@ export function SettingsSection({ title, note, icon, children }: {
   children: React.ReactNode;
 }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   const [open, setOpen] = useState(false);
   return (
-    <View style={{ borderBottomWidth: 1, borderColor: p.border }}>
+    <View style={{ borderBottomWidth: 1, borderColor: p.border, ...(edition ? { backgroundColor: p.card, paddingHorizontal: space.md, borderRadius: 24, borderWidth: 1, marginBottom: space.sm } : {}) }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={title}
@@ -26,7 +28,7 @@ export function SettingsSection({ title, note, icon, children }: {
           backgroundColor: pressed ? p.raised : "transparent",
         })}
       >
-        <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center", ...(edition ? { backgroundColor: p.tint, borderRadius: 18 } : {}) }}>
           <Icon name={icon} color={open ? p.accent : p.muted} size={22} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>

@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../edition/edition";
 import React from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { haptics } from "../haptics";
@@ -23,6 +24,7 @@ export function PlanDayStrip({
 }) {
   const { t } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   if (days.length === 0) return null;
 
   return (
@@ -33,7 +35,7 @@ export function PlanDayStrip({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: space.xs, paddingVertical: 2 }}
+        contentContainerStyle={{ gap: edition ? space.sm : space.xs, paddingVertical: 2 }}
       >
         {days.map((day, i) => {
           const selected = selectedIndex === i;
@@ -49,11 +51,12 @@ export function PlanDayStrip({
               }}
               style={{
                 minHeight: MIN_TOUCH,
-                minWidth: 80,
+                minWidth: edition ? 104 : 80,
                 paddingVertical: space.sm,
                 paddingHorizontal: space.md,
                 borderBottomWidth: 2,
                 borderBottomColor: selected ? p.accent : p.border,
+                ...(edition ? { borderRadius: 20, borderWidth: 1, borderBottomWidth: 1, borderColor: selected ? p.accent : p.border, backgroundColor: selected ? p.tint : p.card, paddingVertical: space.lg } : {}),
                 justifyContent: "center",
                 alignItems: "center",
                 gap: 2,

@@ -348,32 +348,34 @@ export function FinishScreen() {
     volume: stats ? volumeText(stats.volumeKg, unit) : null, minutes: stats?.durationMinutes ?? null,
   }, { sets: t("workout.stat.sets"), exercises: t("recap.exercises"), volume: t("workout.stat.volume"), duration: t("workout.stat.duration"), unit: unitText, min: t("workout.dur.m") });
 
+  const forecast = next === null
+    ? <AppText accessibilityLiveRegion="polite" style={{ color: p.muted }}>{t("common.loading")}</AppText>
+    : <FinishedDayForecast value={next} leadExerciseId={goalLiftId} whyTargets={whyTargets} onWhy={(targetId) => navigation.navigate("Why", { targetId })} />;
+
   return (
     <Screen footer={<BigButton hero label={t("finish.done")} onPress={() => navigation.popToTop()} />}>
       {/* 1. What happened: honest, quiet. An empty workout is not celebrated. */}
-      <View style={{ gap: space.sm }}>
-        <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{t("finish.title")}</AppText>
+      <View style={{ gap: space.sm, ...(edition && !noSets ? { backgroundColor: p.tint, borderRadius: 28, padding: space.lg, alignItems: "center" as const } : {}) }}>
+        <AppText accessibilityRole="header" style={{ fontSize: edition ? 36 : ty.title, fontWeight: "600", textAlign: edition ? "center" : undefined }}>{t("finish.title")}</AppText>
         <SaveStatusLine since={finishedAt} />
-        {edition && !noSets ? <View style={{ alignItems: "center", backgroundColor: p.card, borderRadius: radius.card, borderColor: p.border, borderWidth: 1, padding: space.md }}>
-          <EditionArt kind="welcome" size={148} />
-          <AppText style={{ fontSize: ty.section, fontWeight: "700", textAlign: "center" }}>{t("edition.finished", { name: edition.displayName })}</AppText>
+        {edition && !noSets ? <View style={{ alignItems: "center", gap: space.md, padding: space.sm }}>
+          <EditionArt kind="welcome" size={196} />
+          <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "700", textAlign: "center" }}>{t("edition.finished", { name: edition.displayName })}</AppText>
         </View> : null}
       </View>
 
       {/* 2. The hand-off: the next workout's weights, right under the title (F-1). Forecast of the next occurrence of THIS day. */}
-      {next === null
-        ? <AppText accessibilityLiveRegion="polite" style={{ color: p.muted }}>{t("common.loading")}</AppText>
-        : <FinishedDayForecast value={next} leadExerciseId={goalLiftId} whyTargets={whyTargets} onWhy={(targetId) => navigation.navigate("Why", { targetId })} />}
+      {!edition ? forecast : null}
 
       {/* 3. A flat scorecard; two columns, or one when space/text scaling needs it. */}
-      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }}>
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm, ...(edition ? { backgroundColor: p.card, borderRadius: 26, padding: space.lg, borderWidth: 1 } : {}) }}>
         {noSets ? (
           <AppText>{t("finish.noSets")}</AppText>
         ) : (
           <>
             <View style={{ flexDirection: "row", columnGap: space.md, rowGap: space.sm, flexWrap: "wrap" }}>
               {statCells.map((c) => (
-                <View key={c.key} accessible accessibilityLabel={`${c.label}, ${c.value}`} style={{ flexBasis: stackStats ? "100%" : "45%", flexGrow: 1, minWidth: 0, borderBottomWidth: 1, borderColor: p.border, paddingBottom: space.sm }}>
+                <View key={c.key} accessible accessibilityLabel={`${c.label}, ${c.value}`} style={{ flexBasis: stackStats ? "100%" : "45%", flexGrow: 1, minWidth: 0, borderBottomWidth: edition ? 0 : 1, borderColor: p.border, paddingBottom: space.sm, ...(edition ? { backgroundColor: p.raised, borderRadius: 16, padding: space.md } : {}) }}>
                   <AppText style={{ fontSize: ty.title, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{c.value}</AppText>
                   <AppText style={{ color: p.muted, fontSize: ty.caption }}>{c.label}</AppText>
                 </View>
@@ -385,6 +387,8 @@ export function FinishScreen() {
           </>
         )}
       </View>
+
+      {edition ? forecast : null}
 
       {/* 4. Personal bests and achievements. */}
       {hero ? <HeroAchievement hero={hero} rest={heroRest} /> : null}

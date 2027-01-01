@@ -25,6 +25,7 @@ export function AppText({ ltr, style, children, ...rest }: TextProps & { ltr?: b
   const { direction, lang } = useI18n();
   const { fontScale } = useWindowDimensions();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const flat = (StyleSheet.flatten(style) ?? {}) as TextStyle;
   // `ltr` is honoured only for text with no Arabic letters; a mixed run would be laid out backwards ("كجم × 9 40"), so it keeps the
   // language's direction (the numbers inside are isolated by the caller). Tabular figures stay either way.
@@ -40,7 +41,7 @@ export function AppText({ ltr, style, children, ...rest }: TextProps & { ltr?: b
       // paint larger glyphs into a stale line box until the app is restarted.
       key={fontScale}
       style={[
-        { color: p.text, writingDirection: forceLtr ? "ltr" : direction, fontFamily: familyFor({ weight: fontWeight, arabic }), fontSize: scaled.fontSize, lineHeight: typeof lineHeight === "number" ? lineHeight : scaled.lineHeight },
+        { color: p.text, writingDirection: forceLtr ? "ltr" : direction, fontFamily: edition && rest.accessibilityRole === "header" ? (arabic ? "ElMessiri_Bold" : "DMSerifDisplay_Regular") : familyFor({ weight: fontWeight, arabic }), fontSize: scaled.fontSize, lineHeight: typeof lineHeight === "number" ? lineHeight : scaled.lineHeight },
         ltr ? { fontVariant: ["tabular-nums"] } : null,
         others,
       ]}
@@ -78,9 +79,13 @@ export function useReducedMotion(): boolean {
 export function Screen({ children, footer, scroll = true, scrollEnabled = true, contentStyle, title, tab, footerInline, scrollRef }: { children: React.ReactNode; footer?: React.ReactNode; scroll?: boolean; /** Lock the scroll without remounting (Today locks it while the day pager owns a drag). */ scrollEnabled?: boolean; contentStyle?: StyleProp<ViewStyle>; /** Screen title, 28/34 semibold, announced as a heading. */ title?: string; /** A tab root: no native header above it, so the top safe area is added here. */ tab?: boolean; /** Render the footer at the end of the scrolling content instead of pinned (very large text: it would cover the content). */ footerInline?: boolean; scrollRef?: React.Ref<ScrollView> }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
+  const edition = usePrivateEdition();
   const pinned = footer && !(footerInline && scroll) ? footer : null;
   const body = [{ padding: space.lg, gap: space.xl, paddingTop: space.lg + (tab ? insets.top : 0), paddingBottom: space.xl + (pinned || tab ? 0 : insets.bottom) }, contentStyle];
-  const heading = title ? <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{title}</AppText> : null;
+  const heading = title ? (edition ? <View style={{ gap: space.sm, paddingTop: space.xs }}>
+    <View accessible={false} style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: p.fill }} />
+    <AppText accessibilityRole="header" style={{ fontSize: 36, fontWeight: "600", color: p.text }}>{title}</AppText>
+  </View> : <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{title}</AppText>) : null;
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
       {tab && insets.top > 0 ? (
@@ -117,7 +122,7 @@ export function Card({ children, style, tone = "default" }: { children: React.Re
   if (inset && tone === "default") return <View style={[{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }, style]}>{children}</View>;
   const bg = tone === "raised" ? p.raised : tone === "tint" ? p.tint : tone === "success" ? p.successBg : tone === "warn" ? p.warnBg : tone === "danger" ? p.dangerBg : p.card;
   const border = tone === "tint" ? p.tint : tone === "success" ? p.success : tone === "warn" ? p.warn : tone === "danger" ? p.danger : p.border;
-  return <View style={[{ backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: edition ? 18 : radius.card, padding: space.lg, gap: space.sm }, style]}>{children}</View>;
+  return <View style={[{ backgroundColor: bg, borderColor: border, borderWidth: 1, borderRadius: edition ? 26 : radius.card, padding: edition ? space.xl : space.lg, gap: edition ? space.md : space.sm }, style]}>{children}</View>;
 }
 
 /** A section heading. `action` (a small link-style control) sits at the end of the row. */
@@ -158,7 +163,7 @@ export function BigButton(props: { label: string; onPress?: () => void; disabled
       onPress={props.onPress}
       style={({ pressed }) => ({
         minHeight: height,
-        borderRadius: edition ? 18 : radius.button,
+        borderRadius: edition ? 28 : radius.button,
         paddingHorizontal: space.lg,
         paddingVertical: space.sm,
         flexDirection: "row",
@@ -234,6 +239,7 @@ export function Field(props: {
   search?: { clearLabel: string };
 }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   const { direction, t, lang } = useI18n();
   const inputFont = useInputFont();
   const [focused, setFocused] = useState(false);
@@ -331,7 +337,7 @@ export function Field(props: {
           ...(props.wrap ? { height: Math.max(INPUT_HEIGHT, boxHeight), lineHeight: scaled.lineHeight } : {}),
           borderWidth: borderW,
           borderColor: props.error ? p.danger : focused ? p.accent : p.edge,
-          borderRadius: radius.input,
+          borderRadius: edition ? 18 : radius.input,
           paddingHorizontal: space.md,
           ...(props.wrap ? { paddingVertical: padV } : {}),
           fontSize: props.wrap ? scaled.fontSize : ty.body,
@@ -774,8 +780,9 @@ export function TargetStrip(props: { label: string; value?: string | null; /** T
  */
 export function SegmentedTabs<T extends string>(props: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   return (
-    <View accessibilityRole="tablist" style={{ flexDirection: "row", borderWidth: 1.5, borderColor: p.edge, borderRadius: radius.button, overflow: "hidden" }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", borderWidth: 1.5, borderColor: p.edge, borderRadius: edition ? 32 : radius.button, overflow: "hidden", ...(edition ? { backgroundColor: p.raised, borderWidth: 0, padding: 4, gap: 4 } : {}) }}>
       {props.options.map((o, i) => {
         const on = o.value === props.value;
         return (
@@ -784,7 +791,7 @@ export function SegmentedTabs<T extends string>(props: { value: T; options: { va
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             onPress={() => props.onChange(o.value)}
-            style={{ flex: 1, minHeight: MIN_TOUCH, alignItems: "center", justifyContent: "center", paddingHorizontal: space.sm, backgroundColor: on ? p.fill : "transparent", borderStartWidth: i === 0 ? 0 : 1.5, borderColor: p.edge }}
+            style={{ flex: 1, minHeight: MIN_TOUCH, alignItems: "center", justifyContent: "center", paddingHorizontal: space.sm, backgroundColor: on ? p.fill : "transparent", borderStartWidth: edition || i === 0 ? 0 : 1.5, borderColor: p.edge, borderRadius: edition ? 26 : 0 }}
           >
             <AppText style={{ fontSize: ty.bodySmall, fontWeight: "600", textAlign: "center", color: on ? p.onFill : p.text }}>{o.label}</AppText>
           </Pressable>
@@ -796,6 +803,7 @@ export function SegmentedTabs<T extends string>(props: { value: T; options: { va
 
 export function ListRow(props: { title: string; note?: string; trailing?: string; /** Extra trailing content (a pill, a value with a glyph); kept within 45% of the row. */ trailingIcon?: React.ReactNode; onPress?: () => void; last?: boolean; accessibilityLabel?: string; /** Where the row leads, when the title does not say (screen readers, S-12). */ accessibilityHint?: string }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   const inner = (
     <>
       <View style={{ flex: 1, gap: 2 }}>
@@ -807,7 +815,7 @@ export function ListRow(props: { title: string; note?: string; trailing?: string
       {props.onPress ? <Icon name="chevron" color={p.muted} size={20} mirror /> : null}
     </>
   );
-  const style = { minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, borderBottomWidth: props.last ? 0 : 1, borderColor: p.border } as const;
+  const style = { minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, borderBottomWidth: props.last ? 0 : 1, borderColor: p.border, ...(edition ? { backgroundColor: p.card, borderRadius: 18, borderBottomWidth: 0, marginVertical: 4, paddingHorizontal: space.md, paddingVertical: space.md } : {}) } as const;
   return props.onPress ? (
     <Pressable accessibilityRole="button" accessibilityLabel={props.accessibilityLabel} accessibilityHint={props.accessibilityHint} onPress={props.onPress} style={({ pressed }) => [style, pressed ? { backgroundColor: p.raised } : null]}>{inner}</Pressable>
   ) : (
@@ -823,13 +831,14 @@ export function ListRow(props: { title: string; note?: string; trailing?: string
  */
 export function CollapsibleCard({ title, note, children, defaultOpen = false }: { title: string; note?: string; children: React.ReactNode; defaultOpen?: boolean }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   const { direction } = useI18n();
   const [open, setOpen] = useState(defaultOpen);
   const [hasContent, setHasContent] = useState(false);
   const shown = open && hasContent;
   const clip = { height: 0, overflow: "hidden" } as const;
   return (
-    <View style={hasContent ? { borderRadius: radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: p.card, overflow: "hidden" } : clip}>
+    <View style={hasContent ? { borderRadius: edition ? 26 : radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: p.card, overflow: "hidden" } : clip}>
       {hasContent ? (
         <Pressable
           accessibilityRole="button"
@@ -865,8 +874,9 @@ export function CollapsibleCard({ title, note, children, defaultOpen = false }: 
 /** A whole-card link: title, a muted note and a chevron (e.g. the goal pace on Today). */
 export function ListCard({ title, note, onPress, accessibilityHint }: { title: string; note?: string; onPress: () => void; /** Where the card leads, when the title does not say (S-12). */ accessibilityHint?: string }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   return (
-    <Pressable accessibilityRole="button" accessibilityHint={accessibilityHint} onPress={onPress} style={({ pressed }) => ({ minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: pressed ? p.raised : p.card, padding: space.lg })}>
+    <Pressable accessibilityRole="button" accessibilityHint={accessibilityHint} onPress={onPress} style={({ pressed }) => ({ minHeight: 56, flexDirection: "row", alignItems: "center", gap: space.md, borderRadius: edition ? 24 : radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: pressed ? p.raised : p.card, padding: space.lg })}>
       <View style={{ flex: 1, gap: 2 }}>
         <AppText style={{ fontWeight: "600" }}>{title}</AppText>
         {note ? <AppText style={{ fontSize: ty.label, color: p.muted }}>{note}</AppText> : null}

@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../edition/edition";
 import React from "react";
 import { Pressable, Switch, useWindowDimensions, View } from "react-native";
 import { Icon } from "./Icon";
@@ -7,12 +8,14 @@ import { AppText, RadioGroup, RadioRow } from "../ui";
 
 /** A titled group of settings rows (Training, Display, Data, About) with rows separated by hairlines. */
 export function Group(props: { title: string; children: React.ReactNode }) {
+  const edition = usePrivateEdition();
+  const p = usePalette();
   return (
     <View style={{ gap: space.sm }}>
       <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>
         {props.title}
       </AppText>
-      <View>{props.children}</View>
+      <View style={edition ? { backgroundColor: p.card, borderRadius: 24, paddingHorizontal: space.lg, borderColor: p.border, borderWidth: 1 } : undefined}>{props.children}</View>
     </View>
   );
 }

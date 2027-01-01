@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("react", async (orig) => (await import("./achievementRender")).mockReactHooks(await orig()));
 vi.mock("react-native", () => ({
   View: "View",
+  Image: "Image",
   Pressable: "Pressable",
   ScrollView: "ScrollView",
 }));
@@ -52,6 +54,7 @@ vi.mock("../src/components/Icon", () => ({
   Icon: (props: any) => React.createElement("Icon", props),
 }));
 
+import { setPrivateEdition } from "../src/edition/edition";
 import { ProgressRhythmSleeve, rhythmDayKey, type RhythmSession } from "../src/components/ProgressRhythmSleeve";
 import { ar, en } from "../src/i18n/strings";
 
@@ -109,6 +112,18 @@ describe("Page 3 History 10x Components", () => {
       expect(str).toContain("history.rhythm.a11y workouts=8");
       expect(str).toContain('"backgroundColor":"fill"'); // PR day has fill
       expect(str).toContain('"backgroundColor":"text"'); // Regular workout has text
+    });
+
+    it("private edition renders one circle per day and distinct workout/PR symbols with the same cadence", () => {
+      setPrivateEdition({ displayName: "Sample", welcome: "Welcome" });
+      try {
+        const tree = ProgressRhythmSleeve({ sessions: [{ finishedAt: fixedNow, pr: true }, { finishedAt: fixedNow - 86400000 }], now: fixedNow });
+        const str = JSON.stringify(tree);
+        expect(str.match(/"aspectRatio":1/g)).toHaveLength(28);
+        expect(str).toContain('"name":"sunflower"');
+        expect(str).toContain('"name":"check"');
+        expect(str).toContain("history.rhythm.a11y workouts=2");
+      } finally { setPrivateEdition(null); }
     });
 
     it("counts training days rather than double-counting workouts on one day", () => {

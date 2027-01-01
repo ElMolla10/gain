@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../edition/edition";
 import { ProgressRhythmSleeve } from "../components/ProgressRhythmSleeve";
 import { StatTileRow } from "../components/achievements/StatTiles";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
@@ -22,6 +23,7 @@ export function HistoryScreen() {
   const { enabled: developerMode } = useDeveloperMode();
   const { t, lang, unit } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const nav = useNavigation<{ navigate: (n: string, params: object) => void }>();
   const [mode, setMode] = useState<"sessions" | "lifts">("sessions");
   const [state, setState] = useState(EMPTY_HISTORY_LOAD);
@@ -44,6 +46,11 @@ export function HistoryScreen() {
     <Screen tab title={t("history.title")}>
       {/* 28-day workout cadence */}
       <ProgressRhythmSleeve sessions={sessions} partialHistory={partialHistory} />
+      {edition ? <StatTileRow tiles={[
+          { value: isolateLtr(String(total)), label: t("history.lifetime.sessions") },
+          { value: isolateLtr(String(totalSets)), label: partialHistory ? t("history.recent.sets", historyScope) : t("history.lifetime.sets") },
+          { value: isolateLtr(String(totalPrs)), label: partialHistory ? t("history.recent.prs", historyScope) : t("history.lifetime.prs") },
+        ]} /> : null}
 
       {/* Real tabs (H-7): a segmented tablist, and the list starts right under it. */}
       <SegmentedTabs value={mode} options={[{ value: "sessions", label: t("history.sessions") }, { value: "lifts", label: t("history.lifts") }]} onChange={setMode} />
@@ -127,13 +134,13 @@ export function HistoryScreen() {
       )}
 
       {/* All-time workout count; set and PR-session counts describe the fetched history only. */}
-      <StatTileRow flat
+      {!edition ? <StatTileRow flat
         tiles={[
           { value: isolateLtr(String(total)), label: t("history.lifetime.sessions") },
           { value: isolateLtr(String(totalSets)), label: partialHistory ? t("history.recent.sets", historyScope) : t("history.lifetime.sets") },
           { value: isolateLtr(String(totalPrs)), label: partialHistory ? t("history.recent.prs", historyScope) : t("history.lifetime.prs") },
         ]}
-      />
+      /> : null}
     </Screen>
   );
 }

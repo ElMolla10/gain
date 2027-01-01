@@ -10,7 +10,7 @@ import { byType, expand, nodes, texts } from "./achievementRender";
 
 const settings = vi.hoisted(() => ({ lang: "en" as "en" | "ar", width: 400, fontScale: 1 }));
 vi.mock("react", async (orig) => (await import("./achievementRender")).mockReactHooks(await orig(), { useContext: () => null }));
-vi.mock("react-native", () => ({ View: "View", Pressable: "Pressable", useWindowDimensions: () => ({ fontScale: settings.fontScale, width: settings.width, height: 800 }) }));
+vi.mock("react-native", () => ({ View: "View", Pressable: "Pressable", Image: "Image", useWindowDimensions: () => ({ fontScale: settings.fontScale, width: settings.width, height: 800 }) }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path", Circle: "Circle", Rect: "Rect", Defs: "Defs", G: "G", Ellipse: "Ellipse", LinearGradient: "LinearGradient", Stop: "Stop" }));
 vi.mock("../src/i18n", () => ({ useI18n: () => ({ lang: settings.lang, unit: "kg", t: (k: Parameters<typeof translate>[1], p?: Record<string, string | number>) => translate(settings.lang, k, p) }) }));
 vi.mock("../src/theme", () => ({
@@ -25,6 +25,7 @@ vi.mock("../src/ui", () => ({ AppText: "AppText", QuietAction: "QuietAction" }))
 import { DoorStub } from "../src/components/today/DoorStub";
 import { glyphFor, RackRow, RACK_ROW_HEIGHT } from "../src/components/today/RackRow";
 import { RACK_GLYPHS } from "../src/components/today/glyphPaths";
+import { setPrivateEdition } from "../src/edition/edition";
 import { TodayHeader } from "../src/components/today/TodayHeader";
 
 const t = (lang: "en" | "ar") => (k: Parameters<typeof translate>[1], p?: Record<string, string | number>) => translate(lang, k, p);
@@ -34,6 +35,7 @@ const NOW = new Date(2026, 9, 18, 6, 0).getTime();
 const WRITTEN = new Date(2026, 9, 15, 21, 14).getTime();
 
 beforeEach(() => {
+  setPrivateEdition(null);
   settings.lang = "en";
   settings.width = 400;
   settings.fontScale = 1;
@@ -146,6 +148,24 @@ describe("rack row and stub render (EN / AR)", () => {
     expect(byType(tree, "QuietAction")).toHaveLength(1);
     const one = expand(React.createElement(TodayHeader, { date: "Sun 18 Oct", dayName: "Upper A", label: "Suggested today", dayIndex: 0, dayCount: 1, onChange: vi.fn() }));
     expect(byType(one, "QuietAction")).toHaveLength(0);
+  });
+  it("private edition uses an illustrated day panel with the same single heading and action; standard does not", () => {
+    const onStart = vi.fn();
+    const props = { date: "Fri 1 Jan", dayName: "Legs", label: "Suggested today", dayIndex: 0, dayCount: 2, onChange: vi.fn(), editionMeta: "5 exercises · 12 sets", editionAction: React.createElement("Pressable", { accessibilityLabel: "Start Legs", onPress: onStart }) };
+    const standard = expand(React.createElement(TodayHeader, props));
+    expect(byType(standard, "Image")).toHaveLength(0);
+    expect(texts(standard)).not.toContain(props.editionMeta);
+    setPrivateEdition({ displayName: "Sample", welcome: "Welcome" });
+    try {
+      const privateTree = expand(React.createElement(TodayHeader, props));
+      expect(byType(privateTree, "Image")).toHaveLength(2);
+      expect(texts(privateTree)).toContain(props.editionMeta);
+      expect(nodes(privateTree).filter(n => n.props.accessibilityRole === "header")).toHaveLength(1);
+      const start = byType(privateTree, "Pressable").filter(n => n.props.accessibilityLabel === "Start Legs");
+      expect(start).toHaveLength(1);
+      start[0]!.props.onPress();
+      expect(onStart).toHaveBeenCalledOnce();
+    } finally { setPrivateEdition(null); }
   });
   it("keeps long gym names available to accessibility and the gym/settings actions", () => {
     const onGyms = vi.fn(), onSettings = vi.fn();

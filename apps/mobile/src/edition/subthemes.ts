@@ -9,12 +9,12 @@ export function editionSportTheme(id: SportId, enabled: boolean): SportTheme {
   if (!enabled) return t;
   return { ...t, bg: p.bg, surface: p.card, surfaceAlt: p.tint, border: p.border, text: p.text, muted: p.muted,
     accent: p.fill, accentText: p.accent, secondary: p.accent, ctaBg: p.fill, ctaText: p.onFill,
-    fontEn: "IBMPlexSans_700Bold", fontAr: "IBMPlexSansArabic_700Bold" };
+    fontEn: "DMSerifDisplay_Regular", fontAr: "ElMessiri_Bold" };
 }
 export function editionInspiredTheme(id: string, enabled: boolean): InspiredTheme {
   const t = inspiredTheme(id);
   if (!enabled) return t;
   return { ...t, bg: p.bg, card: p.card, border: p.border, text: p.text, body: p.text, muted: p.muted,
     accent: p.fill, accentText: p.accent, secondary: p.accent, ctaBg: p.fill, ctaInk: p.onFill,
-    fontDisplayEn: "IBMPlexSans_700Bold", fontDisplayAr: "IBMPlexSansArabic_700Bold" };
+    fontDisplayEn: "DMSerifDisplay_Regular", fontDisplayAr: "ElMessiri_Bold" };
 }

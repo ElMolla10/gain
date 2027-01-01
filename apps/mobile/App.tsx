@@ -126,7 +126,7 @@ function TabBarIcon({ name, color, focused }: { name: IconName; color: string; f
   const p = usePalette();
   const edition = usePrivateEdition();
   return (
-    <View style={{ width: 56, height: TAB_ICON_HEIGHT, borderRadius: edition ? 24 : 16, alignItems: "center", justifyContent: "center", backgroundColor: focused ? (edition ? p.fill : p.tint) : "transparent", borderWidth: edition ? 0 : 1.5, borderColor: focused ? p.accent : "transparent" }}>
+    <View style={{ width: 56, height: TAB_ICON_HEIGHT, borderRadius: edition ? 24 : 16, alignItems: "center", justifyContent: "center", backgroundColor: focused ? (edition ? p.fill : p.tint) : "transparent", borderWidth: 1.5, borderColor: focused ? p.accent : "transparent" }}>
       <Icon name={edition && name === "today" ? "sunflower" : name} color={edition && focused ? p.onFill : color} size={24} />
     </View>
   );

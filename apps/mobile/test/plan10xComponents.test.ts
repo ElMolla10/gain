@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("react", async (orig) => (await import("./achievementRender")).mockReactHooks(await orig()));
 vi.mock("react-native", () => ({
   View: "View",
   Pressable: "Pressable",
@@ -51,6 +52,7 @@ vi.mock("../src/ui", () => ({
   QuietAction: (props: any) => React.createElement("QuietAction", props),
 }));
 
+import { setPrivateEdition } from "../src/edition/edition";
 import { PlanDayStrip, type PlanDayItem } from "../src/components/PlanDayStrip";
 import { PlanMuscleRadar } from "../src/components/PlanMuscleRadar";
 import type { ExposureRow } from "../src/logic/exposure";
@@ -78,6 +80,19 @@ describe("Plan 10x Components", () => {
       expect(str).toContain("prog.dayMeta n=5 sets=16");
       expect(str).not.toContain("finish.countedLine");
     });
+  });
+
+  it("private plan day cards retain selection and the original day action", () => {
+    setPrivateEdition({ displayName: "Sample", welcome: "Welcome" });
+    try {
+      const onSelect = vi.fn();
+      const tree = PlanDayStrip({ days: [{ name: "Legs", exerciseCount: 3, setsCount: 9 }], selectedIndex: 0, onSelect });
+      expect(JSON.stringify(tree)).toContain('"borderRadius":20');
+      const button = (tree!.props.children[1].props.children as React.ReactElement<{ accessibilityState: { selected: boolean }; onPress: () => void }>[])[0]!;
+      expect(button.props.accessibilityState.selected).toBe(true);
+      button.props.onPress();
+      expect(onSelect).toHaveBeenCalledWith(0);
+    } finally { setPrivateEdition(null); }
   });
 
   describe("PlanMuscleRadar", () => {

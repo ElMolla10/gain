@@ -402,7 +402,7 @@ export function TodayScreen() {
   }
 
   const stack = fontScale > 1.3;
-  const footer =
+  const workoutAction =
     mode === "done" && data.lastFinished ? (
       <BigButton variant="quiet" label={t("today.done.see")} onPress={() => navigation.navigate("SessionDetail", { sessionId: data.lastFinished!.id })} />
     ) : mode === "open" && data.openInfo ? (
@@ -410,10 +410,11 @@ export function TodayScreen() {
     ) : (
       <BigButton hero icon={action.kind === "start" ? "play" : undefined} label={buttonText} disabled={starting} loading={starting} onPress={() => void start()} />
     );
+  const footer = edition ? undefined : workoutAction;
   return (
-    <Screen tab footer={edition ? undefined : footer} footerInline={stack} scrollEnabled={!scrollLocked}>
+    <Screen tab footer={footer} footerInline={stack} scrollEnabled={!scrollLocked}>
       {/* The day name is the one title; the date, the label and Change sit around it (spec §0 row 0). */}
-      <TodayHeader date={formatDay(now, lang, now)} dayName={mode === "done" ? t("today.done.title") : chosen.name} label={mode === "done" ? t("today.done.next", { day: chosen.name }) : labelText} dayIndex={dayIndex} dayCount={data.days.length} onChange={() => setChangeOpen(true)} onStep={stepTo} pagerName={chosen.name} onFavorites={() => navigation.navigate("Favorites")} onSettings={() => navigation.navigate("Settings")} onGyms={() => navigation.navigate("Gyms")} activeGymName={data.activeGymName} editionAction={edition ? footer : undefined} editionMeta={edition && mode !== "done" ? t("prog.dayMeta", { n: chosen.exercises, sets: estimatedSets }) : undefined} />
+      <TodayHeader date={formatDay(now, lang, now)} dayName={mode === "done" ? t("today.done.title") : chosen.name} label={mode === "done" ? t("today.done.next", { day: chosen.name }) : labelText} dayIndex={dayIndex} dayCount={data.days.length} onChange={() => setChangeOpen(true)} onStep={stepTo} pagerName={chosen.name} onFavorites={() => navigation.navigate("Favorites")} onSettings={() => navigation.navigate("Settings")} onGyms={() => navigation.navigate("Gyms")} activeGymName={data.activeGymName} editionAction={edition ? workoutAction : undefined} editionMeta={edition && mode !== "done" ? t("prog.dayMeta", { n: chosen.exercises, sets: estimatedSets }) : undefined} />
       {mode === "openElsewhere" ? <InlineStatus kind="warn" text={t("today.finishOpenFirst")} /> : null}
       {mode === "open" && data.openInfo?.startedAt != null ? (
         <AppText style={{ fontSize: ty.label, color: p.muted }}>{t("today.open.started", { time: clock(data.openInfo.startedAt), n: data.openInfo.saved, total: chosen.sets })}</AppText>

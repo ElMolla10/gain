@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { arabicFirstName } from "@gain/sync";
 import { localEditionForName } from "../src/edition/localEdition";
-import { claimEdition, markEditionWelcomed, readEditionState, selectedPrivateEdition, setEditionAppearance, shouldShowEditionGate, skipEdition } from "../src/edition/state";
+import { claimEdition, InvalidEditionPin, markEditionWelcomed, readEditionState, selectedPrivateEdition, setEditionAppearance, shouldShowEditionGate, skipEdition } from "../src/edition/state";
 import { memorySecretStore } from "../src/sync/secretStore";
 import { editionPalette, logEditionPalette, darkPalette, lightPalette } from "../src/palettes";
 import { editionSportTheme, editionInspiredTheme } from "../src/edition/subthemes";
 import { SPORT_THEMES } from "../src/logic/sportThemes";
 import { inspiredTheme } from "../src/logic/inspiredThemes";
 
+const editionPin = String.fromCharCode(57, 53, 49, 51);
 const approved = "\u0633\u0644\u0645\u0649";
 const wrongSpelling = approved.slice(0, -1) + "\u064a";
 const edition = { displayName: String.fromCharCode(83, 97, 108, 109, 97), welcome: "\u0623\u064e\u0647\u0652\u0644\u064b\u0627 \u0628\u0650\u064a\u0643\u0650 \u064a\u064e\u0627 \u0633\u064e\u0644\u0652\u0645\u064e\u0649 (\u0645\u0650\u0634\u0652 \u0633\u064e\u0644\u0652\u0645\u0650\u064a)\n\n\u062d\u064e\u0635\u0652\u0631\u0650\u064a\u0651\u064b\u0627 \u0644\u064e\u0643\u0650" };
@@ -56,17 +57,37 @@ describe("device edition", () => {
     const legacy = await markEditionWelcomed(store, claimed);
     if (legacy.kind !== "active") throw Error("not active");
     expect(selectedPrivateEdition(legacy)).toEqual(edition);
-    const standard = await setEditionAppearance(store, legacy, false);
+    const standard = await setEditionAppearance(store, legacy, false, editionPin);
     expect(selectedPrivateEdition(standard)).toBeNull();
     expect(shouldShowEditionGate(standard, true)).toBe(false);
     const restored = await readEditionState(store);
     expect(restored).toEqual({ kind: "active", edition, welcomed: true, enabled: false });
     expect(selectedPrivateEdition(restored)).toBeNull();
     if (restored.kind !== "active") throw Error("lost unlock");
-    await setEditionAppearance(store, restored, true);
+    await setEditionAppearance(store, restored, true, editionPin);
     const enabled = await readEditionState(store);
     expect(selectedPrivateEdition(enabled)).toEqual(edition);
     expect(shouldShowEditionGate(enabled)).toBe(false);
+  });
+
+  it("requires the correct PIN in both directions and rejects missing or incorrect input without writing", async () => {
+    const store = memorySecretStore();
+    const claimed = await claimEdition(store, approved);
+    if (claimed.kind !== "active") throw Error("not active");
+    const active = await markEditionWelcomed(store, claimed);
+    if (active.kind !== "active") throw Error("not active");
+    for (const pin of [undefined, "", "0000", "1234", editionPin + "0"]) {
+      await expect(setEditionAppearance(store, active, false, pin)).rejects.toBeInstanceOf(InvalidEditionPin);
+      expect(await readEditionState(store)).toEqual(active);
+    }
+    const standard = await setEditionAppearance(store, active, false, editionPin);
+    if (standard.kind !== "active") throw Error("lost unlock");
+    for (const pin of [undefined, "", "0000"]) {
+      await expect(setEditionAppearance(store, standard, true, pin)).rejects.toBeInstanceOf(InvalidEditionPin);
+      expect(await readEditionState(store)).toEqual(standard);
+    }
+    const arabicPin = [...editionPin].map(d => String.fromCharCode(0x660 + Number(d))).join("");
+    expect(selectedPrivateEdition(await setEditionAppearance(store, standard, true, arabicPin))).toEqual(edition);
   });
 
   it("does not change persisted appearance if the storage write fails", async () => {
@@ -74,7 +95,7 @@ describe("device edition", () => {
     const claimed = await claimEdition(store, approved);
     if (claimed.kind !== "active") throw Error("not active");
     const failingStore = { ...store, set: async () => { throw Error("storage failure"); } };
-    await expect(setEditionAppearance(failingStore, claimed, false)).rejects.toThrow("storage failure");
+    await expect(setEditionAppearance(failingStore, claimed, false, editionPin)).rejects.toThrow("storage failure");
     expect(selectedPrivateEdition(await readEditionState(store))).toEqual(edition);
   });
 

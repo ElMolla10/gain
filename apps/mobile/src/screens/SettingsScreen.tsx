@@ -1,4 +1,6 @@
 import { usePrivateEdition } from "../edition/edition";
+import { InvalidEditionPin } from "../edition/state";
+import { normalizeDigits } from "../logic/gymInput";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { HealthNote } from "../components/HealthNote";
 import { buildFlags } from "../buildConfig";
@@ -6,12 +8,12 @@ import { UpdateCard } from "../components/UpdateCard";
 import { hasSelfUpdater } from "../logic/buildFlags";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { weekStartOf, type CeilingClass, type RepCeilings } from "@gain/engine";
-import { Platform, Pressable, View } from "react-native";
+import { Keyboard, Platform, Pressable, TextInput, View } from "react-native";
 import { osTextKey } from "../logic/platform";
 import { useServices } from "../AppContext";
 import { useI18n } from "../i18n";
-import { space, type as ty, useAppearance, usePalette, setAppearance, APPEARANCES } from "../theme";
-import { AppText, Chip, InlineStatus, RadioGroup, RadioRow, Screen, Stepper } from "../ui";
+import { INPUT_HEIGHT, space, type as ty, useAppearance, usePalette, setAppearance, APPEARANCES } from "../theme";
+import { AppText, BigButton, Chip, InlineStatus, RadioGroup, RadioRow, Screen, Stepper, useInputFont } from "../ui";
 import { Block, Group, LinkRow, SelectRow, SwitchRow } from "../components/SettingsRows";
 import { SettingsSection } from "../components/settings/SettingsSection";
 import { unitLabel } from "../logic/units";
@@ -299,21 +301,48 @@ function AppleHealthRow() {
   );
 }
 
-export function SettingsScreen({ onPersonalize, unlockedEditionName, onEditionAppearance }: { onPersonalize?: () => void; unlockedEditionName?: string; onEditionAppearance?: (enabled: boolean) => Promise<void> } = {}) {
+export function SettingsScreen({ onPersonalize, unlockedEditionName, onEditionAppearance }: { onPersonalize?: () => void; unlockedEditionName?: string; onEditionAppearance?: (enabled: boolean, pin: string) => Promise<void> } = {}) {
   const { t, lang, setLang, rtlOverride, setRtlOverride, needsRestart, unit, setUnit, showSecondName, setShowSecond } = useI18n();
   const { repos } = useServices();
   const p = usePalette();
   const appearance = useAppearance();
   const edition = usePrivateEdition();
   const editionChanging = useRef(false);
-  const [editionError, setEditionError] = useState(false);
-  const changeEdition = async (enabled: boolean) => {
-    if (editionChanging.current || !onEditionAppearance || enabled === !!edition) return;
+  const pinFont = useInputFont();
+  const [editionSaving, setEditionSaving] = useState(false);
+  const [editionTarget, setEditionTarget] = useState<boolean | null>(null);
+  const [editionPin, setEditionPin] = useState("");
+  const [editionError, setEditionError] = useState<"pin" | "storage" | null>(null);
+  const closeEditionPin = () => {
+    if (editionChanging.current) return;
+    Keyboard.dismiss();
+    setEditionTarget(null);
+    setEditionPin("");
+    setEditionError(null);
+  };
+  const requestEdition = (enabled: boolean) => {
+    if (editionChanging.current || enabled === !!edition) return;
+    setEditionPin("");
+    setEditionError(null);
+    setEditionTarget(enabled);
+  };
+  const changeEdition = async () => {
+    if (editionChanging.current || !onEditionAppearance || editionTarget === null || editionPin.length !== 4) return;
     editionChanging.current = true;
-    setEditionError(false);
-    try { await onEditionAppearance(enabled); }
-    catch { setEditionError(true); }
-    finally { editionChanging.current = false; }
+    setEditionSaving(true);
+    setEditionError(null);
+    try {
+      await onEditionAppearance(editionTarget, editionPin);
+      Keyboard.dismiss();
+      setEditionTarget(null);
+      setEditionPin("");
+    } catch (error) {
+      setEditionError(error instanceof InvalidEditionPin ? "pin" : "storage");
+      setEditionPin("");
+    } finally {
+      editionChanging.current = false;
+      setEditionSaving(false);
+    }
   };
   const version = Constants.expoConfig?.version ?? "0";
   const developer = useDeveloperMode();
@@ -355,9 +384,26 @@ export function SettingsScreen({ onPersonalize, unlockedEditionName, onEditionAp
             { value: "standard", label: t("edition.standard") },
             { value: "private", label: t("edition.label", { name: unlockedEditionName }) },
           ]}
-          onChange={(value) => void changeEdition(value === "private")}
+          onChange={(value) => requestEdition(value === "private")}
         /> : null}
-        {editionError ? <InlineStatus kind="error" text={t("edition.appearance.error")} /> : null}
+        {editionTarget !== null ? <View style={{ paddingVertical: space.md, gap: space.sm }}>
+          <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{t("edition.pin.title")}</AppText>
+          <TextInput
+            accessibilityLabel={t("edition.pin.title")}
+            secureTextEntry
+            keyboardType="number-pad"
+            maxLength={4}
+            value={editionPin}
+            editable={!editionSaving}
+            autoCorrect={false}
+            autoCapitalize="none"
+            onChangeText={(value) => { setEditionPin(normalizeDigits(value).replace(/[^0-9]/g, "").slice(0, 4)); setEditionError(null); }}
+            style={{ ...pinFont, minHeight: INPUT_HEIGHT, borderWidth: 1.5, borderColor: p.edge, borderRadius: 12, paddingHorizontal: space.md, color: p.text, fontSize: ty.section }}
+          />
+          {editionError ? <InlineStatus kind="error" text={t(editionError === "pin" ? "edition.pin.error" : "edition.appearance.error")} /> : null}
+          <BigButton label={t("edition.pin.confirm")} disabled={editionSaving || editionPin.length !== 4} loading={editionSaving} onPress={() => void changeEdition()} />
+          <BigButton label={t("common.cancel")} variant="secondary" disabled={editionSaving} onPress={closeEditionPin} />
+        </View> : null}
         {!edition ? <SelectRow
           label={t("settings.appearance")}
           note={t("settings.textSizeNote")}

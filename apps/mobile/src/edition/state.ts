@@ -1,6 +1,7 @@
 import { arabicFirstName, readPrivateEdition, type PrivateEdition } from "@gain/sync";
 import type { SecretStore } from "../sync/secretStore";
 import { localEditionForName } from "./localEdition";
+import { normalizeDigits } from "../logic/gymInput";
 
 export type EditionState = { kind: "unanswered" } | { kind: "standard" } | { kind: "active"; edition: PrivateEdition; welcomed: boolean; enabled?: boolean };
 /** Legacy activated devices have no enabled field and remain enabled. */
@@ -47,8 +48,18 @@ export async function markEditionWelcomed(store: SecretStore, state: Extract<Edi
   return next;
 }
 
+/** This is an offline appearance preference guard, not account authentication. */
+export class InvalidEditionPin extends Error {
+  constructor() { super("invalid_edition_pin"); }
+}
+function validEditionPin(raw: string | undefined): boolean {
+  return normalizeDigits(raw ?? "") === String.fromCharCode(57, 53, 49, 51);
+}
+
 /** Switch only the local appearance. The unlocked edition and prior greeting remain intact. */
-export async function setEditionAppearance(store: SecretStore, state: Extract<EditionState, { kind: "active" }>, enabled: boolean): Promise<EditionState> {
+export async function setEditionAppearance(store: SecretStore, state: Extract<EditionState, { kind: "active" }>, enabled: boolean, pin?: string): Promise<EditionState> {
+  if (enabled === (state.enabled !== false)) return state;
+  if (!validEditionPin(pin)) throw new InvalidEditionPin();
   const next: EditionState = { kind: "active", edition: state.edition, welcomed: state.welcomed, ...(enabled ? {} : { enabled: false }) };
   await store.set(STATE, JSON.stringify(next));
   return next;

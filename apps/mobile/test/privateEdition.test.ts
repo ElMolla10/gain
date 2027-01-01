@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { arabicFirstName } from "@gain/sync";
-import { claimEdition, markEditionWelcomed, readEditionState, skipEdition } from "../src/edition/state";
+import { claimEdition, markEditionWelcomed, readEditionState, shouldShowEditionGate, skipEdition } from "../src/edition/state";
 import { memorySecretStore } from "../src/sync/secretStore";
 import { editionPalette, logEditionPalette, darkPalette, lightPalette } from "../src/palettes";
 import { editionSportTheme, editionInspiredTheme } from "../src/edition/subthemes";
@@ -10,6 +10,23 @@ import { inspiredTheme } from "../src/logic/inspiredThemes";
 const key = "a".repeat(64);
 const edition = { displayName: "Huda", welcome: "أهلاً بكِ\n\nحصريًا لكِ" };
 describe("device edition", () => {
+  it("shows the optional prompt on the first feature launch even for an existing install, and allows retry from Settings", async () => {
+    const store = memorySecretStore();
+    expect(shouldShowEditionGate(await readEditionState(store))).toBe(true);
+    await skipEdition(store);
+    expect(shouldShowEditionGate(await readEditionState(store))).toBe(false);
+    expect(shouldShowEditionGate(await readEditionState(store), true)).toBe(true);
+    const claimed = await claimEdition(store, { request: vi.fn(async () => ({ status: 200, json: { edition } })) }, () => key, "هدى");
+    expect(shouldShowEditionGate(claimed)).toBe(true);
+    if (claimed.kind !== "active") throw Error("not active");
+    await markEditionWelcomed(store, claimed);
+    expect(shouldShowEditionGate(await readEditionState(store))).toBe(false);
+  });
+  it("a temporarily unavailable Worker leaves the prompt retryable", async () => {
+    const store = memorySecretStore();
+    await expect(claimEdition(store, { request: vi.fn(async () => ({ status: 404, json: { error: "not_found" } })) }, () => key, "هدى")).rejects.toThrow("claim_unavailable");
+    expect(shouldShowEditionGate(await readEditionState(store))).toBe(true);
+  });
   it("accepts Arabic first names, retains final letter and strips only diacritics", () => {
     expect(arabicFirstName(" هُدَى ")).toBe("هدى");
     expect(arabicFirstName("هدي")).toBe("هدي");

@@ -1,6 +1,6 @@
 # Private edition rollout
 
-The optional first-run name screen accepts a first name written in Arabic. Standard GAIN is always available via the skip button. Existing installs do not see a new gate. An eligible device receives its personalized greeting, enters the normal onboarding flow, and draws the warm edition palette through the existing app and logger components. Its entitlement and acknowledgement are stored only in device-local secure storage; they are not synced or included in workout exports.
+The optional first-run name screen accepts a first name written in Arabic. Standard GAIN is always available via the skip button. Existing and new installs see the optional prompt once on the first launch after the feature becomes available. Skipping leaves standard GAIN unchanged; Settings → What’s your name? reopens the prompt without a reinstall or deleting data. An eligible device receives its personalized greeting, enters the normal onboarding flow, and draws the warm edition palette through the existing app and logger components. Its entitlement and acknowledgement are stored only in device-local secure storage; they are not synced or included in workout exports.
 
 ## Production activation
 
@@ -20,7 +20,7 @@ The private credential is stored in the OS keychain/keystore, not a backup; an O
 ## QA before release
 
 - Verify exact Arabic greeting, no trailing period; entering the incorrect final Arabic letter must not grant the edition.
-- Test a fresh standard install, skip, successful eligible claim, offline retry, app restart, onboarding and a second device.
+- Test a fresh standard install, an upgrade with existing workout data, skip and Settings retry, successful eligible claim, offline retry, app restart, onboarding and a second device.
 - On iOS/Android inspect Arabic input, Dynamic Type, RTL, Today, Plan, Progress, Cabinet, workout logger, finish, the sport and athlete details, and stack utility screens.
 - Capture all three 1080×1920 Story formats with real workout data; ensure the top and bottom text is in the safe area.
 - The visual master is a concept, not a new data schema: preserve current calculations, catalog, import CSV and privacy behavior.

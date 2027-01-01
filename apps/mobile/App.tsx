@@ -1,6 +1,6 @@
 import { createEditionStore } from "./src/edition/secureStore";
 import { EditionGate } from "./src/edition/EditionGate";
-import { readEditionState, type EditionState } from "./src/edition/state";
+import { readEditionState, shouldShowEditionGate, type EditionState } from "./src/edition/state";
 import { setPrivateEdition, usePrivateEdition } from "./src/edition/edition";
 import { preloadEquipmentArt } from "./src/components/today/equipmentSources";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
@@ -175,6 +175,7 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
   const { enabled: developerMode } = useDeveloperMode();
   // "Import my workout history" on the first screen opens Import straight after setup is skipped.
   const [openImport, setOpenImport] = useState(false);
+  const [editionRequested, setEditionRequested] = useState(false);
   const { t, direction, lang } = useI18n();
   const isDark = useIsDark();
   const palette = usePalette();
@@ -183,8 +184,8 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
     const base = isDark ? DarkTheme : DefaultTheme;
     return { ...base, colors: { ...base.colors, ...navColors(palette) } };
   }, [isDark, palette]);
-  if ((props.needsOnboarding && props.edition.kind === "unanswered") || (props.edition.kind === "active" && !props.edition.welcomed)) {
-    return <EditionGate state={props.edition} onState={(next) => { setPrivateEdition(next.kind === "active" ? next.edition : null); setAppearance(getAppearance()); props.onEdition(next); }} />;
+  if (shouldShowEditionGate(props.edition, editionRequested)) {
+    return <EditionGate state={props.edition} onState={(next) => { setPrivateEdition(next.kind === "active" ? next.edition : null); setAppearance(getAppearance()); setEditionRequested(false); props.onEdition(next); }} />;
   }
   if (props.needsOnboarding) {
     return (
@@ -226,7 +227,7 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
           <Stack.Screen name="Setup" component={SetupRoute} options={{ title: t("ob.welcome") }} />
           <Stack.Screen name="Import" component={ImportScreen} options={{ title: t("import.title") }} />
           <Stack.Screen name="Goals" component={GoalsScreen} options={{ title: t("goals.title") }} />
-          <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: t("settings.title"), headerBackButtonDisplayMode: "minimal" }} />
+          <Stack.Screen name="Settings" options={{ title: t("settings.title"), headerBackButtonDisplayMode: "minimal" }}>{() => <SettingsScreen onPersonalize={() => setEditionRequested(true)} />}</Stack.Screen>
           <Stack.Screen name="Data" component={DataScreen} options={{ title: t("data.title") }} />
           <Stack.Screen name="Sync" component={SyncScreen} options={{ title: t("sync.title") }} />
           <Stack.Screen name="Privacy" component={PrivacyScreen} options={{ title: t("privacy.title") }} />

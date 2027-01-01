@@ -3,6 +3,10 @@ import type { SecretStore } from "../sync/secretStore";
 import type { Transport } from "../sync/transport";
 
 export type EditionState = { kind: "unanswered" } | { kind: "standard" } | { kind: "active"; edition: PrivateEdition; welcomed: boolean };
+/** The optional name prompt is shown on the first launch with this feature, including upgrades. */
+export function shouldShowEditionGate(state: EditionState, requested = false): boolean {
+  return state.kind === "unanswered" || (state.kind === "active" ? !state.welcomed : requested);
+}
 const STATE = "private-edition.state.v1";
 const DEVICE = "private-edition.device.v1";
 

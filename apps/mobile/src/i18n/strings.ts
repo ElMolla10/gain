@@ -55,6 +55,9 @@ export const en = {
   "edition.appearance": "Edition",
   "edition.standard": "Standard GAIN",
   "edition.appearance.error": "Could not change the edition. Try again.",
+  "edition.pin.title": "Enter edition passcode",
+  "edition.pin.error": "Incorrect passcode. Try again.",
+  "edition.pin.confirm": "Switch edition",
   "edition.growth": "Every little step counts.",
 
   "app.name": "GAIN",
@@ -292,6 +295,9 @@ export const ar: Record<StringKey, string> = {
   "edition.appearance": "النسخة",
   "edition.standard": "GAIN العادي",
   "edition.appearance.error": "تعذّر تغيير النسخة. حاولي مرة أخرى.",
+  "edition.pin.title": "أدخلي رمز تبديل النسخة",
+  "edition.pin.error": "الرمز غير صحيح، حاولي مرة أخرى.",
+  "edition.pin.confirm": "تبديل النسخة",
   "edition.growth": "كل خطوة صغيرة لها قيمة.",
 
   "app.name": "GAIN",

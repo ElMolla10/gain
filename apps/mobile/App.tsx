@@ -191,9 +191,9 @@ function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEditi
     setEditionRequested(false);
     props.onEdition(next);
   };
-  const changeEditionAppearance = async (enabled: boolean) => {
+  const changeEditionAppearance = async (enabled: boolean, pin: string) => {
     if (props.edition.kind !== "active") return;
-    applyEdition(await setEditionAppearance(createEditionStore(), props.edition, enabled));
+    applyEdition(await setEditionAppearance(createEditionStore(), props.edition, enabled, pin));
   };
   if (shouldShowEditionGate(props.edition, editionRequested)) {
     return <EditionGate state={props.edition} onState={applyEdition} />;

@@ -23,7 +23,7 @@ function RatingCard({ athlete, overall, ratings, onChoose, provisional }: { athl
   return <Card style={{ backgroundColor: p.card, borderWidth: 1, borderColor: p.accent, padding: space.lg, gap: space.lg }}>
     <View style={{ gap: space.xs }}>
       <AppText style={{ color: p.accent, fontWeight: "600" }}>GAIN / {t(athlete ? "career.athlete" : "career.body")}</AppText>
-      <AppText ltr accessibilityRole="header" style={{ fontSize: 56, lineHeight: 65, fontWeight:"700", fontVariant:["tabular-nums"], color:p.text }}>{overall ?? "—"}</AppText>
+      <AppText ltr accessibilityRole="header" style={{ fontSize: 48, lineHeight: 56, fontWeight:"700", fontVariant:["tabular-nums"], color:p.text }}>{overall ?? "—"}</AppText>
       <AppText style={{ color:p.muted, fontSize:ty.label }}>{t("career.overall")} · {t(provisional ? "career.provisional" : "career.pilot")}</AppText>
     </View>
     {ratings.map(({id,value}) => <View key={id} style={{ gap:space.xs }}>

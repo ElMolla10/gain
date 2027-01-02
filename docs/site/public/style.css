@@ -12,5 +12,8 @@ h1 { font-size: 1.9rem; line-height: 1.2; } h2 { font-size: 1.25rem; margin-top:
 table { border-collapse: collapse; width: 100%; font-size: .95rem; } th, td { border: 1px solid var(--line); padding: .45rem .6rem; text-align: start; vertical-align: top; }
 code { background: var(--card); border: 1px solid var(--line); border-radius: .25rem; padding: 0 .25rem; }
 .muted { color: var(--muted); } .ph { background: var(--warn); color: var(--warnfg); border-radius: .25rem; padding: 0 .3rem; }
+.cta { margin: 1rem 0 1.25rem; }
+a.store { display: inline-block; background: var(--lime); color: var(--bg); text-decoration: none; font-weight: 700; padding: .55rem 1.05rem; border-radius: .55rem; }
+a.store:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 footer { color: var(--muted); font-size: .9rem; border-top: 1px solid var(--line); margin-top: 2rem; }
 @media print { body { background:#fff; color:#000; font-size: 11pt; } a { color:#000; } header nav, .noprint { display:none; } .card { border-color:#999; } .draft { border-color:#000; background:#fff; color:#000; } }

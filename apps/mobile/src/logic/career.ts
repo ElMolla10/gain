@@ -1,6 +1,8 @@
 /** Offline, explicitly experimental career scores. Not percentiles or fitness/physique diagnoses.
  * See docs/ideas/CAREER-CARD-PILOT.md for evidence, limitations and validation gates.
  */
+import { femaleReferenceAnchor } from "./careerFemale";
+
 export const CAREER_VERSION = 1;
 export const CAREER_SETTING = "career_card_pilot_v1";
 export type Reference = "male" | "female";
@@ -92,19 +94,22 @@ const GROUP_OF: Record<string, BodyGroup> = {
   abs: "core", obliques: "core",
 };
 export const CAREER_MUSCLES = Object.keys(GROUP_OF);
-/** Curated exercise keys only. Approximate male/female 1RM kg anchors from community standards; not machine norms. */
-const FREE_ANCHORS: Record<string, [number, number]> = {
-  bench_press: [96, 51], back_squat: [131, 76], shoulder_press_db: [30, 15], db_row: [41, 22], db_curl: [21, 12],
-  overhead_press_barbell: [62, 33],
+/** Original male pilot anchors; unchanged while that calibration is being tested. */
+const FREE_ANCHORS: Record<string, number> = {
+  bench_press: 96, back_squat: 131, shoulder_press_db: 30, db_row: 41, db_curl: 21,
+  overhead_press_barbell: 62,
 };
 export type CareerSet = { lineId: string; sessionId: string; name: string; seedKey: string; muscle: string; gear: string; setup: string; load: number; reps: number; at: number; weightKg: number | null; durationS: number | null };
 export type RatingEvidence = { name: string; muscle: string; score: number; basis: "reference" | "personal"; lineId: string; sessions: number };
 export type GroupRating = { score: number | null; evidence: RatingEvidence[]; muscles: { muscle: string; score: number }[] };
 export type BodybuilderResult = { groups: Record<BodyGroup, GroupRating>; overall: number | null; coverage: number; provisional: boolean };
 function mean(xs: number[]): number { return Math.round(xs.reduce((a,b)=>a+b,0) / xs.length); }
+function bodyweight(s: CareerSet, p: CareerProfile): number {
+  return s.weightKg && s.weightKg >= 30 && s.weightKg <= 300 ? s.weightKg : p.weightKg;
+}
 function metric(s: CareerSet, p: CareerProfile): number | null {
   if (!Number.isFinite(s.load) || s.load < 0 || !Number.isFinite(s.reps) || s.gear === "band" || s.gear === "suspension") return null;
-  const body = s.weightKg && s.weightKg >= 30 && s.weightKg <= 300 ? s.weightKg : p.weightKg;
+  const body = bodyweight(s, p);
   const q = { ...p, weightKg: body };
   if (s.durationS !== null && s.durationS > 0 && s.setup === "bodyweight_plus_added" && s.load === 0) {
     return s.durationS * Math.pow(body / 70, 1/3) * Math.pow(p.heightCm / 170, .25);
@@ -128,7 +133,29 @@ export function bodybuilderRatings(sets: readonly CareerSet[], p: CareerProfile,
   }
   const bestByExercise = new Map<string, RatingEvidence>();
   const cutoff = now - 90 * 86400000;
+  const addEvidence = (s: CareerSet, ev: RatingEvidence) => {
+    const old = bestByExercise.get(s.seedKey);
+    if (!old || (old.basis === "personal" && ev.basis === "reference") || (old.basis === ev.basis && ev.score > old.score)) bestByExercise.set(s.seedKey, ev);
+  };
   for (const [lineId, line] of lines) {
+    // Compare each female reference set at its own recorded bodyweight, not the best raw load.
+    // Outside the supported range and for uncalibrated movements, use personal history only.
+    if (p.reference === "female") {
+      const candidates: { s: CareerSet; ratio: number }[] = [];
+      for (const s of line) {
+        if (s.at < cutoff || s.setup !== "free" || (s.gear !== "barbell" && s.gear !== "dumbbell") || metric(s, p) === null) continue;
+        const anchor = femaleReferenceAnchor(s.seedKey, bodyweight(s, p));
+        if (anchor === null) continue;
+        const ratio = s.load * (1 + s.reps / 30) / (anchor * Math.pow(p.heightCm / 170, .25));
+        if (Number.isFinite(ratio) && ratio > 0) candidates.push({ s, ratio });
+      }
+      const best = candidates.sort((a,b)=>b.ratio-a.ratio)[0];
+      if (best) {
+        const { s, ratio } = best;
+        addEvidence(s, { name:s.name, muscle:s.muscle, score:score(ratio), basis:"reference", lineId, sessions:new Set(candidates.map(c=>c.s.sessionId)).size });
+        continue;
+      }
+    }
     const bySession = new Map<string, { value: number; s: CareerSet }>();
     for (const s of line) {
       const value = metric(s, p);
@@ -141,14 +168,13 @@ export function bodybuilderRatings(sets: readonly CareerSet[], p: CareerProfile,
     const first = days[0], best = recent.sort((a,b)=>b.value-a.value)[0];
     if (!first || !best) continue;
     const s = best.s;
-    const anchors = s.setup === "free" && (s.gear === "barbell" || s.gear === "dumbbell") ? FREE_ANCHORS[s.seedKey] : undefined;
+    const anchors = p.reference === "male" && s.setup === "free" && (s.gear === "barbell" || s.gear === "dumbbell") ? FREE_ANCHORS[s.seedKey] : undefined;
     // A personal 50 baseline is not a population ranking. Never use machine stack numbers as absolute strength.
     if (!anchors && days.length < 2) continue;
     const basis = anchors ? "reference" : "personal";
-    const value = anchors ? score(best.value / anchors[p.reference === "female" ? 1 : 0]) : Math.round(clamp(50 + 24 * Math.log2(best.value / first.value), 0, 99));
+    const value = anchors ? score(best.value / anchors) : Math.round(clamp(50 + 24 * Math.log2(best.value / first.value), 0, 99));
     const ev: RatingEvidence = { name:s.name, muscle:s.muscle, score:value, basis, lineId, sessions:days.length };
-    const old = bestByExercise.get(s.seedKey);
-    if (!old || (old.basis === "personal" && basis === "reference") || (old.basis === basis && ev.score > old.score)) bestByExercise.set(s.seedKey,ev);
+    addEvidence(s, ev);
   }
   for (const e of bestByExercise.values()) groups[GROUP_OF[e.muscle]!].evidence.push(e);
   for (const g of BODY_GROUPS) {

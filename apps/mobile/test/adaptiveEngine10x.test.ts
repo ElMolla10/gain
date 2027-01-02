@@ -53,13 +53,14 @@ vi.mock("../src/i18n", () => ({
       if (k === "short.active") return `Active: ${p?.days} days`;
       if (k === "short.restore.btn") return "Restore Standard Schedule";
       if (k === "short.kept.title") return "PREVIEW: KEPT ROTATION";
+      if (k === "short.dayStats") return `${p?.sets} sets · about ${p?.min} min`;
       if (k === "short.cuts") return "What is cut";
       if (k === "short.cuts.none") return "Nothing is cut.";
       if (k === "short.cut.day_dropped") return `Day dropped: ${p?.day}`;
       if (k === "short.cut.sets_reduced") return `${p?.day}: ${p?.name} from ${p?.from} to ${p?.to} sets`;
       if (k === "short.reason.time") return "Time limit";
       if (k === "short.exposure") return "Muscle exposure";
-      if (k === "short.exposureLine") return `${p?.before} -> ${p?.after} sets/wk`;
+      if (k === "short.exposureLine") return `${p?.muscle}: ${p?.before} -> ${p?.after} sets/wk`;
       if (k === "short.protected") return `Floor protected: ${p?.sets} sets`;
       if (k === "short.apply") return "Apply short week";
       if (k === "coach.priority.summary") return `${p?.p} Priority · ${p?.m} Maintenance · ${p?.b} Balanced`;
@@ -149,7 +150,7 @@ describe("Page 10: Adaptive Engine Tools & Programme Generator", () => {
     expect(allTexts).toContain("PREVIEW: KEPT ROTATION");
     expect(allTexts).toContain("Day 1: Upper Power");
     expect(allTexts).toContain("7 sets");
-    expect(allTexts).toContain("~45 min");
+    expect(allTexts).toContain("about 45 min");
     expect(allTexts).toContain("What is cut");
     expect(allTexts).toContain("Day dropped: Day 3");
     expect(allTexts).toContain("CHEST");

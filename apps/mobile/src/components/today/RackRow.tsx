@@ -94,7 +94,7 @@ export function RackRow(props: RackRowProps) {
   const stacked = width / fontScale < 360;
   const actions = [{ name: "activate", label: t("today.rack.expand") }, ...(props.xray ? [{ name: "longpress", label: t("today.rack.showPlates") }] : [])];
   return (
-    <View>
+    <View style={{ borderBottomWidth: 1, borderColor: p.border }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={props.a11yLabel}

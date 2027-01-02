@@ -5,9 +5,9 @@ import { medalsValue, plateCopy, sleeveCopy } from "../src/logic/achievementCopy
 import { achievementArtDark, achievementArtLight, PLATE_COLOURS } from "../src/palettes";
 import { byType, expand, nodes, texts } from "./achievementRender";
 
-const settings = vi.hoisted(() => ({ lang: "en" as "en" | "ar", fontScale: 1, dark: true }));
+const settings = vi.hoisted(() => ({ lang: "en" as "en" | "ar", fontScale: 1, dark: true, width: 400 }));
 vi.mock("react", async (orig) => (await import("./achievementRender")).mockReactHooks(await orig()));
-vi.mock("react-native", () => ({ View: "View", Pressable: "Pressable", useWindowDimensions: () => ({ fontScale: settings.fontScale, width: 400, height: 800 }) }));
+vi.mock("react-native", () => ({ View: "View", Pressable: "Pressable", useWindowDimensions: () => ({ fontScale: settings.fontScale, width: settings.width, height: 800 }) }));
 vi.mock("react-native-svg", () => ({ SvgXml: "SvgXml", default: "Svg", Circle: "Circle", ClipPath: "ClipPath", Defs: "Defs", Ellipse: "Ellipse", G: "G", LinearGradient: "LinearGradient", Path: "Path", RadialGradient: "RadialGradient", Rect: "Rect", Stop: "Stop", Text: "SvgText", TextPath: "TextPath" }));
 vi.mock("../src/i18n", () => ({ useI18n: () => ({ lang: settings.lang, unit: "kg", direction: settings.lang === "ar" ? "rtl" : "ltr", t: (k: Parameters<typeof translate>[1], p?: Record<string, string | number>) => translate(settings.lang, k, p) }) }));
 vi.mock("../src/theme", async () => {
@@ -35,6 +35,7 @@ beforeEach(() => {
   settings.lang = "en";
   settings.fontScale = 1;
   settings.dark = true;
+  settings.width = 400;
 });
 
 describe("collection plate presentation",()=>{
@@ -94,6 +95,16 @@ describe("StatTileRow", () => {
     expect(buttons[0]!.props.accessibilityLabel).toBe("96 Qualified weeks");
     const statics = nodes(tree).filter((n) => n.props.accessible && !n.props.accessibilityRole);
     expect(statics.every((n) => n.props.style.minHeight >= 64)).toBe(true);
+  });
+  it("flat Progress metrics have no nested tiles, and stack on narrow screens", () => {
+    const data = tiles("en").map(({ onPress, ...tile }) => tile);
+    const wide = render(React.createElement(StatTileRow, { tiles: data, flat: true }));
+    expect(nodes(wide)[0]!.props.style.flexDirection).toBe("row");
+    expect(nodes(wide).filter(n => n.props.accessible).every(n => n.props.style.backgroundColor === undefined)).toBe(true);
+    expect(nodes(wide).some(n => n.props.style?.fontSize === 28)).toBe(true);
+    settings.width = 320;
+    const narrow = render(React.createElement(StatTileRow, { tiles: data, flat: true }));
+    expect(nodes(narrow)[0]!.props.style.flexDirection).toBe("column");
   });
   it("stacks to one column above fontScale 1.3; AR medals read with من", () => {
     settings.fontScale = 1.4;

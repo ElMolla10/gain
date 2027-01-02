@@ -1,3 +1,6 @@
+import { usePrivateEdition } from "../edition/edition";
+import { EditionArt } from "../edition/art";
+import { Icon } from "./Icon";
 import React from "react";
 import { View } from "react-native";
 import { useI18n } from "../i18n";
@@ -6,7 +9,6 @@ import { formatNumber } from "../logic/dateText";
 import { isolateLtr } from "../i18n/format";
 import { radius, space, type as ty, usePalette } from "../theme";
 import { AppText, Card } from "../ui";
-import { Icon } from "./Icon";
 
 export interface RhythmSession {
   finishedAt: number;
@@ -16,6 +18,8 @@ export interface RhythmSession {
 export interface ProgressRhythmSleeveProps {
   sessions: RhythmSession[];
   now?: number;
+  /** The history loader caps the list; disclose when older days may be outside the sample. */
+  partialHistory?: boolean;
 }
 
 /** 04:00 rollover logical day key (same logical day boundary as Today and Achievements). */
@@ -29,9 +33,10 @@ export function rhythmDayKey(ms: number): string {
  * Streakless, zero-shame, evidence-first visualizer of volume and cadence.
  * Shows 4 rolling 7-day microcycles with workout dots, PR glows and recovery rings.
  */
-export function ProgressRhythmSleeve({ sessions, now }: ProgressRhythmSleeveProps) {
+export function ProgressRhythmSleeve({ sessions, now, partialHistory = false }: ProgressRhythmSleeveProps) {
   const { t, lang } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const ref = now ?? Date.now();
 
   const sessionMap = new Map<string, { count: number; hasPr: boolean }>();
@@ -66,66 +71,51 @@ export function ProgressRhythmSleeve({ sessions, now }: ProgressRhythmSleeveProp
   const weeklyCadence = (workoutsInWindow / 28) * 7;
   const cadenceFormatted = formatNumber(weeklyCadence, lang, 1);
 
+  const sampleIncomplete = partialHistory && sessions.length > 0 && sessions.every((s) => rhythmDayKey(s.finishedAt) > points[0]!.key);
+  const scopeNote = sampleIncomplete ? t("history.rhythm.sample", { n: isolateLtr(String(sessions.length)) }) : null;
   const weeks: (typeof points)[] = [];
   for (let w = 0; w < 4; w++) {
     weeks.push(points.slice(w * 7, (w + 1) * 7));
   }
 
   return (
-    <Card style={{ padding: space.md, gap: space.sm }}>
+    <Card tone={edition ? "tint" : "default"} style={{ padding: edition ? space.lg : space.md, gap: space.sm }}>
       <View
         accessible
         accessibilityRole="summary"
-        accessibilityLabel={t("history.rhythm.a11y", { workouts: workoutsInWindow, avg: cadenceFormatted })}
+        accessibilityLabel={[t("history.rhythm.a11y", { workouts: workoutsInWindow, avg: cadenceFormatted }), scopeNote].filter(Boolean).join(". ")}
+        style={{ gap: space.sm }}
       >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-          <Icon name="progress" color={p.muted} size={16} />
-          <AppText style={{ fontSize: ty.caption, fontWeight: "600", color: p.muted, letterSpacing: 0.4 }}>
-            {t("history.rhythm.title")}
-          </AppText>
-        </View>
-        <View style={{ minHeight: 22, paddingHorizontal: space.sm, borderRadius: radius.button, backgroundColor: p.tint, justifyContent: "center", alignItems: "center" }}>
-          <AppText style={{ fontSize: ty.caption, fontWeight: "600", color: p.accent }}>
-            {t("history.rhythm.cadence", { n: isolateLtr(cadenceFormatted) })}
-          </AppText>
-        </View>
-      </View>
-
-      <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: space.xs }}>
+      {edition ? <View style={{ alignSelf: "center" }}><EditionArt kind="flower" size={94} /></View> : null}
+      <AppText style={{ fontSize: ty.label, fontWeight: "600", color: p.muted }}>
+        {t("history.rhythm.title")}
+      </AppText>
+      <AppText style={{ fontSize: ty.title, fontWeight: "600", fontVariant: ["tabular-nums"], color: p.text }}>
+        {t("history.rhythm.cadence", { n: isolateLtr(cadenceFormatted) })}
+      </AppText>
+      {/* Four seven-day blocks, in chronological order. Wrap naturally on narrow screens. */}
+      <View style={{ flexDirection: edition ? "column" : "row", flexWrap: edition ? "nowrap" : "wrap", gap: space.sm, paddingVertical: space.xs }}>
         {weeks.map((week, wIdx) => (
-          <React.Fragment key={wIdx}>
-          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View key={wIdx} style={{ flexGrow: 1, flexBasis: edition ? "auto" : 64, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
             {week.map((day) => {
               const bg = day.hasPr ? p.fill : day.hasWorkout ? p.text : "transparent";
-              const border = day.hasPr ? p.fillEdge : day.hasWorkout ? "transparent" : p.edge;
-              const borderWidth = day.hasPr ? 1 : day.hasWorkout ? 0 : 1.5;
-              return (
-                <View
-                  key={day.dayIndex}
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: bg,
-                    borderColor: border,
-                    borderWidth,
-                    ...(day.isToday && !day.hasWorkout ? { borderColor: p.accent, borderWidth: 2 } : {}),
-                  }}
-                />
+              const border = day.isToday ? p.accent : day.hasPr ? p.fillEdge : day.hasWorkout ? "transparent" : p.edge;
+              return edition ? (
+                <View key={day.dayIndex} style={{ flex: 1, aspectRatio: 1, maxWidth: 38, borderRadius: 24, backgroundColor: day.hasPr ? p.fill : day.hasWorkout ? p.card : "transparent", borderWidth: day.isToday ? 2 : 1, borderColor: day.isToday ? p.accent : p.edge, alignItems: "center", justifyContent: "center" }}>
+                  {day.hasWorkout ? <Icon name={day.hasPr ? "sunflower" : "check"} color={p.accent} size={16} /> : null}
+                </View>
+              ) : (
+                <View key={day.dayIndex} style={{ width: 6, height: 16, borderRadius: radius.pill, backgroundColor: bg, borderColor: border, borderWidth: day.isToday ? 2 : day.hasPr ? 1 : day.hasWorkout ? 0 : 1 }} />
               );
             })}
           </View>
-          {wIdx < 3 ? (
-            <View style={{ width: 1, height: 12, backgroundColor: p.border, marginHorizontal: space.xs }} />
-          ) : null}
-          </React.Fragment>
         ))}
       </View>
 
       <AppText style={{ fontSize: ty.caption, color: p.muted }}>
         {workoutsInWindow === 0 ? t("history.rhythm.empty") : t(countKey(workoutsInWindow, lang, "history.rhythm.subtext.one", "history.rhythm.subtext.few"), { count: isolateLtr(String(workoutsInWindow)) })}
       </AppText>
+      {scopeNote ? <AppText style={{ fontSize: ty.caption, color: p.muted }}>{scopeNote}</AppText> : null}
       </View>
     </Card>
   );

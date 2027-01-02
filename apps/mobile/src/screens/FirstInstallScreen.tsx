@@ -38,7 +38,7 @@ export function FirstInstallScreen(props: { onDone: (openImport?: boolean) => vo
   const rows = { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.sm };
   if (custom) return <OnboardingScreen rerun onDone={props.onDone} onCancel={() => setCustom(false)} />;
   if (!state.started) return (
-    <Screen footerInline={footerMode(fontScale) === "inline"} footer={<BigButton hero label={t("first.build")} disabled={state.loading} onPress={() => void (state.error === "restore" ? setup.load() : setup.start())} />}>
+    <Screen footerInline={footerMode(fontScale) === "inline"} footer={<BigButton hero label={t(state.error === "restore" ? "history.error.retry" : "first.build")} loading={state.loading} onPress={() => void (state.error === "restore" ? setup.load() : setup.start())} />}>
       <BrandLogo size={64} />
       <AppText accessibilityRole="header" style={{ fontSize: ty.load, fontWeight: "600" }}>{t("ob.welcome")}</AppText>
       <AppText style={{ color: p.muted }}>{t("first.welcomeBody")}</AppText>
@@ -46,17 +46,21 @@ export function FirstInstallScreen(props: { onDone: (openImport?: boolean) => vo
     </Screen>
   );
   if (state.preview) return (
-    <Screen>
-      <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{t("first.review")}</AppText>
+    <Screen key="review" footerInline={footerMode(fontScale) === "inline"} footer={<View style={{ gap: space.sm }}>
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <GeneratedProgrammeHero preview={state.preview} library={state.library} minutes={a.minutes!} busy={state.busy} onSave={setup.activate} saveLabel={t("first.use")} />
+      <BigButton hero label={t("first.use")} loading={state.busy} onPress={setup.activate} />
+    </View>}>
+      <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{t("first.review")}</AppText>
       <BigButton variant="secondary" label={t("first.edit")} disabled={state.busy} onPress={() => void update({})} />
+      <GeneratedProgrammeHero preview={state.preview} library={state.library} minutes={a.minutes!} busy={state.busy} onSave={setup.activate} saveLabel={t("first.use")} showAction={false} />
     </Screen>
   );
   return (
-    <Screen footerInline={footerMode(fontScale) === "inline"} footer={<BigButton hero label={t("first.preview")} loading={state.busy} disabled={state.loading} onPress={() => void setup.build()} />}>
-      <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{t("ob.basics")}</AppText>
+    <Screen key="choices" footerInline={footerMode(fontScale) === "inline"} footer={<View style={{ gap: space.sm }}>
       {error ? <Notice kind="error">{error}</Notice> : null}
+      <BigButton hero label={t("first.preview")} loading={state.busy} disabled={state.loading} onPress={() => void setup.build()} />
+    </View>}>
+      <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{t("ob.basics")}</AppText>
       <SectionTitle>{t("coach.days")}</SectionTitle>
       <View style={rows}>{DAYS_OPTIONS.map(days => <Chip radio key={days} label={isolateLtr(String(days))} selected={a.days === days} onPress={() => void update({ days })} />)}</View>
       <SectionTitle>{t("first.trainAt")}</SectionTitle>
@@ -64,7 +68,7 @@ export function FirstInstallScreen(props: { onDone: (openImport?: boolean) => vo
         <Chip radio label={t("first.fullGym")} selected={a.equipment.length === GYM_EQUIPMENT.length} onPress={() => void update({ equipment: [...GYM_EQUIPMENT] })} />
         <Chip radio label={t("first.dumbbells")} selected={a.equipment.length === 1 && a.equipment[0] === "dumbbell"} onPress={() => void update({ equipment: ["dumbbell"] })} />
       </View>
-      <QuietAction label={t("first.options")} onPress={() => setOptions(v => !v)} />
+      <QuietAction label={t("first.options")} expanded={options} onPress={() => setOptions(v => !v)} />
       {options ? <>
         <SectionTitle>{t("coach.goal")}</SectionTitle>
         <View style={rows}>{(["general", "hypertrophy", "strength"] as const).map(goal => <Chip radio key={goal} label={t(`coach.goal.${goal}`)} selected={a.goal === goal} onPress={() => void update({ goal })} />)}</View>

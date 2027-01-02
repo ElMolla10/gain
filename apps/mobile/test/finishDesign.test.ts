@@ -12,8 +12,10 @@ describe("Finish design audit (F-1, F-3..F-8)", () => {
   it("F-1: next workout comes right after the title, before stats, PBs and sharing", () => {
     const i = (s: string) => finish.indexOf(s);
     expect(i("finish.title")).toBeGreaterThan(-1);
-    expect(i("<FinishedDayForecast")).toBeGreaterThan(i("<SaveStatusLine"));
-    expect(i("statCells.map")).toBeGreaterThan(i("<FinishedDayForecast"));
+    expect(i("<FinishedDayForecast")).toBeGreaterThan(-1);
+    expect(i("{!edition ? forecast : null}")).toBeGreaterThan(i("<SaveStatusLine"));
+    expect(i("statCells.map")).toBeGreaterThan(i("{!edition ? forecast : null}"));
+    expect(i("{edition ? forecast : null}")).toBeGreaterThan(i("statCells.map"));
     expect(i("recap.personalBests")).toBeGreaterThan(i("statCells.map"));
     expect(i("<HeroAchievement")).toBeGreaterThan(i("statCells.map"));
     expect(i("<MenuSheet")).toBeGreaterThan(i("<AchievementCard"));
@@ -37,7 +39,7 @@ describe("Finish design audit (F-1, F-3..F-8)", () => {
     expect(forecast).toMatch(/: more \? \(/);
     expect(forecast).toMatch(/icon="why"/);
   });
-  it("F-5: one row of stats with isolated numbers and unit words in the language", () => {
+  it("F-5: flat scorecard with isolated numbers, unit words and a large-text fallback", () => {
     const cells = finishStatCells({ sets: 14, exercises: 5, volume: "1240", minutes: 48 },
       { sets: "مجموعات", exercises: "تمارين", volume: "الحجم", duration: "المدة", unit: "كجم", min: "د" });
     expect(cells.map((c) => c.key)).toEqual(["sets", "exercises", "volume", "duration"]);
@@ -45,6 +47,9 @@ describe("Finish design audit (F-1, F-3..F-8)", () => {
     expect(finishStatCells({ sets: 0, exercises: 0, volume: null, minutes: null }, { sets: "", exercises: "", volume: "", duration: "", unit: "", min: "" })).toHaveLength(2);
     expect(finish).toMatch(/fontSize: ty\.caption \}\}>\{c\.label\}/);
     expect(finish).not.toMatch(/<AppText ltr/);
+    expect(finish).toContain('flexBasis: stackStats ? "100%" : "45%"');
+    expect(finish).toContain("fontScale > 1.3 || width < 340");
+    expect(forecast.indexOf("{leadTarget ?")).toBeLessThan(forecast.indexOf("{name(lead)}"));
   });
   it("F-6: no trophy emoji; a drawn icon in accent", () => {
     expect(finish).not.toContain("🏆");
@@ -78,7 +83,7 @@ describe("Finish evidence lines read in the language's order (S-1 / F-2)", () =>
 describe("design QA round 1 (D-R1..D-R5)", () => {
   it("D-R1: the achievement card's share is in the Share menu; no standalone button on Finish", () => {
     expect(finish).toContain("shareRef={achievementShare}");
-    expect(finish).toMatch(/label: t\("progress\.share"\), onPress: \(\) => afterSheet/);
+    expect(finish).toMatch(/label: t\("story\.share\.recap"\), onPress: \(\) => afterSheet/);
     const card = src("components/AchievementCard.tsx");
     expect(card).toMatch(/\{shareRef \? null : <BigButton/);
   });

@@ -10,19 +10,20 @@ import {
   type MuscleRank,
 } from "../../logic/musclePriority";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../../theme";
-import { AppText, Card } from "../../ui";
+import { AppText } from "../../ui";
 
 export interface MusclePriorityGridProps {
   priorities: MusclePriorities;
+  disabled?: boolean;
   onSetRank: (group: LibraryGroup, rank: MuscleRank) => void;
 }
 
-export function MusclePriorityGrid({ priorities, onSetRank }: MusclePriorityGridProps) {
+export function MusclePriorityGrid({ priorities, onSetRank, disabled = false }: MusclePriorityGridProps) {
   const { t } = useI18n();
   const p = usePalette();
 
   return (
-    <Card style={styles.card}>
+    <View>
       {RANKABLE_MUSCLES.map((g, i) => {
         const currentRank = rankOf(priorities, g);
         const isPriority = currentRank === "priority";
@@ -38,23 +39,24 @@ export function MusclePriorityGrid({ priorities, onSetRank }: MusclePriorityGrid
               { borderBottomColor: p.border, borderBottomWidth: isLast ? 0 : 1 },
             ]}
           >
-            <AppText style={[styles.muscleName, { color: p.text }]} accessibilityRole="header">
+            <AppText style={[styles.muscleName, { color: p.text }]}>
               {muscleTitle}
             </AppText>
 
             <Pressable
               accessibilityRole="switch"
               accessibilityLabel={`${muscleTitle}, ${toggleLabel}`}
-              accessibilityState={{ checked: isPriority }}
+              accessibilityState={{ checked: isPriority, disabled }}
+              disabled={disabled}
               accessibilityHint={t("coach.priority.note")}
-              onPress={() => onSetRank(g, isPriority ? "normal" : "priority")}
+              onPress={() => { if (!disabled) onSetRank(g, isPriority ? "normal" : "priority"); }}
               hitSlop={8}
               style={({ pressed }) => [
                 styles.toggle,
                 {
                   backgroundColor: isPriority ? p.tint : "transparent",
                   borderColor: isPriority ? p.accent : p.border,
-                  opacity: pressed ? 0.7 : 1,
+                  opacity: disabled ? 0.6 : pressed ? 0.7 : 1,
                 },
               ]}
             >
@@ -67,21 +69,17 @@ export function MusclePriorityGrid({ priorities, onSetRank }: MusclePriorityGrid
                   },
                 ]}
               >
-                {toggleLabel}
+                {isPriority ? "✓ " : ""}{toggleLabel}
               </AppText>
             </Pressable>
           </View>
         );
       })}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    paddingVertical: space.xs,
-    paddingHorizontal: space.md,
-  },
   row: {
     minHeight: MIN_TOUCH,
     flexDirection: "row",
@@ -96,7 +94,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   toggle: {
-    minHeight: 34,
+    minHeight: MIN_TOUCH,
+    maxWidth: "55%",
     paddingHorizontal: space.md,
     paddingVertical: space.xs,
     borderRadius: radius.pill,
@@ -108,5 +107,7 @@ const styles = StyleSheet.create({
   },
   toggleText: {
     fontSize: ty.label,
+    flexShrink: 1,
+    textAlign: "center",
   },
 });

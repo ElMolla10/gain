@@ -1,5 +1,7 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { editionInspiredTheme } from "../../edition/subthemes";
 import React from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useI18n } from "../../i18n";
 import type { InspiredSplit } from "../../logic/inspiredSplits";
 import { displayFontFor, inspiredTheme, type InspiredTheme } from "../../logic/inspiredThemes";
@@ -8,14 +10,24 @@ import { AthletePhoto } from "./AthletePhoto";
 /** Unique list tile that previews the athlete's page, including the photo. */
 export function AthleteTile({ split, onPress }: { split: InspiredSplit; onPress: () => void }) {
   const { t, lang } = useI18n();
-  const theme = inspiredTheme(split.id);
+  const edition = usePrivateEdition();
+  const theme = editionInspiredTheme(split.id, !!edition);
   const person = lang === "ar" ? split.personAr : split.personEn;
   const tag = lang === "ar" ? theme.tagAr : theme.tagEn;
   const sessions = t("insp.sessions", { n: split.schedule.length });
   const font = displayFontFor(theme, lang);
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = !!edition || width < 350 || fontScale >= 1.3;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={person} onPress={onPress} style={{ flex: 1, minHeight: 48 }}>
-      {tileBody(theme, { person, tag, sessions, font })}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${person}, ${tag}, ${sessions}`} onPress={onPress} style={{ flex: 1, minHeight: 48 }}>
+      {stacked ? (
+        <View style={{ borderBottomWidth: 1, borderColor: theme.border, backgroundColor: theme.card, padding: 12, gap: 8 }}>
+          <AthletePhoto theme={theme} crop="tile" motif={false} style={{ width: "100%", aspectRatio: 4 / 3 }} />
+          <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text }}>{person}</Text>
+          <Text style={{ color: theme.accentText, fontSize: 13 }}>{tag}</Text>
+          <Text style={{ color: theme.muted, fontSize: 13 }}>{sessions}</Text>
+        </View>
+      ) : tileBody(theme, { person, tag, sessions, font })}
     </Pressable>
   );
 }

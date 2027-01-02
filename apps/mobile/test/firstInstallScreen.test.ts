@@ -27,6 +27,9 @@ describe("beginner welcome and preview", () => {
   it("shows the exact generated preview with Use this program as its only activation action", () => {
     runtime.started = true; runtime.preview = { draft: { name: "Reviewed", days: [] }, dropped: [] }; const all = nodes(FirstInstallScreen({ onDone: vi.fn() })); const hero = all.find(n => n.type === "GeneratedProgrammeHero")!;
     expect(hero.props.preview).toBe(runtime.preview); expect(hero.props.saveLabel).toBe(translate(runtime.lang, "first.use"));
+    expect(hero.props.showAction).toBe(false);
+    const root = all.find(n=>n.type === "Screen")!;
+    expect(nodes(root.props.footer).filter(n=>n.type === "BigButton" && n.props.label === translate(runtime.lang, "first.use"))).toHaveLength(1);
   });
   it.each(["en", "ar"] as const)("%s shows only days and training place until preferences are opened", lang => {
     runtime.lang = lang; runtime.started = true;

@@ -4,23 +4,25 @@ import { REJECTION_THRESHOLD } from "@gain/engine";
 import type { StoppedSuggestion } from "../../db/rejectionRepo";
 import { useI18n } from "../../i18n";
 import { exerciseLabels } from "../../i18n/format";
+import { formatDay } from "../../logic/dateText";
 import { jumpKindText } from "../../logic/jumpText";
 import { space, usePalette } from "../../theme";
-import { AppText, BigButton, Card, InlineStatus } from "../../ui";
+import { AppText, BigButton, InlineStatus } from "../../ui";
 
 interface StoppedSuggestionCard10xProps {
   item: StoppedSuggestion;
+  disabled?: boolean;
   onBringBack: () => Promise<void> | void;
 }
 
-export function StoppedSuggestionCard10x({ item: it, onBringBack }: StoppedSuggestionCard10xProps) {
+export function StoppedSuggestionCard10x({ item: it, onBringBack, disabled = false }: StoppedSuggestionCard10xProps) {
   const { t, lang, unit } = useI18n();
   const p = usePalette();
 
-  const lastDateIso = new Date(it.lastRejectedAt).toISOString().slice(0, 10);
+  const lastDateIso = formatDay(it.lastRejectedAt, lang);
 
   return (
-    <Card style={styles.card}>
+    <View style={[styles.card, { borderTopWidth: 1, borderColor: p.border }]}>
       {/* Top row: Exercise Name & Status */}
       <View style={styles.headerRow}>
         <AppText style={[styles.exerciseName, { color: p.text }]} accessibilityRole="header">
@@ -32,6 +34,7 @@ export function StoppedSuggestionCard10x({ item: it, onBringBack }: StoppedSugge
         />
       </View>
 
+      <AppText style={{ color: p.muted }}>{it.gymName} · {t(`setup.${it.setup}` as never)}</AppText>
       {/* Jump Kind Title */}
       <View style={[styles.jumpKindBox, { backgroundColor: p.card, borderColor: p.border }]}>
         <AppText style={[styles.jumpKindText, { color: p.text }]}>
@@ -47,15 +50,14 @@ export function StoppedSuggestionCard10x({ item: it, onBringBack }: StoppedSugge
       </View>
 
       {/* Restore Button */}
-      <BigButton label={t("stop.bringBack")} variant="secondary" onPress={onBringBack} />
-    </Card>
+      <BigButton label={t("stop.bringBack")} variant="secondary" disabled={disabled} onPress={onBringBack} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    padding: space.md,
-    borderRadius: 16,
+    paddingVertical: space.md,
     gap: space.sm,
   },
   headerRow: {
@@ -71,10 +73,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   jumpKindBox: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: 10,
-    borderWidth: 1,
+    paddingVertical: space.xs,
   },
   jumpKindText: {
     fontSize: 17,

@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../edition/edition";
+import { EditionArt } from "../edition/art";
 import { liftPace } from "@gain/engine";
 import { AchievementCard } from "../components/AchievementCard";
 import { HeroAchievement } from "../components/HeroAchievement";
@@ -5,7 +7,7 @@ import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import React, { useEffect, useRef, useState } from "react";
-import { Share, View } from "react-native";
+import { Share, useWindowDimensions, View } from "react-native";
 import { useServices } from "../AppContext";
 import type { SessionSummary } from "../db/finishRepo";
 import type { SessionDetail } from "../db/historyRepo";
@@ -44,6 +46,9 @@ export function FinishScreen() {
   const { workout, finish, history, goals, programmes, coachLinks, autoSync, achievements, repos } = useServices();
   const { t, lang, unit, unitText } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
+  const { width, fontScale } = useWindowDimensions();
+  const stackStats = fontScale > 1.3 || width < 340;
   const navigation = useNavigation<{ navigate: (n: string, params?: object) => void; popToTop: () => void }>();
   const sessionId = (useRoute().params as { sessionId: string }).sessionId;
   const [summary, setSummary] = useState<SessionSummary | null>(null);
@@ -343,29 +348,35 @@ export function FinishScreen() {
     volume: stats ? volumeText(stats.volumeKg, unit) : null, minutes: stats?.durationMinutes ?? null,
   }, { sets: t("workout.stat.sets"), exercises: t("recap.exercises"), volume: t("workout.stat.volume"), duration: t("workout.stat.duration"), unit: unitText, min: t("workout.dur.m") });
 
+  const forecast = next === null
+    ? <AppText accessibilityLiveRegion="polite" style={{ color: p.muted }}>{t("common.loading")}</AppText>
+    : <FinishedDayForecast value={next} leadExerciseId={goalLiftId} whyTargets={whyTargets} onWhy={(targetId) => navigation.navigate("Why", { targetId })} />;
+
   return (
     <Screen footer={<BigButton hero label={t("finish.done")} onPress={() => navigation.popToTop()} />}>
       {/* 1. What happened: honest, quiet. An empty workout is not celebrated. */}
-      <View style={{ gap: space.sm }}>
-        <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{t("finish.title")}</AppText>
+      <View style={{ gap: space.sm, ...(edition && !noSets ? { backgroundColor: p.tint, borderRadius: 28, padding: space.lg, alignItems: "center" as const } : {}) }}>
+        <AppText accessibilityRole="header" style={{ fontSize: edition ? 36 : ty.title, fontWeight: "600", textAlign: edition ? "center" : undefined }}>{t("finish.title")}</AppText>
         <SaveStatusLine since={finishedAt} />
+        {edition && !noSets ? <View style={{ alignItems: "center", gap: space.md, padding: space.sm }}>
+          <EditionArt kind="welcome" size={196} />
+          <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "700", textAlign: "center" }}>{t("edition.finished", { name: edition.displayName })}</AppText>
+        </View> : null}
       </View>
 
       {/* 2. The hand-off: the next workout's weights, right under the title (F-1). Forecast of the next occurrence of THIS day. */}
-      {next === null
-        ? <Card><AppText style={{ color: p.muted }}>{t("common.loading")}</AppText></Card>
-        : <FinishedDayForecast value={next} leadExerciseId={goalLiftId} whyTargets={whyTargets} onWhy={(targetId) => navigation.navigate("Why", { targetId })} />}
+      {!edition ? forecast : null}
 
-      {/* 3. One row of stats: values 20/26, labels 13; only the next load is drawn at 36 (F-5). */}
-      <Card>
+      {/* 3. A flat scorecard; two columns, or one when space/text scaling needs it. */}
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm, ...(edition ? { backgroundColor: p.card, borderRadius: 26, padding: space.lg, borderWidth: 1 } : {}) }}>
         {noSets ? (
           <AppText>{t("finish.noSets")}</AppText>
         ) : (
           <>
             <View style={{ flexDirection: "row", columnGap: space.md, rowGap: space.sm, flexWrap: "wrap" }}>
               {statCells.map((c) => (
-                <View key={c.key} style={{ flexGrow: 1, minWidth: 64 }}>
-                  <AppText style={{ fontSize: ty.section, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{c.value}</AppText>
+                <View key={c.key} accessible accessibilityLabel={`${c.label}, ${c.value}`} style={{ flexBasis: stackStats ? "100%" : "45%", flexGrow: 1, minWidth: 0, borderBottomWidth: edition ? 0 : 1, borderColor: p.border, paddingBottom: space.sm, ...(edition ? { backgroundColor: p.raised, borderRadius: 16, padding: space.md } : {}) }}>
+                  <AppText style={{ fontSize: ty.title, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{c.value}</AppText>
                   <AppText style={{ color: p.muted, fontSize: ty.caption }}>{c.label}</AppText>
                 </View>
               ))}
@@ -375,7 +386,9 @@ export function FinishScreen() {
             ) : null}
           </>
         )}
-      </Card>
+      </View>
+
+      {edition ? forecast : null}
 
       {/* 4. Personal bests and achievements. */}
       {hero ? <HeroAchievement hero={hero} rest={heroRest} /> : null}
@@ -398,7 +411,7 @@ export function FinishScreen() {
           </View>
         </View>
       ) : summary.totals.counted > 0 ? (
-        <Card tone="default">
+        <View style={{ gap: space.xs, paddingVertical: space.sm }}>
           <View style={{ gap: space.xs }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
               <Icon name="check" color={p.accent} size={20} />
@@ -413,9 +426,9 @@ export function FinishScreen() {
               <AppText key={`m${i}`} style={{ color: p.muted, fontSize: ty.label }}>{line}</AppText>
             ))}
           </View>
-        </Card>
+        </View>
       ) : (
-        <Card>
+        <View style={{ paddingVertical: space.sm }}>
           <View style={{ gap: space.xs }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
               <Icon name="trophy" color={p.accent} size={20} />
@@ -425,7 +438,7 @@ export function FinishScreen() {
             </View>
             <AppText style={{ color: p.muted }}>{t("recap.noPbs")}</AppText>
           </View>
-        </Card>
+        </View>
       )}
 
       {/* 5. Muscle volume exposure for today's session. */}
@@ -434,11 +447,11 @@ export function FinishScreen() {
       {/* 6. Perceived effort / fatigue quick-check. */}
       <FinishRpeCheck value={rpe} onChange={pickFeel} />
 
-      <Card>
-        <AppText accessibilityRole="header" style={{ fontWeight: "600" }}>{t("progress.improved")}</AppText>
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.xs }}>
+        <AppText accessibilityRole="header" style={{ fontWeight: "600", fontSize: ty.section }}>{t("progress.improved")}</AppText>
         {improvements.length ? improvements.map((line, i) => <AppText key={i}>{line}</AppText>) : <AppText>{t("progress.steady")}</AppText>}
         <AppText style={{ color: p.muted }}>{t("progress.note")}</AppText>
-      </Card>
+      </View>
       {detail ? <AchievementCard detail={detail} summary={summary} shareRef={achievementShare} /> : null}
 
       {/* 3. Sharing is optional and secondary. */}
@@ -451,7 +464,7 @@ export function FinishScreen() {
           onClose={() => setShareOpen(false)}
           // Each action fires only after the sheet has fully closed (a share sheet opened during the dismiss may never show on iOS) (D-R3).
           items={[
-            ...(detail && summary.totals.counted > 0 ? [{ label: t("progress.share"), onPress: () => afterSheet(() => void achievementShare.current?.()) }] : []),
+            ...(detail && summary.totals.counted > 0 ? [{ label: t("story.share.recap"), onPress: () => afterSheet(() => void achievementShare.current?.()) }] : []),
             { label: t("recap.shareText"), onPress: () => afterSheet(() => void shareWorkoutText()) },
             { label: t("card.share"), onPress: () => afterSheet(() => void shareCard()) },
             ...(link ? [] : [{ label: t("link.share"), onPress: () => afterSheet(() => setAskLink(true)) }]),

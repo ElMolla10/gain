@@ -1,6 +1,9 @@
-import { useNavigation } from "@react-navigation/native";
-import React, { useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { usePrivateEdition } from "../edition/edition";
+import { editionSportTheme } from "../edition/subthemes";
+import { editionPalette as ep } from "../palettes";
+import { useNavigation, usePreventRemove, type NavigationAction } from "@react-navigation/native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useServices } from "../AppContext";
 import { SportMotif } from "../components/sport/SportMotif";
@@ -44,7 +47,6 @@ import { MIN_TOUCH } from "../theme";
 type Step = "pick" | "days" | "focus" | "customize" | "preview";
 
 const WEEKDAYS = ["sport.ui.mon", "sport.ui.tue", "sport.ui.wed", "sport.ui.thu", "sport.ui.fri", "sport.ui.sat", "sport.ui.sun"] as const;
-const LIME = "#B7F51B";
 const SHELL = "#0D100C";
 const FLOW_BG = "#10120E";
 
@@ -65,8 +67,14 @@ function schemeOf(ex: { sets: number; repMin: number; repMax: number }, measure:
 export function SportProgramScreen() {
   const { programmes, repos, gyms } = useServices();
   const { t, lang } = useI18n();
+  const edition = usePrivateEdition();
+  const LIME = edition ? ep.fill : "#B7F51B";
   const insets = useSafeAreaInsets();
-  const nav = useNavigation<{ goBack: () => void; navigate: (name: string, params?: object) => void }>();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 350 || fontScale >= 1.3;
+  const columns = stacked ? 1 : 2;
+  const sportIds: readonly SportId[] = edition ? ["boxing", ...SPORT_IDS.filter(id => id !== "boxing")] : SPORT_IDS;
+  const nav = useNavigation<{ goBack: () => void; navigate: (name: string, params?: object) => void; dispatch: (action: NavigationAction) => void }>();
   const [step, setStep] = useState<Step>("pick");
   const [sportId, setSportId] = useState<SportId | null>(null);
   const [sportDays, setSportDays] = useState<SportDays>(3);
@@ -74,18 +82,32 @@ export function SportProgramScreen() {
   const [preview, setPreview] = useState<SportProgramSuggestion | null>(null);
   const [library, setLibrary] = useState<Map<string, LibraryExercise>>(new Map());
   const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const saved = useRef(false);
+  const [added, setAdded] = useState(false);
+  const returned = useRef(false);
+  usePreventRemove(busy, ({ data }) => {
+    if (!lock.current) nav.dispatch(data.action);
+  });
+  useEffect(() => {
+    if (added && !busy && !returned.current) {
+      returned.current = true;
+      nav.navigate("Tabs", { screen: "Programme" });
+    }
+  }, [added, busy, nav]);
   const [message, setMessage] = useState<string | null>(null);
   const [userStyle, setUserStyle] = useState<TrainingStyle | null>(null);
   const [buildMode, setBuildMode] = useState<"sport" | "custom">("sport");
 
   const sport = sportId ? SPORTS[sportId] : null;
-  const theme = sportId ? SPORT_THEMES[sportId] : null;
+  const theme = sportId ? editionSportTheme(sportId, !!edition) : null;
   const sportName = sportId ? t(`sport.name.${sportId}` as StringKey) : "";
   const liftDays = sportId ? suggestedLiftingDays(sportId, sportDays) : 0;
   const stylePlan = sportId ? sportStylePlan(sportId, sportDays, lang, userStyle) : null;
   const copyDir = lang === "ar" ? "rtl" : "ltr";
 
   const back = () => {
+    if (lock.current) return;
     setMessage(null);
     if (step === "pick") nav.goBack();
     else if (step === "days") setStep("pick");
@@ -102,10 +124,10 @@ export function SportProgramScreen() {
             : t("sport.ui.pickerTitle");
 
   async function build(mode: "sport" | "custom", style: TrainingStyle | null = userStyle) {
-    if (!sportId) return;
+    if (!sportId || lock.current || (mode === "custom" && !canBuildCustom(selected))) return;
+    lock.current = true;
     setBusy(true);
     setMessage(null);
-    setBuildMode(mode);
     try {
       const [seedKeys, ceilings, lib, gymId] = await Promise.all([
         programmes.seedKeyMap(),
@@ -113,7 +135,6 @@ export function SportProgramScreen() {
         programmes.listExercises(),
         repos.getActiveGymId(),
       ]);
-      setLibrary(new Map(lib.map((e) => [e.id, e])));
       let equipment = [...GYM_EQUIPMENT];
       if (gymId) {
         const g = await gyms.getGym(gymId);
@@ -136,32 +157,42 @@ export function SportProgramScreen() {
         setMessage(t("sport.ui.previewError"));
         return;
       }
+      setLibrary(new Map(lib.map((e) => [e.id, e])));
+      setBuildMode(mode);
+      setUserStyle(style);
+      saved.current = false;
+      returned.current = false;
+      setAdded(false);
       setPreview(got);
       setStep("preview");
     } catch {
       setMessage(t("sport.ui.previewError"));
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   }
 
   function chooseStyle(next: TrainingStyle | null) {
-    setUserStyle(next);
+    if (lock.current || next === userStyle) return;
     if (step === "preview") void build(buildMode, next);
   }
 
   async function accept() {
-    if (!preview || busy) return;
+    if (!preview || lock.current || saved.current) return;
+    lock.current = true;
     setBusy(true);
     setMessage(null);
     try {
       await programmes.createProgramme(preview.draft, { activate: false });
-      nav.navigate("Tabs", { screen: "Programme" });
+      saved.current = true;
+      setAdded(true);
     } catch (e) {
       if (e instanceof SessionInProgress) setMessage(t("prog.openWorkout"));
       else if (e instanceof DraftInvalid) setMessage(t("ob.error"));
       else setMessage(t("prog.switch.error"));
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   }
@@ -178,52 +209,41 @@ export function SportProgramScreen() {
     }));
   }, [preview, library, lang]);
 
-  const bg = step === "preview" && theme ? theme.bg : step === "pick" ? SHELL : FLOW_BG;
-  const fg = step === "preview" && theme ? theme.text : "#F4F6F0";
+  const bg = edition ? ep.bg : step === "preview" && theme ? theme.bg : step === "pick" ? SHELL : FLOW_BG;
+  const fg = step === "preview" && theme ? theme.text : (edition ? ep.text : "#F4F6F0");
 
   return (
     <View style={{ flex: 1, backgroundColor: bg, paddingTop: insets.top }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, minHeight: 48 }}>
-        <Pressable accessibilityRole="button" onPress={back} style={{ minHeight: MIN_TOUCH, flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, minHeight: 48, flexWrap: "wrap", gap: 8 }}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={back} style={{ minHeight: MIN_TOUCH, flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Text style={{ color: fg, fontSize: 18, opacity: 0.85 }}>{lang === "ar" ? "›" : "‹"}</Text>
           <Text style={{ color: fg, fontSize: 14, fontWeight: "600", opacity: 0.85 }}>{backLabel}</Text>
         </Pressable>
-        {step === "pick" ? (
-          <View style={{ paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, backgroundColor: "rgba(183,245,27,0.14)", borderWidth: 1, borderColor: "rgba(183,245,27,0.3)" }}>
-            <Text style={{ color: "#C9FA4B", fontSize: 12, fontWeight: "700" }}>{t("sport.ui.sportsCount")}</Text>
-          </View>
-        ) : step === "days" || step === "focus" ? (
-          <View style={{ paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, backgroundColor: "#181D15" }}>
-            <Text style={{ color: "#A6B09E", fontSize: 12, fontWeight: "700" }}>{step === "days" ? "1 / 2" : "2 / 2"}</Text>
-          </View>
-        ) : step === "customize" && sportName ? (
+        {step === "customize" && sportName ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => sport && setSelected(sportDefaultSelection(sport))}
+            disabled={busy} onPress={() => { if (!lock.current && sport) setSelected(sportDefaultSelection(sport)); }}
             style={{ minHeight: MIN_TOUCH, justifyContent: "center" }}
           >
-            <Text style={{ color: "#C9FA4B", fontSize: 13, fontWeight: "700" }}>{t("sport.ui.reset", { sport: sportName })}</Text>
+            <Text style={{ color: (edition ? ep.accent : "#C9FA4B"), fontSize: 13, fontWeight: "700" }}>{t("sport.ui.reset", { sport: sportName })}</Text>
           </Pressable>
-        ) : step === "preview" && theme ? (
-          <View style={{ paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }}>
-            <Text style={{ color: theme.accentText, fontSize: 12, fontWeight: "700" }}>{t("sport.ui.liftDays", { n: preview?.liftingDays ?? liftDays })}</Text>
-          </View>
         ) : null}
       </View>
 
       <ScrollView contentContainerStyle={{ paddingBottom: 28 + insets.bottom }} keyboardShouldPersistTaps="handled">
-        {message ? <Text style={{ color: "#FCA5A5", paddingHorizontal: 18, paddingBottom: 8 }}>{message}</Text> : null}
+        {message && step !== "preview" ? <Text accessibilityLiveRegion="polite" style={{ color: (edition ? ep.danger : "#FCA5A5"), paddingHorizontal: 18, paddingBottom: 8 }}>{message}</Text> : null}
 
         {step === "pick" ? (
           <View>
             <View style={{ paddingHorizontal: 18, paddingBottom: 16 }}>
-              <Text style={{ fontFamily: lang === "ar" ? "Sport_Cairo_Bold" : "Syne_ExtraBold", fontSize: 27, color: "#F5FAEE", lineHeight: 32 }}>{t("sport.ui.pickerTitle")}</Text>
-              <Text style={{ fontSize: 13.5, color: "#A6B39F", marginTop: 8, lineHeight: 20 }}>{t("sport.ui.pickerBody")}</Text>
+              <Text style={{ fontFamily: lang === "ar" ? "Sport_Cairo_Bold" : "Syne_ExtraBold", fontSize: 27, color: (edition ? ep.text : "#F5FAEE"), lineHeight: 32 }}>{t("sport.ui.pickerTitle")}</Text>
+              <Text style={{ fontSize: 13.5, color: (edition ? ep.muted : "#A6B39F"), marginTop: 8, lineHeight: 20 }}>{t("sport.ui.pickerBody")}</Text>
             </View>
             <View style={{ paddingHorizontal: 16, gap: 12 }}>
-              {Array.from({ length: Math.ceil(SPORT_IDS.length / 2) }, (_, row) => (
+              <Text style={{ fontSize: 13, color: (edition ? ep.muted : "#A6B39F") }}>{t("sport.ui.exampleCounts")}</Text>
+              {Array.from({ length: Math.ceil(sportIds.length / columns) }, (_, row) => (
                 <View key={row} style={{ flexDirection: "row", gap: 12 }}>
-                  {SPORT_IDS.slice(row * 2, row * 2 + 2).map((id) => (
+                  {sportIds.slice(row * columns, row * columns + columns).map((id) => (
                     <SportTile
                       key={id}
                       sportId={id}
@@ -241,7 +261,7 @@ export function SportProgramScreen() {
                       }}
                     />
                   ))}
-                  {SPORT_IDS.length % 2 === 1 && row === Math.floor(SPORT_IDS.length / 2) ? <View style={{ flex: 1 }} /> : null}
+                  {columns === 2 && sportIds.length % 2 === 1 && row === Math.floor(SPORT_IDS.length / 2) ? <View style={{ flex: 1 }} /> : null}
                 </View>
               ))}
             </View>
@@ -250,86 +270,85 @@ export function SportProgramScreen() {
 
         {step === "days" && sport && theme ? (
           <View style={{ paddingHorizontal: 18, gap: 18 }}>
-            <View style={{ flexDirection: "row", gap: 6 }}>
+            <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 2, now: 1 }} style={{ flexDirection: "row", gap: 6 }}>
               <View style={{ flex: 1, height: 4, borderRadius: 99, backgroundColor: LIME }} />
-              <View style={{ flex: 1, height: 4, borderRadius: 99, backgroundColor: "#232820" }} />
+              <View style={{ flex: 1, height: 4, borderRadius: 99, backgroundColor: (edition ? ep.border : "#232820") }} />
             </View>
             <View style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }}>
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.accent }} />
               <Text style={{ color: theme.accentText, fontSize: 13, fontWeight: "700" }}>{sportName}</Text>
             </View>
-            <Text style={{ fontSize: 25, fontWeight: "700", color: "#F4F6F0", lineHeight: 32 }}>{t("sport.ui.daysTitle", { sport: sportName })}</Text>
-            <Text style={{ fontSize: 14, color: "#A6B09E", marginTop: -10 }}>{t("sport.ui.daysBody")}</Text>
+            <Text style={{ fontSize: 25, fontWeight: "700", color: (edition ? ep.text : "#F4F6F0"), lineHeight: 32 }}>{t("sport.ui.daysTitle", { sport: sportName })}</Text>
+            <Text style={{ fontSize: 14, color: (edition ? ep.muted : "#A6B09E"), marginTop: -10 }}>{t("sport.ui.daysBody")}</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
               {SPORT_DAY_CHOICES.map((n) => {
                 const on = sportDays === n;
                 return (
                   <Pressable
                     key={n}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
                     onPress={() => setSportDays(n)}
                     style={{
-                      width: "31%",
+                      width: stacked ? "48%" : "31%",
                       minHeight: 70,
                       borderRadius: 14,
-                      backgroundColor: on ? LIME : "#171B14",
+                      backgroundColor: on ? LIME : (edition ? ep.card : "#171B14"),
                       borderWidth: 1.5,
-                      borderColor: on ? LIME : "#2A3125",
+                      borderColor: on ? LIME : (edition ? ep.edge : "#2A3125"),
                       alignItems: "center",
                       justifyContent: "center",
                     }}
                   >
-                    <Text style={{ fontSize: 24, fontWeight: "700", color: on ? "#10120E" : "#F4F6F0" }}>{n}</Text>
-                    <Text style={{ fontSize: 12, fontWeight: "600", color: on ? "#10120E" : "#F4F6F0", opacity: 0.85 }}>{n === 1 ? t("sport.ui.day") : t("sport.ui.days")}</Text>
+                    <Text style={{ fontSize: 24, fontWeight: "700", color: on ? (edition ? ep.onFill : "#10120E") : (edition ? ep.text : "#F4F6F0") }}>{n}</Text>
+                    <Text style={{ fontSize: 12, fontWeight: "600", color: on ? (edition ? ep.onFill : "#10120E") : (edition ? ep.text : "#F4F6F0"), opacity: 0.85 }}>{n === 1 ? t("sport.ui.day") : t("sport.ui.days")}</Text>
                   </Pressable>
                 );
               })}
             </View>
-            <View style={{ backgroundColor: "#161A13", borderWidth: 1, borderColor: "#2C3526", borderRadius: 16, padding: 16, gap: 12 }}>
+            <View style={{ borderTopWidth: 1, borderColor: (edition ? ep.border : "#2C3526"), paddingTop: 16, gap: 12 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                 <View>
                   <Text style={{ fontSize: 11.5, fontWeight: "700", letterSpacing: 0.6, color: LIME, textTransform: "uppercase" }}>{t("sport.ui.suggested")}</Text>
-                  <Text style={{ fontSize: 22, fontWeight: "700", color: "#F4F6F0", marginTop: 2 }}>{t("sport.ui.liftPerWeek", { n: liftDays })}</Text>
+                  <Text style={{ fontSize: 22, fontWeight: "700", color: (edition ? ep.text : "#F4F6F0"), marginTop: 2 }}>{t("sport.ui.liftPerWeek", { n: liftDays })}</Text>
                 </View>
-                <View style={{ backgroundColor: "rgba(183,245,27,0.14)", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}>
-                  <Text style={{ color: "#C9FA4B", fontSize: 12, fontWeight: "700" }}>{t("sport.ui.balanced")}</Text>
-                </View>
+
               </View>
-              <View style={{ flexDirection: "row", gap: 5 }}>
+              <Text style={{ color: (edition ? ep.muted : "#A6B09E"), fontSize: 13 }}>{t("sport.ui.exampleWeek")}</Text>
+              <View style={{ flexDirection: stacked ? "column" : "row", gap: 5 }}>
                 {weeklyRhythm(sportDays, liftDays).map((slot, i) => {
                   const kind = slot.kind;
-                  const bgc = kind === "lift" ? "rgba(183,245,27,0.15)" : kind === "rest" ? "#131611" : theme.surface;
-                  const border = kind === "lift" ? "rgba(183,245,27,0.45)" : kind === "rest" ? "#242920" : theme.border;
-                  const color = kind === "lift" ? "#D4FC65" : kind === "rest" ? "#8C9685" : theme.accentText;
+                  const bgc = kind === "lift" ? (edition ? ep.tint : "rgba(183,245,27,0.15)") : kind === "rest" ? (edition ? ep.raised : "#131611") : theme.surface;
+                  const border = kind === "lift" ? (edition ? ep.edge : "rgba(183,245,27,0.45)") : kind === "rest" ? (edition ? ep.border : "#242920") : theme.border;
+                  const color = kind === "lift" ? (edition ? ep.accent : "#D4FC65") : kind === "rest" ? (edition ? ep.muted : "#8C9685") : theme.accentText;
                   const tag = kind === "sport" ? t("sport.ui.weekSport") : kind === "lift" ? t("sport.ui.weekLift") : kind === "both" ? t("sport.ui.weekBoth") : t("sport.ui.weekRest");
                   return (
-                    <View key={i} style={{ flex: 1, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 2, alignItems: "center", backgroundColor: bgc, borderWidth: 1, borderColor: border, gap: 4 }}>
+                    <View key={i} style={{ flex: stacked ? undefined : 1, flexDirection: stacked ? "row" : "column", justifyContent: "space-between", borderRadius: 8, paddingVertical: 8, paddingHorizontal: stacked ? 12 : 2, alignItems: "center", backgroundColor: bgc, borderWidth: 1, borderColor: border, gap: 4 }}>
                       <Text style={{ fontSize: 10.5, fontWeight: "700", color }}>{t(WEEKDAYS[i]!)}</Text>
                       <Text style={{ fontSize: 9, fontWeight: "600", color, opacity: 0.9 }}>{tag}</Text>
                     </View>
                   );
                 })}
               </View>
-              <Text style={{ fontSize: 13, color: "#AAB3A3", lineHeight: 19, writingDirection: copyDir }}>{t("sport.suggest.days", { sport: sportName, n: sportDays, lift: liftDays })}</Text>
+              <Text style={{ fontSize: 13, color: (edition ? ep.muted : "#AAB3A3"), lineHeight: 19, writingDirection: copyDir }}>{t("sport.suggest.days", { sport: sportName, n: sportDays, lift: liftDays })}</Text>
               {stylePlan ? (
                 <View style={{ gap: 6 }}>
                   <Text style={{ fontSize: 12, fontWeight: "700", color: LIME, writingDirection: copyDir }}>{t("sport.style.title")}</Text>
-                  <Text style={{ fontSize: 13, color: "#AAB3A3", lineHeight: 19, writingDirection: copyDir }}>{stylePlan.reason}</Text>
-                  <Text style={{ fontSize: 12.5, color: "#C9FA4B", writingDirection: copyDir }}>{t("sport.style.suggestion")}</Text>
+                  <Text style={{ fontSize: 13, color: (edition ? ep.muted : "#AAB3A3"), lineHeight: 19, writingDirection: copyDir }}>{stylePlan.reason}</Text>
+                  <Text style={{ fontSize: 12.5, color: (edition ? ep.accent : "#C9FA4B"), writingDirection: copyDir }}>{t("sport.style.suggestion")}</Text>
                 </View>
               ) : null}
-              {sportDays >= 6 ? <Text style={{ fontSize: 13, color: "#AAB3A3" }}>{t("sport.sameDay")}</Text> : null}
+              {sportDays >= 6 ? <Text style={{ fontSize: 13, color: (edition ? ep.muted : "#AAB3A3") }}>{t("sport.sameDay")}</Text> : null}
             </View>
             <Pressable accessibilityRole="button" onPress={() => setStep("focus")} style={{ minHeight: 54, borderRadius: 14, backgroundColor: LIME, alignItems: "center", justifyContent: "center" }}>
-              <Text style={{ color: "#10120E", fontSize: 16, fontWeight: "700" }}>{t("sport.ui.continue")}</Text>
+              <Text style={{ color: (edition ? ep.onFill : "#10120E"), fontSize: 16, fontWeight: "700" }}>{t("sport.ui.continue")}</Text>
             </Pressable>
           </View>
         ) : null}
 
         {step === "focus" && sport && theme && sportId ? (
           <View style={{ paddingHorizontal: 18, gap: 16 }}>
-            <View style={{ flexDirection: "row", gap: 6 }}>
+            <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 2, now: 2 }} style={{ flexDirection: "row", gap: 6 }}>
               <View style={{ flex: 1, height: 4, borderRadius: 99, backgroundColor: LIME }} />
               <View style={{ flex: 1, height: 4, borderRadius: 99, backgroundColor: LIME }} />
             </View>
@@ -337,47 +356,45 @@ export function SportProgramScreen() {
               <View style={{ position: "absolute", top: 0, end: 0, bottom: 0, start: 0, opacity: 0.25 }}>
                 <SportMotif sportId={sportId} theme={theme} compact />
               </View>
-              <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.8, color: theme.accentText, textTransform: "uppercase" }}>{t("sport.ui.focusKicker", { sport: sportName })}</Text>
               <Text style={{ fontSize: 23, fontWeight: "700", color: theme.text, marginTop: 6 }}>{t("sport.ui.focusTitle", { sport: sportName })}</Text>
             </View>
-            <Text style={{ fontSize: 14.5, color: "#C7D0C1", lineHeight: 22, backgroundColor: "#161A13", borderWidth: 1, borderColor: "#283022", borderRadius: 14, padding: 15 }}>{t("sport.ui.focusExplain", { sport: sportName })}</Text>
+            <Text style={{ fontSize: 14.5, color: (edition ? ep.text : "#C7D0C1"), lineHeight: 22, backgroundColor: (edition ? ep.card : "#161A13"), borderWidth: 1, borderColor: (edition ? ep.border : "#283022"), borderRadius: 14, padding: 15 }}>{t("sport.ui.focusExplain", { sport: sportName })}</Text>
             <View>
-              <Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: "#9EA897", textTransform: "uppercase", marginBottom: 8 }}>{t("sport.ui.primary")}</Text>
+              <Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: (edition ? ep.muted : "#9EA897"), textTransform: "uppercase", marginBottom: 8 }}>{t("sport.ui.primary")}</Text>
               <View style={{ gap: 8 }}>
-                {primaryMuscles(sport).map((m, i) => (
-                  <View key={m} style={{ minHeight: 50, backgroundColor: "#161A13", borderWidth: 1, borderColor: "#2B3426", borderRadius: 12, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#F4F6F0" }}>{muscleLabel(m, t)}</Text>
+                {primaryMuscles(sport).map((m) => (
+                  <View key={m} style={{ minHeight: 50, borderBottomWidth: 1, borderColor: (edition ? ep.border : "#2B3426"), paddingVertical: 10, flexDirection: stacked ? "column" : "row", alignItems: stacked ? "flex-start" : "center", justifyContent: "space-between", gap: 8 }}>
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: (edition ? ep.text : "#F4F6F0"), flexShrink: 1 }}>{muscleLabel(m, t)}</Text>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View style={{ width: 76, height: 7, borderRadius: 99, backgroundColor: "#262E21", overflow: "hidden" }}>
-                        <View style={{ width: `${Math.max(55, 95 - i * 8)}%`, height: "100%", backgroundColor: LIME }} />
-                      </View>
-                      <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#C9FA4B" }}>{t("sport.ui.highPriority")}</Text>
+                      <Text style={{ fontSize: 11.5, fontWeight: "700", color: (edition ? ep.accent : "#C9FA4B") }}>{t("sport.ui.highPriority")}</Text>
                     </View>
                   </View>
                 ))}
               </View>
             </View>
             <View>
-              <Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: "#9EA897", textTransform: "uppercase", marginBottom: 8 }}>{t("sport.ui.supporting")}</Text>
+              <Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: (edition ? ep.muted : "#9EA897"), textTransform: "uppercase", marginBottom: 8 }}>{t("sport.ui.supporting")}</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {supportingMuscles(sport).map((m) => (
-                  <Text key={m} style={{ paddingHorizontal: 13, paddingVertical: 8, borderRadius: 999, backgroundColor: "#171B14", borderWidth: 1, borderColor: "#2C3427", fontSize: 13, fontWeight: "600", color: "#C7D0C1" }}>{muscleLabel(m, t)}</Text>
+                  <Text key={m} style={{ paddingHorizontal: 13, paddingVertical: 8, borderRadius: 999, backgroundColor: (edition ? ep.card : "#171B14"), borderWidth: 1, borderColor: (edition ? ep.edge : "#2C3427"), fontSize: 13, fontWeight: "600", color: (edition ? ep.text : "#C7D0C1") }}>{muscleLabel(m, t)}</Text>
                 ))}
               </View>
             </View>
-            <Text style={{ fontSize: 12.5, color: "#A6B09E", padding: 12, borderRadius: 10, backgroundColor: "rgba(183,245,27,0.06)", borderWidth: 1, borderColor: "rgba(183,245,27,0.2)" }}>{t("sport.ui.warmupCue")}</Text>
+            <Text style={{ fontSize: 12.5, color: (edition ? ep.muted : "#A6B09E"), padding: 12, borderRadius: 10, backgroundColor: (edition ? ep.tint : "rgba(183,245,27,0.06)"), borderWidth: 1, borderColor: (edition ? ep.border : "rgba(183,245,27,0.2)") }}>{t("sport.ui.warmupCue")}</Text>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void build("sport")} style={{ minHeight: 54, borderRadius: 14, backgroundColor: LIME, alignItems: "center", justifyContent: "center" }}>
-              <Text style={{ color: "#10120E", fontSize: 16, fontWeight: "700" }}>{t("sport.ui.useFocus", { sport: sportName })}</Text>
+              <Text style={{ color: (edition ? ep.onFill : "#10120E"), fontSize: 16, fontWeight: "700", textAlign: "center" }}>{busy ? t("common.loading") : t("sport.ui.useFocus", { sport: sportName })}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              disabled={busy}
               onPress={() => {
+                if (lock.current) return;
                 setSelected(sportDefaultSelection(sport));
                 setStep("customize");
               }}
-              style={{ minHeight: 52, borderRadius: 14, borderWidth: 1.5, borderColor: "#394433", alignItems: "center", justifyContent: "center" }}
+              style={{ minHeight: 52, borderRadius: 14, borderWidth: 1.5, borderColor: (edition ? ep.edge : "#394433"), alignItems: "center", justifyContent: "center" }}
             >
-              <Text style={{ color: "#E8EFE3", fontSize: 15, fontWeight: "700" }}>{t("sport.ui.customize")}</Text>
+              <Text style={{ color: (edition ? ep.text : "#E8EFE3"), fontSize: 15, fontWeight: "700" }}>{t("sport.ui.customize")}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -385,12 +402,12 @@ export function SportProgramScreen() {
         {step === "customize" && sport ? (
           <View style={{ paddingHorizontal: 18, gap: 16 }}>
             <View>
-              <Text style={{ fontSize: 24, fontWeight: "700", color: "#F4F6F0" }}>{t("sport.ui.customTitle")}</Text>
-              <Text style={{ fontSize: 13.5, color: "#A6B09E", marginTop: 4 }}>{t("sport.ui.customBody")}</Text>
+              <Text style={{ fontSize: 24, fontWeight: "700", color: (edition ? ep.text : "#F4F6F0") }}>{t("sport.ui.customTitle")}</Text>
+              <Text style={{ fontSize: 13.5, color: (edition ? ep.muted : "#A6B09E"), marginTop: 4 }}>{t("sport.ui.customBody")}</Text>
             </View>
             {CUSTOM_MUSCLE_GROUPS.filter((g) => g.muscles.length > 0).map((g) => (
               <View key={g.id}>
-                <Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: "#9EA897", textTransform: "uppercase", marginBottom: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: "700", letterSpacing: 0.6, color: (edition ? ep.muted : "#9EA897"), textTransform: "uppercase", marginBottom: 8 }}>
                   {g.id === "lower" ? t("sport.ui.lower") : t("sport.ui.upper")}
                 </Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 9 }}>
@@ -399,29 +416,30 @@ export function SportProgramScreen() {
                     return (
                       <Pressable
                         key={m}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: on }}
-                        onPress={() => setSelected((cur) => (cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m]))}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on, disabled: busy }}
+                        disabled={busy}
+                        onPress={() => { if (!lock.current) setSelected((cur) => (cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m])); }}
                         style={{
-                          width: "48%",
+                          width: "100%",
                           minHeight: 54,
-                          borderRadius: 13,
+                          borderRadius: 8,
                           paddingHorizontal: 12,
                           paddingVertical: 10,
-                          backgroundColor: on ? "rgba(183,245,27,0.12)" : "#161A13",
+                          backgroundColor: on ? (edition ? ep.tint : "rgba(183,245,27,0.12)") : (edition ? ep.card : "#161A13"),
                           borderWidth: 1.5,
-                          borderColor: on ? LIME : "#2A3224",
+                          borderColor: on ? LIME : (edition ? ep.edge : "#2A3224"),
                           flexDirection: "row",
                           alignItems: "center",
                           justifyContent: "space-between",
                         }}
                       >
-                        <View>
-                          <Text style={{ fontSize: 14, fontWeight: "700", color: "#F4F6F0" }}>{muscleLabel(m, t)}</Text>
-                          {isSportPick(sport, m) ? <Text style={{ fontSize: 10, fontWeight: "700", color: "#9EC2AC" }}>{t("sport.ui.sportPick")}</Text> : null}
+                        <View style={{ flex: 1, paddingEnd: 8 }}>
+                          <Text style={{ fontSize: 14, fontWeight: "700", color: (edition ? ep.text : "#F4F6F0") }}>{muscleLabel(m, t)}</Text>
+                          {isSportPick(sport, m) ? <Text style={{ fontSize: 10, fontWeight: "700", color: (edition ? ep.muted : "#9EC2AC") }}>{t("sport.ui.sportPick")}</Text> : null}
                         </View>
-                        <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: on ? LIME : "#485440", backgroundColor: on ? LIME : "transparent", alignItems: "center", justifyContent: "center" }}>
-                          {on ? <Text style={{ color: "#10120E", fontWeight: "800" }}>✓</Text> : null}
+                        <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: on ? LIME : (edition ? ep.edge : "#485440"), backgroundColor: on ? LIME : "transparent", alignItems: "center", justifyContent: "center" }}>
+                          {on ? <Text style={{ color: (edition ? ep.onFill : "#10120E"), fontWeight: "800" }}>✓</Text> : null}
                         </View>
                       </Pressable>
                     );
@@ -429,12 +447,12 @@ export function SportProgramScreen() {
                 </View>
               </View>
             ))}
-            <View style={{ borderTopWidth: 1, borderColor: "#252C20", paddingTop: 12, gap: 8 }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={{ fontSize: 13, color: "#AAB3A3", fontWeight: "600" }}>{t("sport.ui.selected")}</Text>
-                <Text style={{ fontSize: 13, color: "#C9FA4B", fontWeight: "600" }}>{t("sport.ui.selectedCount", { n: selected.length, lift: liftDays })}</Text>
+            <View style={{ borderTopWidth: 1, borderColor: (edition ? ep.border : "#252C20"), paddingTop: 12, gap: 8 }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <Text style={{ fontSize: 13, color: (edition ? ep.muted : "#AAB3A3"), fontWeight: "600" }}>{t("sport.ui.selected")}</Text>
+                <Text style={{ fontSize: 13, color: (edition ? ep.accent : "#C9FA4B"), fontWeight: "600" }}>{t("sport.ui.selectedCount", { n: selected.length, lift: liftDays })}</Text>
               </View>
-              <Text style={{ fontSize: 12.5, color: "#A6B09E" }}>{t("sport.focus.customNote", { sport: sportName, n: sportDays })}</Text>
+              <Text style={{ fontSize: 12.5, color: (edition ? ep.muted : "#A6B09E") }}>{t("sport.focus.customNote", { sport: sportName, n: sportDays })}</Text>
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
@@ -447,7 +465,7 @@ export function SportProgramScreen() {
                 }}
                 style={{ minHeight: 54, borderRadius: 14, backgroundColor: LIME, alignItems: "center", justifyContent: "center" }}
               >
-                <Text style={{ color: "#10120E", fontSize: 16, fontWeight: "700" }}>{t("sport.ui.buildCustom")}</Text>
+                <Text style={{ color: (edition ? ep.onFill : "#10120E"), fontSize: 16, fontWeight: "700" }}>{t(busy ? "common.loading" : "sport.ui.buildCustom")}</Text>
               </Pressable>
             </View>
           </View>
@@ -465,12 +483,14 @@ export function SportProgramScreen() {
               meta={
                 <SportMeta
                   sportId={sportId}
-                  summary={t("sport.ui.summary", { sport: preview.sportDays, lift: preview.liftingDays })}
-                  focusLabel={t("sport.ui.researchFocus")}
+                  summary={t(preview.muscleFocus === "custom" ? "sport.ui.customSummary" : "sport.ui.summary", { sport: preview.sportDays, lift: preview.liftingDays })}
+                  focusLabel={t(preview.muscleFocus === "custom" ? "sport.ui.selected" : "sport.ui.researchFocus")}
                   customizeLabel={t("sport.ui.customizeLink")}
                   muscles={(preview.muscleFocus === "custom" ? selected : preview.focus.focusMuscles).map((m) => muscleLabel(m as SportFocusMuscle, t))}
                   warmup={t("sport.ui.warmupLine")}
+                  disabled={busy}
                   onCustomize={() => {
+                    if (lock.current) return;
                     setSelected(preview.muscleFocus === "custom" ? selected : sportDefaultSelection(SPORTS[sportId]));
                     setStep("customize");
                   }}
@@ -484,10 +504,9 @@ export function SportProgramScreen() {
                 <Text style={{ fontSize: 12.5, fontWeight: "700", color: theme.accentText, writingDirection: copyDir }}>{t("sport.style.suggestion")}</Text>
                 {preview.volumeNote ? <Text style={{ fontSize: 12.5, color: theme.muted, lineHeight: 18, writingDirection: copyDir }}>{preview.volumeNote}</Text> : null}
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  {preview.liftersChoice || preview.userStyle ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: preview.userStyle == null }}
+                  <Pressable
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: preview.userStyle == null }}
                       disabled={busy}
                       onPress={() => chooseStyle(null)}
                       style={{
@@ -500,12 +519,11 @@ export function SportProgramScreen() {
                         justifyContent: "center",
                       }}
                     >
-                      <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700", writingDirection: copyDir }}>{t("sport.style.keepChoice")}</Text>
+                      <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700", writingDirection: copyDir }}>{preview.userStyle == null ? "✓ " : ""}{t(preview.liftersChoice ? "sport.style.keepChoice" : "sport.style.automatic")}</Text>
                     </Pressable>
-                  ) : null}
                   <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: (preview.userStyle ?? preview.trainingStyle) === "intensity" }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: preview.userStyle === "intensity" }}
                     disabled={busy}
                     onPress={() => chooseStyle("intensity")}
                     style={{
@@ -513,16 +531,16 @@ export function SportProgramScreen() {
                       paddingHorizontal: 12,
                       borderRadius: 10,
                       borderWidth: 1.5,
-                      borderColor: (preview.userStyle ?? preview.trainingStyle) === "intensity" ? theme.accent : theme.border,
-                      backgroundColor: (preview.userStyle ?? preview.trainingStyle) === "intensity" ? theme.surfaceAlt : "transparent",
+                      borderColor: preview.userStyle === "intensity" ? theme.accent : theme.border,
+                      backgroundColor: preview.userStyle === "intensity" ? theme.surfaceAlt : "transparent",
                       justifyContent: "center",
                     }}
                   >
-                    <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700", writingDirection: copyDir }}>{t("sport.style.useIntensity")}</Text>
+                    <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700", writingDirection: copyDir }}>{preview.userStyle === "intensity" ? "✓ " : ""}{t("sport.style.useIntensity")}</Text>
                   </Pressable>
                   <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: preview.userStyle === "volume" }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: preview.userStyle === "volume" }}
                     disabled={busy}
                     onPress={() => chooseStyle("volume")}
                     style={{
@@ -535,13 +553,15 @@ export function SportProgramScreen() {
                       justifyContent: "center",
                     }}
                   >
-                    <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700", writingDirection: copyDir }}>{t("sport.style.useVolume")}</Text>
+                    <Text style={{ color: theme.text, fontSize: 13, fontWeight: "700", writingDirection: copyDir }}>{preview.userStyle === "volume" ? "✓ " : ""}{t("sport.style.useVolume")}</Text>
                   </Pressable>
                 </View>
               </View>
               <Text style={{ color: theme.muted, fontSize: 12.5, writingDirection: copyDir }}>{preview.acceptNote}</Text>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={() => void accept()} style={{ minHeight: 54, borderRadius: 13, backgroundColor: theme.ctaBg, alignItems: "center", justifyContent: "center" }}>
-                <Text style={{ color: theme.ctaText, fontSize: 16, fontWeight: "700" }}>{t("sport.ui.add")}</Text>
+              {message ? <Text accessibilityLiveRegion="polite" style={{ color: (edition ? ep.danger : "#FCA5A5") }}>{message}</Text> : null}
+              {added ? <Text accessibilityLiveRegion="polite" style={{ color: theme.accentText }}>{t("sport.ui.added")}</Text> : null}
+              <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || added, busy }} disabled={busy || added} onPress={() => void accept()} style={{ minHeight: 54, borderRadius: 13, backgroundColor: theme.ctaBg, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ color: theme.ctaText, fontSize: 16, fontWeight: "700", textAlign: "center", flexShrink: 1 }}>{t(added ? "common.saved" : busy ? "common.loading" : "sport.ui.add")}</Text>
               </Pressable>
             </View>
           </View>

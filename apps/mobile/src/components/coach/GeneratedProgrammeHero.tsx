@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n";
 import { exerciseLabels, isolateLtr } from "../../i18n/format";
 import type { GeneratedProgramme } from "../../logic/programGenerator";
 import { space, type as ty, usePalette } from "../../theme";
-import { AppText, BigButton, Card } from "../../ui";
+import { AppText, BigButton } from "../../ui";
 
 interface GeneratedProgrammeHeroProps {
   preview: GeneratedProgramme;
@@ -14,6 +14,8 @@ interface GeneratedProgrammeHeroProps {
   busy: boolean;
   onSave: () => Promise<void> | void;
   saveLabel?: string;
+  /** Screen-level sticky action may own activation instead. */
+  showAction?: boolean;
 }
 
 export function GeneratedProgrammeHero({
@@ -23,10 +25,12 @@ export function GeneratedProgrammeHero({
   busy,
   onSave,
   saveLabel,
+  showAction = true,
 }: GeneratedProgrammeHeroProps) {
   const { t, lang } = useI18n();
   const p = usePalette();
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const { fontScale, width } = useWindowDimensions();
+  const stacked = fontScale > 1.3 || width < 340;
 
   const totalExercises = preview.draft.days.reduce((acc, d) => acc + d.exercises.length, 0);
   const totalWeeklySets = preview.draft.days.reduce(
@@ -36,10 +40,9 @@ export function GeneratedProgrammeHero({
 
   return (
     <View style={styles.container}>
-      {/* Blueprint Hero Card */}
-      <Card style={styles.heroCard}>
+      <View style={styles.heroCard}>
         <View style={styles.topRow}>
-          <AppText style={[styles.kicker, { color: p.muted }]} accessibilityRole="header">
+          <AppText style={[styles.kicker, { color: p.muted }]}>
             {t("coach.blueprint.title")}
           </AppText>
         </View>
@@ -49,17 +52,17 @@ export function GeneratedProgrammeHero({
         </AppText>
 
         <View style={styles.statsRow}>
-          <View style={[styles.statBadge, { backgroundColor: p.card, borderColor: p.border }]}>
+          <View style={[styles.statBadge, { borderColor: p.border }]}>
             <AppText style={[styles.statText, { color: p.text }]}>
               {isolateLtr(String(preview.draft.days.length))} {t("coach.days")}
             </AppText>
           </View>
-          <View style={[styles.statBadge, { backgroundColor: p.card, borderColor: p.border }]}>
+          <View style={[styles.statBadge, { borderColor: p.border }]}>
             <AppText style={[styles.statText, { color: p.text }]}>
               {t("coach.preview.movements", { n: totalExercises })}
             </AppText>
           </View>
-          <View style={[styles.statBadge, { backgroundColor: p.card, borderColor: p.border }]}>
+          <View style={[styles.statBadge, { borderColor: p.border }]}>
             <AppText style={[styles.statText, { color: p.text }]}>
               {t("coach.preview.weeklySets", { n: totalWeeklySets })}
             </AppText>
@@ -75,7 +78,7 @@ export function GeneratedProgrammeHero({
                 key={i}
                 style={[
                   styles.dayCard,
-                  { backgroundColor: p.card, borderColor: p.border },
+                  { borderColor: p.border },
                 ]}
               >
                 <View style={styles.dayHeader}>
@@ -89,7 +92,7 @@ export function GeneratedProgrammeHero({
                     const ex = library.find((l) => l.id === e.exerciseId || l.seedKey === e.exerciseId);
                     const name = ex ? exerciseLabels(ex, lang).primary : e.exerciseId;
                     return (
-                      <View key={`${e.exerciseId}-${idx}`} style={[styles.dayExerciseRow, stacked && { flexDirection: "column", alignItems: "stretch" }]}>
+                      <View key={`${e.exerciseId}-${idx}`} style={[styles.dayExerciseRow, { borderColor: p.border }, stacked && { flexDirection: "column", alignItems: "stretch" }]}>
                         <AppText style={[styles.dayExerciseName, { color: p.text }, stacked && { flex: 0 }]}>
                           {isolateLtr(String(idx + 1))}. {name}
                         </AppText>
@@ -130,13 +133,13 @@ export function GeneratedProgrammeHero({
         ) : null}
 
         {/* Save CTA */}
-        <BigButton
+        {showAction ? <BigButton
           hero
           label={busy ? t("coach.creating") : saveLabel ?? t("coach.blueprint.launch")}
-          disabled={busy}
+          loading={busy}
           onPress={onSave}
-        />
-      </Card>
+        /> : null}
+      </View>
     </View>
   );
 }
@@ -146,8 +149,6 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   heroCard: {
-    padding: space.lg,
-    borderRadius: 16,
     gap: space.md,
   },
   topRow: {
@@ -155,15 +156,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   kicker: {
-    fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
+    fontSize: ty.caption,
+    fontWeight: "600",
   },
   title: {
-    fontSize: 20,
-    fontWeight: "800",
-    lineHeight: 28,
+    fontSize: ty.title,
+    fontWeight: "600",
   },
   statsRow: {
     flexDirection: "row",
@@ -171,23 +169,22 @@ const styles = StyleSheet.create({
     gap: space.xs,
   },
   statBadge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
+    flexGrow: 1,
+    paddingVertical: space.sm,
+    borderBottomWidth: 1,
   },
   statText: {
-    fontSize: 13,
-    fontWeight: "700",
+    fontSize: ty.label,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   daysList: {
     gap: space.xs,
     marginTop: space.xs,
   },
   dayCard: {
-    padding: space.md,
-    borderRadius: 12,
-    borderWidth: 1,
+    paddingVertical: space.md,
+    borderTopWidth: 1,
   },
   dayHeader: {
     flexDirection: "row",
@@ -197,8 +194,9 @@ const styles = StyleSheet.create({
     gap: space.xs,
   },
   dayName: {
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: ty.section,
+    fontWeight: "600",
+    flexShrink: 1,
   },
   dayMeta: {
     fontSize: 13,
@@ -211,16 +209,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 2,
+    paddingVertical: space.sm,
+    borderBottomWidth: 1,
     gap: space.sm,
   },
   dayExerciseName: {
-    fontSize: 13,
+    fontSize: ty.body,
     fontWeight: "500",
     flex: 1,
   },
   dayExerciseSets: {
-    fontSize: 13,
+    fontSize: ty.label,
     fontVariant: ["tabular-nums"],
   },
   droppedSection: {
@@ -236,6 +235,5 @@ const styles = StyleSheet.create({
   },
   droppedText: {
     fontSize: 13,
-    lineHeight: 18,
   },
 });

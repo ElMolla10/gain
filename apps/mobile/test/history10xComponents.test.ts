@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("react", async (orig) => (await import("./achievementRender")).mockReactHooks(await orig()));
 vi.mock("react-native", () => ({
   View: "View",
+  Image: "Image",
   Pressable: "Pressable",
   ScrollView: "ScrollView",
 }));
@@ -52,6 +54,7 @@ vi.mock("../src/components/Icon", () => ({
   Icon: (props: any) => React.createElement("Icon", props),
 }));
 
+import { setPrivateEdition } from "../src/edition/edition";
 import { ProgressRhythmSleeve, rhythmDayKey, type RhythmSession } from "../src/components/ProgressRhythmSleeve";
 import { ar, en } from "../src/i18n/strings";
 
@@ -74,10 +77,10 @@ describe("Page 3 History 10x Components", () => {
     });
 
     it("the footnote is only the 28-day count, singular or plural, with no adaptation line", () => {
-      expect(en["history.rhythm.subtext.one"]).toBe("{count} session in last 28 days");
-      expect(en["history.rhythm.subtext.few"]).toBe("{count} sessions in last 28 days");
-      expect(ar["history.rhythm.subtext.one"]).toBe("{count} تمرينة في آخر 28 يوم");
-      expect(ar["history.rhythm.subtext.few"]).toBe("{count} تمرينات في آخر 28 يوم");
+      expect(en["history.rhythm.subtext.one"]).toBe("{count} training day in the last 28 days");
+      expect(en["history.rhythm.subtext.few"]).toBe("{count} training days in the last 28 days");
+      expect(ar["history.rhythm.subtext.one"]).toBe("{count} يوم تمرين في آخر 28 يوم");
+      expect(ar["history.rhythm.subtext.few"]).toBe("{count} أيام تمرين في آخر 28 يوم");
       expect("history.rhythm.subtext" in en).toBe(false);
       expect(en["history.rhythm.subtext.one"]).not.toMatch(/adaptation|Rest fuels/i);
       expect(ar["history.rhythm.subtext.one"]).not.toContain("الراحة أساس");
@@ -111,6 +114,32 @@ describe("Page 3 History 10x Components", () => {
       expect(str).toContain('"backgroundColor":"text"'); // Regular workout has text
     });
 
+    it("private edition renders one circle per day and distinct workout/PR symbols with the same cadence", () => {
+      setPrivateEdition({ displayName: "Sample", welcome: "Welcome" });
+      try {
+        const tree = ProgressRhythmSleeve({ sessions: [{ finishedAt: fixedNow, pr: true }, { finishedAt: fixedNow - 86400000 }], now: fixedNow });
+        const str = JSON.stringify(tree);
+        expect(str.match(/"aspectRatio":1/g)).toHaveLength(28);
+        expect(str).toContain('"name":"sunflower"');
+        expect(str).toContain('"name":"check"');
+        expect(str).toContain("history.rhythm.a11y workouts=2");
+      } finally { setPrivateEdition(null); }
+    });
+
+    it("counts training days rather than double-counting workouts on one day", () => {
+      const sessions = [{ finishedAt: fixedNow - 1000 }, { finishedAt: fixedNow - 2000, pr: true }];
+      const str = JSON.stringify(ProgressRhythmSleeve({ sessions, now: fixedNow }));
+      expect(str).toContain("history.rhythm.a11y workouts=1");
+      expect(str).toContain("history.rhythm.subtext.one");
+    });
+
+    it("discloses an incomplete rolling window only when history is truncated within it", () => {
+      const recent = [{ finishedAt: fixedNow - 3 * 86_400_000 }];
+      expect(JSON.stringify(ProgressRhythmSleeve({ sessions: recent, now: fixedNow, partialHistory: true }))).toContain("history.rhythm.sample");
+      expect(JSON.stringify(ProgressRhythmSleeve({ sessions: recent, now: fixedNow }))).not.toContain("history.rhythm.sample");
+      expect(JSON.stringify(ProgressRhythmSleeve({ sessions: [...recent, { finishedAt: fixedNow - 30 * 86_400_000 }], now: fixedNow, partialHistory: true }))).not.toContain("history.rhythm.sample");
+    });
+
     it("uses the singular footnote for one session in the window", () => {
       const tree = ProgressRhythmSleeve({ sessions: [{ finishedAt: fixedNow - 86_400_000 }], now: fixedNow });
       const str = JSON.stringify(tree);
@@ -131,11 +160,12 @@ describe("Page 3 History 10x Components", () => {
       expect(f).not.toContain('navigate("Ledger"');
     });
 
-    it("renders StatTileRow with lifetime engine metrics", () => {
-      expect(f).toContain("<StatTileRow");
+    it("renders a flat scorecard with truthful scope and PR workout labels", () => {
+      expect(f).toContain("<StatTileRow flat");
       expect(f).toContain('label: t("history.lifetime.sessions")');
-      expect(f).toContain('label: t("history.lifetime.sets")');
-      expect(f).toContain('label: t("history.lifetime.prs")');
+      expect(f).toContain('partialHistory ? t("history.recent.sets", historyScope) : t("history.lifetime.sets")');
+      expect(f).toContain('partialHistory ? t("history.recent.prs", historyScope) : t("history.lifetime.prs")');
+      expect(en["history.lifetime.prs"]).toBe("PR workouts");
     });
   });
 });

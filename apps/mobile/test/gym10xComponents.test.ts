@@ -7,6 +7,7 @@ vi.mock("react", async (orig) => (await import("./achievementRender")).mockReact
 
 vi.mock("react-native", () => ({
   View: "View",
+  useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   Alert: { alert: vi.fn() },
@@ -58,6 +59,8 @@ vi.mock("../src/theme", () => ({
 
 vi.mock("../src/ui", () => ({
   AppText: (props: any) => React.createElement("AppText", props, props.children),
+  Chip: (props: any) => React.createElement("Chip", props),
+  Notice: (props: any) => React.createElement("Notice", props, props.children),
   Card: (props: any) => React.createElement("Card", props, props.children),
   BigButton: (props: any) => React.createElement("BigButton", props),
   Field: (props: any) => React.createElement("Field", props),
@@ -117,7 +120,7 @@ describe("Page 4 Gyms & Equipment 10x Components", () => {
   describe("GymsScreen Layout Structure", () => {
     const f = readFileSync(join(__dirname, "..", "src", "screens", "GymsScreen.tsx"), "utf8");
 
-    it("renders Active Sanctuary badge and forged session counter", () => {
+    it("renders an active gym status and workout count", () => {
       expect(f).toContain('t("gyms.activeSanctuary")');
       expect(f).toContain('t("gyms.forgedSessions"');
       expect(f).toContain("RackGlyph");

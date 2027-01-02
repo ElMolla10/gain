@@ -153,8 +153,8 @@ describe("email sign-in switch (GAIN_EMAIL_SIGNIN)", () => {
   it("both email cards (idle and signed-in) are behind the flag, and the linked address still shows if one exists", () => {
     const f = rd("screens/SyncScreen.tsx");
     expect(f).toContain('import { buildFlags } from "../buildConfig"');
-    expect(f).toMatch(/\{buildFlags\.emailSignIn \? \(\s*<Card>\s*<AppText[^>]*>\{t\("sync\.email\.title"\)\}/);
-    expect(f).toMatch(/\{buildFlags\.emailSignIn \|\| info\?\.email \? \(\s*<Card>\s*\{info\?\.email \?/);
+    expect(f).toMatch(/\{buildFlags\.emailSignIn \? \(\s*<View[^>]*>\s*<AppText[^>]*>\{t\("sync\.email\.title"\)\}/);
+    expect(f).toMatch(/\{buildFlags\.emailSignIn \|\| info\?\.email \? \(\s*<View[^>]*>\s*\{info\?\.email \?/);
     // Nothing outside those two gated cards renders the email form or calls the email endpoints.
     expect(f.match(/t\("sync\.email\.send"\)/g)).toHaveLength(2);
     expect(f.match(/onPress=\{sendEmailCode\}/g)).toHaveLength(2);

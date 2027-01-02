@@ -28,27 +28,27 @@ export function RepMaxTable({ rows }: { rows: RepMaxRow[] }) {
         </View>
         <AppText style={{ color: p.muted }}>{t("trend.repmax.from", { set: `${load(best.load)} × ${isolateLtr(String(best.reps))}` })}</AppText>
       </View>
-      <View style={{ borderRadius: radius.card, borderWidth: 1, borderColor: p.border, backgroundColor: p.card, overflow: "hidden" }}>
+      <View style={{ borderTopWidth: 1, borderColor: p.border }}>
         {rows.map((r, i) => (
           <View
             key={r.reps}
             accessible
             accessibilityLabel={`${repsLabel(r.reps, lang, t)}, ${load(r.load)}, ${t("trend.repmax.approx", { load: whole(r.e1rm) })}${r.best ? `, ${t("trend.repmax.bestChip")}` : ""}`}
-            style={{ paddingHorizontal: space.md, paddingVertical: space.md, gap: space.sm, backgroundColor: r.best ? p.tint : "transparent", borderTopWidth: i === 0 ? 0 : 1, borderColor: p.border }}
+            style={{ paddingHorizontal: space.sm, paddingVertical: space.md, gap: space.sm, backgroundColor: r.best ? p.tint : "transparent", borderTopWidth: i === 0 ? 0 : 1, borderColor: p.border }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-              <AppText numberOfLines={1} style={{ minWidth: 68, color: p.muted }}>{repsLabel(r.reps, lang, t)}</AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm }}>
+              <AppText style={{ minWidth: 68, color: p.muted }}>{repsLabel(r.reps, lang, t)}</AppText>
               <AppText style={{ fontWeight: "700", fontVariant: ["tabular-nums"] }}>{load(r.load)}</AppText>
               {r.best ? (
-                <View style={{ paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: p.fill }}>
-                  <AppText style={{ fontSize: ty.caption, fontWeight: "700", color: p.onFill }}>{t("trend.repmax.bestChip")}</AppText>
+                <View style={{ paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: p.tint, borderWidth: 1, borderColor: p.accent }}>
+                  <AppText style={{ fontSize: ty.caption, fontWeight: "700", color: p.accent }}>{t("trend.repmax.bestChip")}</AppText>
                 </View>
               ) : null}
               <View style={{ flex: 1 }} />
-              <AppText numberOfLines={1} style={{ flexShrink: 1, fontSize: ty.label, color: p.muted, fontVariant: ["tabular-nums"] }}>{t("trend.repmax.approx", { load: whole(r.e1rm) })}</AppText>
+              <AppText style={{ flexShrink: 1, fontSize: ty.label, color: p.muted, fontVariant: ["tabular-nums"] }}>{t("trend.repmax.approx", { load: whole(r.e1rm) })}</AppText>
             </View>
             <View style={{ height: 4, borderRadius: 2, backgroundColor: p.raised, overflow: "hidden" }}>
-              <View style={{ height: 4, width: `${Math.round(Math.max(0.05, r.share) * 100)}%`, borderRadius: 2, backgroundColor: p.accent, opacity: r.best ? 1 : 0.45 }} />
+              <View style={{ height: 4, width: `${Math.round(Math.max(0, r.share) * 100)}%`, borderRadius: 2, backgroundColor: p.accent, opacity: r.best ? 1 : 0.45 }} />
             </View>
           </View>
         ))}

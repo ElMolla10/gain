@@ -1,3 +1,4 @@
+import { enCareer, arCareer } from "./strings.career";
 import { enEquipment, arEquipment } from "./strings.equipment";
 import { enCollection, arCollection } from "./strings.collection";
 import { enProgress, arProgress } from "./strings.progress";
@@ -35,7 +36,32 @@ import { arGym, enGym } from "./strings.gym";
 import { arCoach, enCoach } from "./strings.coach";
 import { arSport, enSport } from "./strings.sport";
 
+import { enFavorites, arFavorites } from "./strings.favorites";
+
 export const en = {
+  ...enCareer,
+  "edition.name.title": "What's your name?",
+  "edition.name.arabic": "اكتبي اسمك الأول بالعربي",
+  "edition.name.help": "Please enter your first name in Arabic.",
+  "edition.name.field": "الاسم الأول",
+  "edition.name.placeholder": "اكتبي اسمك هنا",
+  "edition.name.error": "Use Arabic letters only.",
+  "edition.name.submit": "Continue",
+  "edition.name.skip": "Continue without a name",
+  "edition.name.storage": "Could not save your choice on this phone. Try again, or continue without a name.",
+  "edition.name.privacy": "Your choice stays on this phone. No name is sent to a server.",
+  "edition.label": "{name} Edition",
+  "edition.begin": "Let's begin",
+  "edition.today": "Welcome, {name}",
+  "edition.finished": "You showed up, {name}.",
+  "edition.appearance": "Edition",
+  "edition.standard": "Standard GAIN",
+  "edition.appearance.error": "Could not change the edition. Try again.",
+  "edition.pin.title": "Enter edition passcode",
+  "edition.pin.error": "Incorrect passcode. Try again.",
+  "edition.pin.confirm": "Switch edition",
+  "edition.growth": "Every little step counts.",
+
   "app.name": "GAIN",
   "tab.today": "Today",
   "tab.settings": "Settings",
@@ -210,6 +236,7 @@ export const en = {
   "why.rejection": "{kind}: declined {count} times ({blocked})",
   "why.blocked": "will not be proposed",
   "why.notBlocked": "still allowed",
+  "why.readFailed": "Could not load the decision explanation.",
   "why.missing": "No logged inputs were found for this target.",
   "why.oldFormat": "The stored inputs are in a format this version cannot show in full. The sentence and rule version above are what was stored.",
   ...enCommon,
@@ -245,6 +272,7 @@ export const en = {
   ...enGym,
   ...enCoach,
   ...enSport,
+  ...enFavorites,
   ...enCollection,
   ...enEquipment,
 } as const;
@@ -252,6 +280,29 @@ export const en = {
 export type StringKey = keyof typeof en;
 
 export const ar: Record<StringKey, string> = {
+  ...arCareer,
+  "edition.name.title": "ما اسمك؟",
+  "edition.name.arabic": "اكتبي اسمك الأول بالعربي",
+  "edition.name.help": "الاسم الأول بحروف عربية فقط",
+  "edition.name.field": "الاسم الأول",
+  "edition.name.placeholder": "اكتبي اسمك هنا",
+  "edition.name.error": "اكتبي اسمك بحروف عربية فقط",
+  "edition.name.submit": "متابعة",
+  "edition.name.skip": "متابعة بدون اسم",
+  "edition.name.storage": "تعذّر حفظ اختيارك على هذا الجهاز. حاولي مرة أخرى أو تابعي بدون اسم.",
+  "edition.name.privacy": "اختيارك يظل على هذا الجهاز، ولا يُرسل الاسم إلى أي خادم.",
+  "edition.label": "نسخة {name}",
+  "edition.begin": "هيا نبدأ",
+  "edition.today": "أهلاً، {name}",
+  "edition.finished": "أحسنتِ، {name}",
+  "edition.appearance": "النسخة",
+  "edition.standard": "GAIN العادي",
+  "edition.appearance.error": "تعذّر تغيير النسخة. حاولي مرة أخرى.",
+  "edition.pin.title": "أدخلي رمز تبديل النسخة",
+  "edition.pin.error": "الرمز غير صحيح، حاولي مرة أخرى.",
+  "edition.pin.confirm": "تبديل النسخة",
+  "edition.growth": "كل خطوة صغيرة لها قيمة.",
+
   "app.name": "GAIN",
   "tab.today": "النهارده",
   "tab.settings": "الإعدادات",
@@ -426,6 +477,7 @@ export const ar: Record<StringKey, string> = {
   "why.rejection": "{kind}: اترفضت {count} مرات ({blocked})",
   "why.blocked": "مش هتتقترح تاني",
   "why.notBlocked": "لسه مسموحة",
+  "why.readFailed": "معرفناش نحمّل شرح القرار.",
   "why.missing": "مفيش أرقام مسجلة للهدف ده.",
   "why.oldFormat": "الأرقام المخزنة بصيغة النسخة دي مش قادرة تعرضها كاملة. الجملة ونسخة القاعدة فوق هما اللي اتخزنوا.",
   ...arCommon,
@@ -461,6 +513,7 @@ export const ar: Record<StringKey, string> = {
   ...arGym,
   ...arCoach,
   ...arSport,
+  ...arFavorites,
   ...arCollection,
   ...arEquipment,
 };

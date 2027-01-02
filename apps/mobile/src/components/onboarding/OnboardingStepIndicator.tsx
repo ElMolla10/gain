@@ -1,88 +1,29 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { useI18n } from "../../i18n";
-import { isolateLtr } from "../../i18n/format";
 import { space, usePalette } from "../../theme";
 import { AppText } from "../../ui";
+import type { progressColors } from "../../logic/stateColors";
 
-interface OnboardingStepIndicatorProps {
+/** One truthful, accessible step indicator. The screen's actual heading names the step. */
+export function OnboardingStepIndicator({ currentStep, totalSteps, colors }: {
   currentStep: number;
   totalSteps: number;
-  stepName: string;
-}
-
-export function OnboardingStepIndicator({
-  currentStep,
-  totalSteps,
-  stepName,
-}: OnboardingStepIndicatorProps) {
+  colors: ReturnType<typeof progressColors>;
+}) {
   const { t } = useI18n();
   const p = usePalette();
-  const progressPct = Math.min(100, Math.max(0, (currentStep / totalSteps) * 100));
-
+  if (totalSteps <= 0) return null;
+  const current = Math.max(1, Math.min(totalSteps, currentStep));
+  const label = t("ob.progress", { i: current, n: totalSteps });
   return (
-    <View style={styles.container}>
-      <View style={styles.topRow}>
-        <AppText style={[styles.kicker, { color: p.muted }]} accessibilityRole="header">
-          {t("ob.step.progress", {
-            current: isolateLtr(String(currentStep)),
-            total: isolateLtr(String(totalSteps)),
-          })}
-        </AppText>
-        <View style={[styles.stepBadge, { backgroundColor: p.card, borderColor: p.border }]}>
-          <AppText style={[styles.stepName, { color: p.text }]}>{stepName}</AppText>
-        </View>
-      </View>
-
-      {/* Progress Track */}
-      <View style={[styles.track, { backgroundColor: p.border }]}>
-        <View
-          style={[
-            styles.fill,
-            {
-              width: `${progressPct}%`,
-              backgroundColor: p.accent,
-            },
-          ]}
-        />
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 1, max: totalSteps, now: current }} style={{ gap: space.xs }}>
+      <AppText style={{ color: p.muted, fontSize: 14, fontWeight: "600" }}>{label}</AppText>
+      <View style={{ flexDirection: "row", gap: space.xs }}>
+        {Array.from({ length: totalSteps }, (_, i) => (
+          <View key={i} style={{ flex: 1, height: colors.height, borderRadius: colors.height / 2, backgroundColor: i < current ? colors.active : colors.inactive, opacity: i < current ? 1 : colors.inactiveOpacity }} />
+        ))}
       </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    gap: space.xs,
-    paddingBottom: space.sm,
-  },
-  topRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  kicker: {
-    fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  stepBadge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  stepName: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  track: {
-    height: 4,
-    borderRadius: 2,
-    overflow: "hidden",
-  },
-  fill: {
-    height: "100%",
-    borderRadius: 2,
-  },
-});

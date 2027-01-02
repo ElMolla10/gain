@@ -1,5 +1,8 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { EditionArt } from "../../edition/art";
+import { editionSportTheme } from "../../edition/subthemes";
 import React from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import type { SportId } from "../../logic/sportCatalog";
 import { displayFontFor, SPORT_THEMES } from "../../logic/sportThemes";
 import { useI18n } from "../../i18n";
@@ -14,12 +17,30 @@ export function SportTile(props: {
   onPress: () => void;
 }) {
   const { t: tr } = useI18n();
-  const t = SPORT_THEMES[props.sportId];
+  const edition = usePrivateEdition();
+  const t = editionSportTheme(props.sportId, !!edition);
   const font = displayFontFor(props.sportId, props.lang);
   const motif = <SportMotif sportId={props.sportId} theme={t} compact />;
   const nameStyle = { fontFamily: font, color: t.text } as const;
 
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 350 || fontScale >= 1.3;
+  if (edition) return <Pressable accessibilityRole="button" accessibilityLabel={`${props.name}, ${props.liftLabel}`} onPress={props.onPress} style={{ flex: 1, minHeight: 148, backgroundColor: t.surfaceAlt, borderWidth: 1, borderColor: t.border, borderRadius: 18, padding: 12, gap: 6 }}>
+    {props.sportId === "boxing" ? <EditionArt kind="boxing" size={88} /> : <View style={{ height: 74, overflow: "hidden" }}>{motif}</View>}
+    <Text style={{ color: t.text, fontSize: 20, fontWeight: "700" }}>{props.name}</Text>
+    <Text style={{ color: t.muted, fontSize: 13 }}>{props.liftLabel}</Text>
+  </Pressable>;
   const body = (() => {
+    if (stacked) return (
+      <View style={{ backgroundColor: t.bg, borderBottomWidth: 1, borderColor: t.border, paddingBottom: 12, gap: 8 }}>
+        <View style={{ height: 130, overflow: "hidden" }}>{motif}</View>
+        <View style={{ paddingHorizontal: 12, gap: 4 }}>
+          <Text style={{ fontSize: 18, fontWeight: "700", color: t.text }}>{props.name}</Text>
+          <Text style={{ fontSize: 13, color: t.accentText }}>{props.tag}</Text>
+          <Text style={{ fontSize: 13, color: t.muted }}>{props.liftLabel}</Text>
+        </View>
+      </View>
+    );
     switch (props.sportId) {
       case "football":
         return (
@@ -213,7 +234,7 @@ export function SportTile(props: {
   })();
 
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={props.name} onPress={props.onPress} style={{ flex: 1, minHeight: 196 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${props.name}, ${props.tag}, ${props.liftLabel}`} onPress={props.onPress} style={{ flex: 1, minHeight: 196 }}>
       {body}
     </Pressable>
   );

@@ -1,135 +1,105 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { EditionPoster } from "../../edition/EditionPoster";
 import React, { useRef, useState } from "react";
-import { Share, View } from "react-native";
-import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
+import { Image, Share, View, type TextStyle } from "react-native";
 import { diagnostics } from "../../diagnostics";
 import { useI18n } from "../../i18n";
-import { PLATE_COLOURS } from "../../palettes";
 import { POSTER_H, POSTER_PX, POSTER_W, type PosterCopy } from "../../logic/sharePoster";
-import { radius, space, type as ty, useIsDark, usePalette } from "../../theme";
 import { AppText } from "../../ui";
-import { LifetimePlate } from "./LifetimePlate";
-import { Medal, materialFor } from "./Medal";
-import { PrStaircase } from "./PrStaircase";
+import prArt from "../../../assets/share-stories/pr.webp";
+import recapArt from "../../../assets/share-stories/recap.webp";
+import medalArt from "../../../assets/share-stories/medal.webp";
 
-const PAD = 24;
+const WHITE = "#FAFAFA"; // a11y-ok: exported artwork has a fixed high-contrast palette, independent of UI theme.
+const LIME = "#C8F44A"; // a11y-ok: artwork accent.
+const BLACK = "#101010"; // a11y-ok: artwork background.
+const storyBorder = "#666666"; // a11y-ok: decorative artwork separator.
+const PAD = 22;
+// Everything that must stay readable sits within the Story safe area.
+export const STORY_SAFE = { top: 98, bottom: 80 } as const;
 
-/** The background: the app's surface with a soft glow in the medal's material or the plate's colour (no lattice, spec §12). */
-function Glow({ h, colour, cy, linear = false }: { h: number; colour: string; cy: number; linear?: boolean }) {
-  const p = usePalette();
-  return (
-    <Svg width={POSTER_W} height={h} style={{ position: "absolute", top: 0, start: 0 }}>
-      <Defs>
-        {linear ? (
-          <LinearGradient id="posterGlow" x1="0.3" y1="0" x2="0.5" y2="0.6">
-            <Stop offset="0" stopColor={colour} stopOpacity={1} />
-            <Stop offset="1" stopColor={p.bg} stopOpacity={1} />
-          </LinearGradient>
-        ) : (
-          <RadialGradient id="posterGlow" cx="50%" cy={`${cy}%`} rx="70%" ry="55%">
-            <Stop offset="0" stopColor={colour} stopOpacity={0.35} />
-            <Stop offset="0.65" stopColor={p.bg} stopOpacity={1} />
-          </RadialGradient>
-        )}
-      </Defs>
-      <Rect width={POSTER_W} height={h} fill={p.bg} />
-      <Rect width={POSTER_W} height={h} fill="url(#posterGlow)" />
-    </Svg>
-  );
-}
-
-/** The wordmark and "From my training log" along the bottom edge; the row follows the language (GAIN sits at the start). */
-function Footer({ text }: { text: string }) {
-  const { t } = useI18n();
-  const p = usePalette();
-  return (
-    <View style={{ position: "absolute", start: PAD, end: PAD, bottom: 20, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-      <AppText ltr style={{ fontSize: ty.body, fontWeight: "700", letterSpacing: 3, color: p.accent }}>{t("app.name")}</AppText>
-      <AppText style={{ fontSize: ty.caption, color: p.muted }}>{text}</AppText>
-    </View>
-  );
-}
-
-/**
- * One 1080-px share poster (spec PR G): medal 4:5, PR 4:5 (weights hidden by default: the qualitative line and the staircase's shape
- * without values) or the Lifetime Plate 9:16. Follows the app language and appearance; art and the staircase never mirror. No username,
- * gym or QR. Rendered offscreen only while sharing.
- */
-export function SharePoster({ copy }: { copy: PosterCopy }) {
+function StoryText({ children, size, style, latin = false, lines = 1 }: { children: string; size: number; style?: TextStyle; latin?: boolean; lines?: number }) {
   const { lang } = useI18n();
-  const p = usePalette();
-  // Tracking breaks Arabic joining: Latin eyebrows only.
-  const track = lang === "ar" ? 0 : 1;
-  const dark = useIsDark();
+  const arabic = !latin && (lang === "ar" || /[\u0600-\u06ff]/.test(children));
+  // a11y-ok: StoryText is a fixed-resolution exported image; the visible preview has an accessible summary.
+  return <AppText ltr={latin} allowFontScaling={false} numberOfLines={lines} adjustsFontSizeToFit minimumFontScale={0.5}
+    style={{ fontFamily: arabic ? "Cairo_Bold" : "Anton_Regular", fontSize: size, lineHeight: Math.ceil(size * 1.28), color: WHITE, letterSpacing: 0, ...style }}>
+    {arabic ? children : children.toLocaleUpperCase("en")}
+  </AppText>;
+}
+
+function Rule({ centered = false }: { centered?: boolean }) {
+  return <View style={{ width: 52, height: 3, backgroundColor: LIME, alignSelf: centered ? "center" : "flex-start" }} />;
+}
+
+/** Fixed 360×640 art board, exported at 1080×1920. Only the photographic assets are static;
+ * every date, count, title and load is rendered from local verified workout data. */
+export function SharePoster({ copy, onArtReady }: { copy: PosterCopy; onArtReady?: () => void }) {
+  const { t, lang } = useI18n();
+  const edition = usePrivateEdition();
   const h = POSTER_H[copy.kind];
-  const eyebrow = (text: string, colour = p.muted) => (
-    <AppText style={{ fontSize: ty.caption, fontWeight: "600", letterSpacing: track, color: colour, textAlign: "center" }}>{text.toLocaleUpperCase("en")}</AppText>
-  );
-  let body: React.ReactNode;
-  if (copy.kind === "medal") {
-    body = (
-      <>
-        <Glow h={h} colour={materialFor(copy.badgeId).base} cy={40} />
-        <View style={{ position: "absolute", top: 44, start: 0, end: 0, alignItems: "center", gap: space.lg }}>
-          {eyebrow(copy.eyebrow)}
-          <Medal badgeId={copy.badgeId} state="earned" size={200} spec={0.55} />
-        </View>
-        <View style={{ position: "absolute", top: 300, start: PAD, end: PAD, alignItems: "center", gap: space.xs }}>
-          <AppText style={{ fontSize: ty.section, fontWeight: "600", textAlign: "center" }}>{copy.title}</AppText>
-          {copy.line ? <AppText style={{ fontSize: ty.label, color: p.muted, textAlign: "center" }}>{copy.line}</AppText> : null}
-          {copy.date ? <AppText style={{ fontSize: ty.caption, color: p.muted, textAlign: "center" }}>{copy.date}</AppText> : null}
-        </View>
-      </>
-    );
-  } else if (copy.kind === "pr") {
-    body = (
-      <>
-        <Glow h={h} colour={p.tint} cy={0} linear />
-        <View style={{ position: "absolute", top: 40, start: PAD, end: PAD, flexDirection: "row", alignItems: "center", gap: space.sm }}>
-          <Medal badgeId={copy.badgeId} state="earned" size={44} />
-          <View style={{ alignItems: "flex-start" }}>
-            <AppText style={{ fontSize: ty.caption, fontWeight: "600", letterSpacing: track, color: p.accent }}>{copy.eyebrow.toLocaleUpperCase("en")}</AppText>
-            {copy.date ? <AppText style={{ fontSize: ty.caption, color: p.muted }}>{copy.date}</AppText> : null}
-          </View>
-        </View>
-        <AppText style={{ position: "absolute", top: 108, start: PAD, end: PAD, fontSize: ty.section, fontWeight: "600" }}>{copy.exercise}</AppText>
-        <View style={{ position: "absolute", top: 160, start: PAD, end: PAD, alignItems: "center", gap: space.xs }}>
-          {copy.before ? <AppText style={{ fontSize: ty.caption, color: p.muted }}>{copy.before}</AppText> : null}
-          <AppText style={{ fontSize: copy.chip ? ty.display : ty.title, fontWeight: "600", textAlign: "center" }}>{copy.headline}</AppText>
-          {copy.chip ? (
-            <View style={{ backgroundColor: p.tint, borderRadius: radius.button, paddingHorizontal: space.md, paddingVertical: space.xs }}>
-              <AppText style={{ fontWeight: "600", color: p.accent }}>{copy.chip}</AppText>
-            </View>
-          ) : null}
-          {copy.sub ? <AppText style={{ fontSize: ty.caption, color: p.muted }}>{copy.sub}</AppText> : null}
-        </View>
-        <View style={{ position: "absolute", top: 310, start: 0, end: 0, alignItems: "center" }}>
-          <PrStaircase steps={copy.steps} baseline={copy.baseline} assisted={copy.assisted} label="" scale={1.2} />
-        </View>
-      </>
-    );
-  } else {
-    const colour = PLATE_COLOURS[copy.tier];
-    body = (
-      <>
-        <Glow h={h} colour={dark ? colour.lo : colour.hi} cy={38} />
-        <View style={{ position: "absolute", top: 70, start: 0, end: 0, alignItems: "center", gap: space.lg }}>
-          {eyebrow(copy.eyebrow)}
-          <LifetimePlate days={copy.days} daysIsFloor={copy.floor} bare />
-        </View>
-        <View style={{ position: "absolute", top: 420, start: PAD, end: PAD, alignItems: "center", gap: space.xs }}>
-          <AppText style={{ fontSize: ty.section, fontWeight: "600", textAlign: "center" }}>{copy.tierName}</AppText>
-          {copy.since ? <AppText style={{ fontSize: ty.label, color: p.muted, textAlign: "center" }}>{copy.since}</AppText> : null}
-          {copy.weeks ? <AppText style={{ fontSize: ty.label, color: p.muted, textAlign: "center" }}>{copy.weeks}</AppText> : null}
-        </View>
-      </>
-    );
-  }
-  return (
-    <View collapsable={false} style={{ width: POSTER_W, height: h, overflow: "hidden", backgroundColor: p.bg }}>
-      {body}
-      <Footer text={copy.footer} />
+  const caption = (txt: string, center = false) => <StoryText size={14} style={{ textAlign: center ? "center" : "auto", letterSpacing: lang === "ar" ? 0 : 1.1 }} lines={2}>{txt}</StoryText>;
+  const picture = (source: number, style: React.ComponentProps<typeof Image>["style"]) =>
+    <Image source={source} resizeMode="cover" style={style} onLoad={onArtReady} />;
+  const recapRows: [string, string][] = copy.kind === "recap" ? [
+    [String(copy.sets), t("workout.stat.sets")],
+    [String(copy.exercises), t("recap.exercises")],
+    ...(copy.minutes == null ? [] : [[String(copy.minutes), t("story.minutes")] as [string, string]]),
+  ] : [];
+  if (edition) return <EditionPoster edition={edition} copy={copy} onArtReady={onArtReady} />;
+  return <View collapsable={false} style={{ width: POSTER_W, height: h, overflow: "hidden", backgroundColor: BLACK, direction: "ltr" }}>
+    {copy.kind === "pr" ? picture(prArt, { position: "absolute", top: 0, start: 0, width: POSTER_W, height: h }) : null}
+    <View style={{ position: "absolute", start: PAD, top: STORY_SAFE.top, end: PAD }}>
+      <StoryText size={24} latin style={{ letterSpacing: 1 }}>{t("app.name")}</StoryText>
     </View>
-  );
+    {copy.kind === "pr" ? (
+      <View style={{ position: "absolute", start: PAD, end: PAD, top: 145, bottom: 130, justifyContent: "center", gap: 8 }}>
+        <StoryText size={26} lines={2}>{copy.exercise}</StoryText>
+        {copy.lift ? <>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+            <StoryText size={copy.lift.weight.length > 4 ? 94 : 130} latin style={{ flexShrink: 1, lineHeight: 150 }}>{copy.lift.weight}</StoryText>
+            <StoryText size={42}>{copy.lift.unit}</StoryText>
+          </View>
+          <StoryText size={58} lines={1}>{copy.lift.reps + " " + t("workout.col.reps")}</StoryText>
+          {copy.assisted ? caption(t("story.assistance")) : null}
+        </> : <StoryText size={46} lines={3}>{copy.headline}</StoryText>}
+        <Rule />
+        {caption(t("story.best"))}
+        {copy.sub ? caption(copy.sub) : null}
+      </View>
+    ) : copy.kind === "recap" ? <>
+      {picture(recapArt, { position: "absolute", top: 138, start: 0, width: POSTER_W, height: 134 })}
+      <View style={{ position: "absolute", top: 280, start: PAD, end: PAD, bottom: 112, gap: 3 }}>
+        <StoryText size={42} lines={1}>{copy.title}</StoryText>
+        <Rule />
+        <StoryText size={13} style={{ color: LIME, letterSpacing: lang === "ar" ? 0 : 1 }}>{t("story.complete")}</StoryText>
+        {recapRows.map(([value, label], i) => <View key={label} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: i ? 0.7 : 0, borderColor: storyBorder }}>
+          <StoryText size={38} latin style={{ width: 85 }}>{value}</StoryText>
+          <StoryText size={17} style={{ flex: 1 }}>{label}</StoryText>
+        </View>)}
+      </View>
+    </> : <>
+      <View style={{ position: "absolute", top: 140, start: PAD, end: PAD, alignItems: "center" }}>
+        {caption(t("story.milestone"), true)}
+      </View>
+      {picture(medalArt, { position: "absolute", top: 168, start: 23, width: 314, height: 314 })}
+      <View style={{ position: "absolute", top: 233, start: 88, end: 88, height: 185, justifyContent: "center", alignItems: "center" }}>
+        {copy.kind === "plate" ? <>
+          <StoryText size={86} latin>{String(copy.milestoneCount ?? copy.days) + (copy.milestoneCount == null && copy.floor ? "+" : "")}</StoryText>
+          <StoryText size={24} style={{ textAlign: "center" }} lines={2}>{t("story.days")}</StoryText>
+        </> : <StoryText size={36} style={{ textAlign: "center" }} lines={4}>{copy.title}</StoryText>}
+      </View>
+      <View style={{ position: "absolute", top: 487, start: PAD, end: PAD, gap: 5, alignItems: "center" }}>
+        <Rule centered />
+        {caption(t("story.consistency"), true)}
+        {copy.kind === "medal" && copy.line ? <StoryText size={11} style={{ textAlign: "center" }} lines={2}>{copy.line}</StoryText> : null}
+      </View>
+    </>}
+    <View style={{ position: "absolute", start: PAD, end: PAD, bottom: STORY_SAFE.bottom, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+      <StoryText size={11} style={{ flexShrink: 1 }}>{copy.date ?? ""}</StoryText>
+      <StoryText size={11} style={{ flexShrink: 1 }}>{t("story.tagline")}</StoryText>
+    </View>
+  </View>;
 }
 
 /**
@@ -142,7 +112,11 @@ export function useSharePoster(): { host: React.ReactNode; share: (copy: PosterC
   const [copy, setCopy] = useState<PosterCopy | null>(null);
   const ref = useRef<View>(null);
   const laidOut = useRef<(() => void) | null>(null);
+  const artReady = useRef<(() => void) | null>(null);
+  const lock = useRef(false);
   const share = async (next: PosterCopy, fallbackText: string) => {
+    if (lock.current) return;
+    lock.current = true;
     let uri: string | null = null;
     let release: ((u: string) => void) | undefined;
     try {
@@ -150,11 +124,11 @@ export function useSharePoster(): { host: React.ReactNode; share: (copy: PosterC
       const Sharing = await import("expo-sharing");
       if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing unavailable");
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("poster layout timeout")), 2000);
-        laidOut.current = () => {
-          clearTimeout(timer);
-          resolve();
-        };
+        const timer = setTimeout(() => reject(new Error("poster artwork/layout timeout")), 5000);
+        let layout = false, image = false;
+        const check = () => { if (layout && image) { clearTimeout(timer); resolve(); } };
+        laidOut.current = () => { layout = true; check(); };
+        artReady.current = () => { image = true; check(); };
         setCopy(next);
       });
       // One more frame so the SVG has painted before the capture.
@@ -173,6 +147,8 @@ export function useSharePoster(): { host: React.ReactNode; share: (copy: PosterC
     } finally {
       if (uri) release?.(uri);
       laidOut.current = null;
+      artReady.current = null;
+      lock.current = false;
       setCopy(null);
     }
   };
@@ -191,7 +167,7 @@ export function useSharePoster(): { host: React.ReactNode; share: (copy: PosterC
           laidOut.current = null;
         }}
       >
-        <SharePoster copy={copy} />
+        <SharePoster copy={copy} onArtReady={() => { artReady.current?.(); artReady.current = null; }} />
       </View>
     </View>
   ) : null;

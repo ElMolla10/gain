@@ -95,9 +95,9 @@ describe("'Remove this day' asks first (data-loss item 8)", () => {
     expect(plain(translate("ar", "prog.day.removeBody.one", { day: "رجل", n: 1 }))).toContain("1 تمرين ");
   });
 
-  it("the remove control sits at the bottom of the day card as a danger text action, after Add exercise", () => {
+  it("the remove control sits at the bottom of the day section as a danger text action, after Add exercise", () => {
     const tree = nodes(ProgrammeEditorView({ draft, onChange: vi.fn(), baseline: null, library: [], daysPerWeek: null, onCreateExercise: async () => "x" }));
-    const firstCard = tree.find(n => n.type === "Card")!;
+    const firstCard = tree.find(n => n.type === "View" && n.key === "0")!;
     const inCard = nodes(firstCard.props.children);
     const add = inCard.findIndex(n => n.type === "BigButton" && n.props.label === en["prog.ex.add"]);
     const remove = inCard.findIndex(n => n.type === "QuietAction" && n.props.label === en["prog.day.remove"]);
@@ -112,5 +112,16 @@ describe("'Remove this day' asks first (data-loss item 8)", () => {
       expect(ar[key]).toMatch(/[\u0600-\u06ff]/);
       expect((en[key].match(/\{\w+\}/g) ?? []).sort()).toEqual((ar[key].match(/\{\w+\}/g) ?? []).sort());
     }
+  });
+});
+
+describe("workout settings confirmation", () => {
+  it("commits the exact returned day without reapplying its style preset", () => {
+    const onChange = vi.fn();
+    const tree = nodes(ProgrammeEditorView({ draft, initialSettingsDay: 0, onChange, baseline: null, library: [], daysPerWeek: null, onCreateExercise: async () => "x" }));
+    const settings = tree.find(n => n.type === "WorkoutSettingsModal")!;
+    const edited = { ...draft.days[0]!, trainingStyle: "volume" as const, exercises: draft.days[0]!.exercises.map((e, i) => ({ ...e, sets: i + 4 })) };
+    settings.props.onDone(edited);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...draft, days: [edited, ...draft.days.slice(1)] });
   });
 });

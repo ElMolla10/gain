@@ -1,3 +1,7 @@
+import { createEditionStore } from "./src/edition/secureStore";
+import { EditionGate } from "./src/edition/EditionGate";
+import { readEditionState, selectedPrivateEdition, setEditionAppearance, shouldShowEditionGate, type EditionState } from "./src/edition/state";
+import { setPrivateEdition, usePrivateEdition } from "./src/edition/edition";
 import { preloadEquipmentArt } from "./src/components/today/equipmentSources";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DarkTheme, DefaultTheme, NavigationContainer, useNavigation } from "@react-navigation/native";
@@ -10,7 +14,7 @@ import { perfMark, perfMarks, perfNow } from "./src/perfMarks";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { navColors } from "./src/palettes";
 import { TAB_ICON_HEIGHT, TAB_LABEL_MAX_SCALE, tabBarLayout } from "./src/logic/tabBarLayout";
-import { parseAppearance, setAppearance, space, useIsDark, usePalette } from "./src/theme";
+import { getAppearance, parseAppearance, setAppearance, space, useIsDark, usePalette } from "./src/theme";
 import { DeveloperModeProvider, useDeveloperMode } from "./src/DeveloperMode";
 import { ServicesProvider, type AppServices } from "./src/AppContext";
 import { openExpoDb, openExpoMaintenanceDb } from "./src/db/expoDriver";
@@ -86,6 +90,7 @@ import { ProgrammeExposureScreen } from "./src/screens/ProgrammeMoreScreens";
 import { StoppedSuggestionsScreen } from "./src/screens/StoppedSuggestionsScreen";
 import { ShortWeekScreen } from "./src/screens/ShortWeekScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
+import { CareerScreen } from "./src/screens/CareerScreen";
 import { GymsScreen } from "./src/screens/GymsScreen";
 import { GymEditScreen } from "./src/screens/GymEditScreen";
 import { PlateCalcScreen } from "./src/screens/PlateCalcScreen";
@@ -95,6 +100,7 @@ import { SingleWorkoutScreen } from "./src/screens/SingleWorkoutScreen";
 import { OneOffEditScreen } from "./src/screens/OneOffEditScreen";
 import { MusclePriorityScreen } from "./src/screens/MusclePriorityScreen";
 import { SportProgramScreen } from "./src/screens/SportProgramScreen";
+import { FavoritesScreen } from "./src/screens/FavoritesScreen";
 import { TodayScreen } from "./src/screens/TodayScreen";
 import { SyncScreen } from "./src/screens/SyncScreen";
 import { createAutoSync } from "./src/sync/auto";
@@ -119,14 +125,16 @@ const Stack = createNativeStackNavigator();
 /** Tab icon: the kit's 24 px line icon, with a pill behind it when selected so the selected tab is identifiable beyond colour. */
 function TabBarIcon({ name, color, focused }: { name: IconName; color: string; focused: boolean }) {
   const p = usePalette();
+  const edition = usePrivateEdition();
   return (
-    <View style={{ width: 56, height: TAB_ICON_HEIGHT, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: focused ? p.tint : "transparent", borderWidth: 1.5, borderColor: focused ? p.accent : "transparent" }}>
-      <Icon name={name} color={color} size={24} />
+    <View style={{ width: 56, height: TAB_ICON_HEIGHT, borderRadius: edition ? 24 : 16, alignItems: "center", justifyContent: "center", backgroundColor: focused ? (edition ? p.fill : p.tint) : "transparent", borderWidth: 1.5, borderColor: focused ? p.accent : "transparent" }}>
+      <Icon name={edition && name === "today" ? "sunflower" : name} color={edition && focused ? p.onFill : color} size={24} />
     </View>
   );
 }
 
 function Tabs() {
+  const edition = usePrivateEdition();
   const { t, lang } = useI18n();
   const p = usePalette();
   // The container height must include the icon, wrapped labels and the bottom safe area.
@@ -142,7 +150,7 @@ function Tabs() {
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarStyle: { height: tabLayout.height, backgroundColor: p.card, borderTopColor: p.border, paddingTop: tabLayout.paddingTop },
+        tabBarStyle: { height: tabLayout.height, backgroundColor: p.card, borderTopColor: p.border, paddingTop: tabLayout.paddingTop, ...(edition ? { marginHorizontal: 8, borderRadius: 28, borderWidth: 1, borderColor: p.border, overflow: "hidden" } : {}) },
         tabBarItemStyle: { minHeight: tabLayout.itemHeight },
         tabBarIconStyle: { height: TAB_ICON_HEIGHT },
         tabBarLabelPosition: "below-icon",
@@ -164,11 +172,12 @@ function SetupRoute() {
   return <OnboardingScreen rerun onDone={() => nav.goBack()} />;
 }
 
-function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
+function Shell(props: { needsOnboarding: boolean; edition: EditionState; onEdition: (s: EditionState) => void; onOnboarded: () => void }) {
   const insets = useSafeAreaInsets();
   const { enabled: developerMode } = useDeveloperMode();
   // "Import my workout history" on the first screen opens Import straight after setup is skipped.
   const [openImport, setOpenImport] = useState(false);
+  const [editionRequested, setEditionRequested] = useState(false);
   const { t, direction, lang } = useI18n();
   const isDark = useIsDark();
   const palette = usePalette();
@@ -177,6 +186,19 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
     const base = isDark ? DarkTheme : DefaultTheme;
     return { ...base, colors: { ...base.colors, ...navColors(palette) } };
   }, [isDark, palette]);
+  const applyEdition = (next: EditionState) => {
+    setPrivateEdition(selectedPrivateEdition(next));
+    setAppearance(getAppearance());
+    setEditionRequested(false);
+    props.onEdition(next);
+  };
+  const changeEditionAppearance = async (enabled: boolean, pin: string) => {
+    if (props.edition.kind !== "active") return;
+    applyEdition(await setEditionAppearance(createEditionStore(), props.edition, enabled, pin));
+  };
+  if (shouldShowEditionGate(props.edition, editionRequested)) {
+    return <EditionGate state={props.edition} onState={applyEdition} />;
+  }
   if (props.needsOnboarding) {
     return (
       <View style={{ flex: 1, direction, paddingTop: insets.top }}>
@@ -197,7 +219,7 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
         <Stack.Navigator
           screenOptions={{
             // One title per screen (N-2): the native header is the title; 17 on iOS, 20 on Android, as each platform draws it.
-            headerTitleStyle: { fontSize: Platform.select({ ios: 17, default: 20 }), fontFamily: familyFor({ weight: "600", arabic: lang === "ar" }), color: palette.text },
+            headerTitleStyle: { fontSize: Platform.select({ ios: 17, default: 20 }), fontFamily: selectedPrivateEdition(props.edition) ? (lang === "ar" ? "ElMessiri_Bold" : "DMSerifDisplay_Regular") : familyFor({ weight: "600", arabic: lang === "ar" }), color: palette.text },
             headerStyle: { backgroundColor: palette.bg },
             headerTintColor: palette.text,
             headerShadowVisible: false,
@@ -210,13 +232,14 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
           <Stack.Screen name="Finish" component={FinishScreen} options={{ title: t("finish.title"), headerBackVisible: false, gestureEnabled: false }} />
           <Stack.Screen name="ProgrammeEdit" component={ProgrammeEditScreen} options={{ title: t("prog.edit.title") }} />
           <Stack.Screen name="ProgrammeExposure" component={ProgrammeExposureScreen} options={{ title: t("prog.exposure.title") }} />
+          <Stack.Screen name="Favorites" component={FavoritesScreen} options={{ title: t("fav.title") }} />
           <Stack.Screen name="ProgrammeSwitch" component={ProgrammeSwitchScreen} options={{ title: t("prog.switch.title") }} />
           <Stack.Screen name="InspiredAthletes" component={InspiredAthletesScreen} options={{ headerShown: false }} />
           <Stack.Screen name="InspiredAthlete" component={InspiredAthleteScreen} options={{ headerShown: false }} />
           <Stack.Screen name="Setup" component={SetupRoute} options={{ title: t("ob.welcome") }} />
           <Stack.Screen name="Import" component={ImportScreen} options={{ title: t("import.title") }} />
           <Stack.Screen name="Goals" component={GoalsScreen} options={{ title: t("goals.title") }} />
-          <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: t("settings.title"), headerBackButtonDisplayMode: "minimal" }} />
+          <Stack.Screen name="Settings" options={{ title: t("settings.title"), headerBackButtonDisplayMode: "minimal" }}>{() => <SettingsScreen onPersonalize={() => setEditionRequested(true)} unlockedEditionName={props.edition.kind === "active" ? props.edition.edition.displayName : undefined} onEditionAppearance={changeEditionAppearance} />}</Stack.Screen>
           <Stack.Screen name="Data" component={DataScreen} options={{ title: t("data.title") }} />
           <Stack.Screen name="Sync" component={SyncScreen} options={{ title: t("sync.title") }} />
           <Stack.Screen name="Privacy" component={PrivacyScreen} options={{ title: t("privacy.title") }} />
@@ -227,6 +250,7 @@ function Shell(props: { needsOnboarding: boolean; onOnboarded: () => void }) {
           <Stack.Screen name="SaveWorkoutDay" component={SaveWorkoutDayScreen} options={{ title: t("history.saveAsDay.title") }} />
           <Stack.Screen name="LiftTrend" component={LiftTrendScreen} options={{ title: t("trend.title") }} />
           <Stack.Screen name="Achievements" component={AchievementsScreen} options={{ title: t("achv.cabinet.title") }} />
+          <Stack.Screen name="Career" component={CareerScreen} options={{ title: t("career.title") }} />
           <Stack.Screen name="Ledger" component={LiftersLedgerScreen} options={{ title: t("achv.ledger.title") }} />
           <Stack.Screen name="ExerciseLoads" component={ExerciseLoadsScreen} options={{ title: t("loads.title") }} />
           {developerMode ? <Stack.Screen name="StoppedSuggestions" component={StoppedSuggestionsScreen} options={{ title: t("stop.title") }} /> : null}
@@ -270,7 +294,7 @@ function Guarded({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   const fontsReady = useBrandFonts();
-  const [boot, setBoot] = useState<{ services: AppServices; lang: Lang; override: RtlOverride; unit: Unit; showSecond: boolean; needsOnboarding: boolean } | "error" | "migration_blocked" | null>(null);
+  const [boot, setBoot] = useState<{ services: AppServices; lang: Lang; override: RtlOverride; unit: Unit; showSecond: boolean; needsOnboarding: boolean; edition: EditionState } | "error" | "migration_blocked" | null>(null);
   const splashHidden = useRef(false);
   const hideSplash = useCallback(() => {
     if (splashHidden.current) return;
@@ -342,6 +366,8 @@ export default function App() {
       const weeklyPlan = createWeeklyPlanRepo(db, deps, repos, goals, programmes, finish, shortWeek);
       await onboarding.markExistingInstall();
       stage = "settings";
+      const edition = await readEditionState(createEditionStore()).catch((): EditionState => ({ kind: "standard" }));
+      setPrivateEdition(selectedPrivateEdition(edition));
       setAppearance(parseAppearance(await repos.getSetting("appearance")));
       const rejections = createRejectionRepo(db, deps);
       const history = createHistoryRepo(db, deps, repos, finish, { afterSingleWorkoutEdit: (sessionId) => savedOneOffs.applyAfterSession(sessionId) });
@@ -363,7 +389,7 @@ export default function App() {
         if (rs.on) await syncReminders(reminders, rs, reminderText(await repos.getLanguage()));
       })().catch(() => undefined);
       autoSync(true); // does one local read and nothing else unless the lifter turned Back up and sync on
-      setBoot({ services: { db, repos, workout, mlEvaluation, finish, gyms, programmes, splitLibrary, savedOneOffs, onboarding, imports, goals, weekly, weeklyPlan, shortWeek, deload, rejections, history, achievements, decisions, data, restAlerts: createRestAlerts(), reminders, sync, coachLinks: createCoachLinks(sync), autoSync, restart }, lang: await repos.getLanguage(), override: await repos.getRtlOverride(), unit: await repos.getUnits(), showSecond: (await repos.getSetting("second_name")) === "1", needsOnboarding: (await onboarding.getState()) === null });
+      setBoot({ services: { db, repos, workout, mlEvaluation, finish, gyms, programmes, splitLibrary, savedOneOffs, onboarding, imports, goals, weekly, weeklyPlan, shortWeek, deload, rejections, history, achievements, decisions, data, restAlerts: createRestAlerts(), reminders, sync, coachLinks: createCoachLinks(sync), autoSync, restart }, lang: await repos.getLanguage(), override: await repos.getRtlOverride(), unit: await repos.getUnits(), showSecond: (await repos.getSetting("second_name")) === "1", needsOnboarding: (await onboarding.getState()) === null, edition });
       perfMark("boot", perfNow() - BOOT_T0);
     })().catch((e) => {
       diagnostics.record("error", "boot", e);
@@ -421,7 +447,7 @@ export default function App() {
         <I18nProvider initialLang={boot.lang} initialOverride={boot.override} initialUnit={boot.unit} initialShowSecond={boot.showSecond} onChange={onChange}>
           <DeveloperModeProvider>
             <Guarded>
-              <Shell needsOnboarding={boot.needsOnboarding} onOnboarded={() => setBoot((b) => (b && b !== "error" && b !== "migration_blocked" ? { ...b, needsOnboarding: false } : b))} />
+              <Shell needsOnboarding={boot.needsOnboarding} edition={boot.edition} onEdition={(edition) => setBoot((b) => b && b !== "error" && b !== "migration_blocked" ? { ...b, edition } : b)} onOnboarded={() => setBoot((b) => (b && b !== "error" && b !== "migration_blocked" ? { ...b, needsOnboarding: false } : b))} />
             </Guarded>
           </DeveloperModeProvider>
         </I18nProvider>

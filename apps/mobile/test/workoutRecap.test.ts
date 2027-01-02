@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { recapPosterCopy } from "../src/logic/sharePoster";
+import { translate } from "../src/i18n/format";
 import type { SessionSummary } from "../src/db/finishRepo";
 import type { SessionDetail } from "../src/db/historyRepo";
 import { formatWorkoutShareText, personalBestEntries, personalBestExercises, personalBestLines, workoutRecapStats } from "../src/logic/workoutRecap";
@@ -100,5 +102,17 @@ describe("personal bests: one line per exercise", () => {
   });
   it("the share text counts exercises with a personal best", () => {
     expect(formatWorkoutShareText(detail, summary, "en", "kg")).toContain("Personal bests (1)");
+  });
+});
+
+describe("story recap copy", () => {
+  const t = (k: Parameters<typeof translate>[1], p?: Record<string, string | number>) => translate("en", k, p);
+  it("uses logged counts, elapsed active minutes and the date, not the example artwork or private log", () => {
+    const story = recapPosterCopy({ ...detail, pausedMs: 15 * 60_000 }, summary, "en", t);
+    expect(story).toMatchObject({ kind: "recap", title: "Push", sets: 3, exercises: 2, minutes: 30, date: "13 Oct 2026" });
+    expect(JSON.stringify(story)).not.toMatch(/Gym|Bench Press|Weighted Plank|60 kg/);
+  });
+  it("omits an unknown imported duration rather than implying zero minutes", () => {
+    expect(recapPosterCopy({ ...detail, startedAt: null, imported: true }, summary, "en", t)).toMatchObject({ minutes: null });
   });
 });

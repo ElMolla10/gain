@@ -1,5 +1,7 @@
 import { useLogPalette } from "../theme";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useServices } from "../AppContext";
+import { favoritesRepo } from "../db/favoritesRepo";
 import { Alert, TextInput } from "react-native";
 import { parseRirInput } from "../logic/setInput";
 import { AppText, Sheet } from "../ui";
@@ -32,6 +34,15 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
     replacing, ranked, addRanked, setLoadsOpen, exerciseProps, warmupMenuFor,
   } = session;
   const p = useLogPalette();
+  const { db, repos } = useServices();
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!addOpen && pickFor === null) return;
+    let alive = true;
+    setFavoriteIds([]);
+    void favoritesRepo(db, repos).list().then(data => { if (alive) setFavoriteIds(Object.values(data.exercises)); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [db, repos, addOpen, pickFor]);
   const [noteSlot, setNoteSlot] = useState<string | null>(null);
   const kindEx = kindFor ? shown.find(ex => ex.exerciseId === kindFor.exId) : undefined;
   const kindProps = kindEx ? exerciseProps(kindEx, shown.indexOf(kindEx)) : null;
@@ -56,7 +67,7 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
         busy={reorderSaving}
         items={reorderGroups.map(block => ({ id: block.id, name: block.slots.map(slot => namesBySlot.get(slot) ?? slot).join(" + ") }))}
         onCancel={() => setReorderOpen(false)}
-        onDone={(ids) => void commitReorder(ids)}
+        onDone={commitReorder}
       />
       <WorkoutHelp visible={helpOpen} onClose={() => setHelpOpen(false)} />
       <ExerciseOptionsSheet
@@ -133,6 +144,7 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
         visible={addOpen}
         exercises={library}
         ranked={addRanked}
+        favoriteIds={favoriteIds}
         similarNote={t("workout.add.similarNote")}
         exclude={[...loaded.slots.map((e) => e.exerciseId), ...Object.values(exState).flatMap((x) => (x.replacedBy ? [x.replacedBy] : []))]}
         onClose={() => setAddOpen(false)}
@@ -149,6 +161,8 @@ export function WorkoutSessionSheets({ session }: { session: WorkoutSession }) {
         exercises={library}
         title={replacing ? t("workout.swap.title", { exercise: exerciseLabels(replacing, lang).primary }) : undefined}
         ranked={ranked}
+        favoriteIds={favoriteIds}
+        favoriteOnlySimilar
         exclude={ranked.length > 0 ? undefined : shown.map((e) => e.exerciseId)}
         onClose={() => setPickFor(null)}
         onPick={(id) => pickFor && void replaceWith(pickFor, id)}

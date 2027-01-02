@@ -1,3 +1,6 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { EditionArt } from "../../edition/art";
+import { editionSportTheme } from "../../edition/subthemes";
 import React from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import type { SportId } from "../../logic/sportCatalog";
@@ -19,15 +22,17 @@ function pad(n: number): string {
 }
 
 function ExerciseList({ exercises, theme, zebra, indexed }: { exercises: PreviewExercise[]; theme: SportTheme; zebra?: boolean; indexed?: boolean }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stack = width < 350 || fontScale >= 1.3;
   return (
     <View>
       {exercises.map((e, i) => (
         <View
           key={`${e.name}-${i}`}
           style={{
-            flexDirection: "row",
+            flexDirection: stack ? "column" : "row",
             justifyContent: "space-between",
-            alignItems: "baseline",
+            alignItems: stack ? "flex-start" : "baseline",
             gap: 10,
             paddingVertical: 10,
             paddingHorizontal: 14,
@@ -36,7 +41,7 @@ function ExerciseList({ exercises, theme, zebra, indexed }: { exercises: Preview
             backgroundColor: zebra && i % 2 === 1 ? theme.surfaceAlt : "transparent",
           }}
         >
-          <View style={{ flex: 1, flexDirection: "row", gap: 6, alignItems: "center" }}>
+          <View style={{ flex: stack ? undefined : 1, alignSelf: "stretch", flexDirection: "row", gap: 6, alignItems: "center" }}>
             {indexed ? <Text style={{ fontFamily: theme.mono, fontSize: 11, color: theme.muted, width: 22 }}>{pad(i + 1)}</Text> : null}
             <Text style={{ flex: 1, fontSize: 13.5, fontWeight: "600", color: theme.text }}>{e.name}</Text>
           </View>
@@ -56,13 +61,22 @@ export function SportPreview(props: {
   days: PreviewDay[];
   meta?: React.ReactNode;
 }) {
-  const t = SPORT_THEMES[props.sportId];
+  const edition = usePrivateEdition();
+  const t = editionSportTheme(props.sportId, !!edition);
   const font = displayFontFor(props.sportId, props.lang);
-  const { fontScale } = useWindowDimensions();
-  const collapse = fontScale >= 1.35;
-  const motif = <SportMotif sportId={props.sportId} theme={t} />;
+  const { width, fontScale } = useWindowDimensions();
+  const collapse = !!edition || width < 350 || fontScale >= 1.3;
+  const motif = edition && props.sportId === "boxing" ? <View style={{ alignItems: "center" }}><EditionArt kind="boxing" size={142} /></View> : <SportMotif sportId={props.sportId} theme={t} />;
 
   const hero = (() => {
+    if (collapse) return (
+      <View style={{ paddingHorizontal: 18, paddingVertical: 12, gap: 8 }}>
+        <View style={{ height: 150, overflow: "hidden", borderBottomWidth: 2, borderColor: t.accent }}>{motif}</View>
+        <Text style={{ color: t.accentText, fontWeight: "700" }}>{props.tag}</Text>
+        <Text accessibilityRole="header" style={{ color: t.text, fontSize: 28, fontWeight: "700" }}>{props.name}</Text>
+        <Text style={{ color: t.muted }}>{props.schedule}</Text>
+      </View>
+    );
     switch (props.sportId) {
       case "football":
         return (
@@ -226,6 +240,12 @@ export function SportPreview(props: {
 
   const dayBlocks = props.days.map((day, i) => {
     const n = pad(i + 1);
+    if (collapse) return (
+      <View key={i} style={{ paddingVertical: 12, borderTopWidth: 1, borderColor: t.border }}>
+        <Text accessibilityRole="header" style={{ color: t.text, fontSize: 17, fontWeight: "700" }}>{day.title}</Text>
+        <ExerciseList exercises={day.exercises} theme={t} />
+      </View>
+    );
     switch (props.sportId) {
       case "football":
         return (
@@ -415,15 +435,17 @@ export function SportMeta(props: {
   muscles: string[];
   warmup: string;
   onCustomize: () => void;
+  disabled?: boolean;
 }) {
-  const t = SPORT_THEMES[props.sportId];
+  const edition = usePrivateEdition();
+  const t = editionSportTheme(props.sportId, !!edition);
   return (
     <View style={{ paddingHorizontal: 18, paddingTop: 14, gap: 10 }}>
       <Text style={{ fontSize: 13.5, color: t.muted, lineHeight: 20 }}>{props.summary}</Text>
       <View style={{ backgroundColor: t.surface, borderWidth: 1, borderColor: t.border, borderRadius: 10, padding: 12, gap: 7 }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.6, color: t.muted, textTransform: "uppercase" }}>{props.focusLabel}</Text>
-          <Pressable onPress={props.onCustomize} accessibilityRole="button" style={{ minHeight: 48, justifyContent: "center" }}>
+          <Pressable onPress={props.onCustomize} disabled={props.disabled} accessibilityRole="button" style={{ minHeight: 48, justifyContent: "center" }}>
             <Text style={{ fontSize: 12, fontWeight: "700", color: t.accentText }}>{props.customizeLabel}</Text>
           </Pressable>
         </View>

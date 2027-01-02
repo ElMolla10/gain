@@ -8,8 +8,8 @@ import { useI18n } from "../i18n";
 import type { StringKey } from "../i18n/strings";
 import { evidenceLine } from "../logic/achievementEvidence";
 import type { SurfaceBadge } from "../logic/achievementSurface";
-import { space } from "../theme";
-import { Card, EmptyState, ErrorState, ListRow, LoadingState, Screen } from "../ui";
+import { formatDayFull } from "../logic/dateText";
+import { EmptyState, ErrorState, ListRow, LoadingState, Screen } from "../ui";
 
 /** Chronological personal story of major earned milestones. */
 export function LiftersLedgerScreen() {
@@ -56,17 +56,17 @@ export function LiftersLedgerScreen() {
       {items.length === 0 ? (
         <EmptyState icon="progress" title={t("empty.noMilestones")} body={t("achv.ledger.empty")} />
       ) : (
-        <Card style={{ paddingVertical: space.xs }}>
+        <>
           {items.map((row, i) => (
             <ListRow
               key={row.id}
               title={`${t(row.i18nKey as StringKey)}${isLegacyAward(row.badgeId) ? ` - ${t("achv.r2.shelf.legacy")}` : ""}`}
-              note={`${row.earnedLocalDate ?? ""} · ${evidenceLine(row.evidence, t, lang, unit, { nameEn: row.exerciseNameEn, nameAr: row.exerciseNameAr })}`}
+              note={[row.earnedLocalDate ? formatDayFull(row.earnedLocalDate, lang) : "", evidenceLine(row.evidence, t, lang, unit, { nameEn: row.exerciseNameEn, nameAr: row.exerciseNameAr })].filter(Boolean).join(" · ")}
               last={i === items.length - 1}
               onPress={() => setDetail(row)}
             />
           ))}
-        </Card>
+        </>
       )}
       <AchievementEvidenceSheet
         row={detail}

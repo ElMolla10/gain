@@ -1,3 +1,6 @@
+import { usePrivateEdition } from "../../edition/edition";
+import { EditionArt } from "../../edition/art";
+import { usePalette } from "../../theme";
 import React from "react";
 import { Pressable, Text, View } from "react-native";
 import Svg, { Polyline } from "react-native-svg";
@@ -28,6 +31,13 @@ export function SportEntryCard({ onPress }: { onPress: () => void }) {
   const title = t("sport.ui.entry");
   const count = t("sport.ui.sportsCount");
   const arabic = lang === "ar";
+  const edition = usePrivateEdition();
+  const p = usePalette();
+  if (edition) return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
+    style={{ minHeight: 116, flexDirection: "row", alignItems: "center", gap: 10, padding: 16, borderRadius: 18, backgroundColor: p.tint, borderWidth: 1, borderColor: p.border }}>
+    <View style={{ flex: 1, gap: 4 }}><Text style={{ color: p.text, fontSize: 25, fontWeight: "700" }}>{t("sport.name.boxing")}</Text><Text style={{ color: p.muted, fontSize: 14 }}>{title}</Text><Text style={{ color: p.accent, fontWeight: "600" }}>{count}</Text></View>
+    <EditionArt kind="boxing" size={94} />
+  </Pressable>;
   return (
     <Pressable
       accessibilityRole="button"

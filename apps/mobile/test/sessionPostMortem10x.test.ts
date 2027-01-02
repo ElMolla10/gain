@@ -11,6 +11,7 @@ vi.mock("react-native", () => ({
   View: "View",
   Pressable: "Pressable",
   ScrollView: "ScrollView",
+  useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
 }));
 vi.mock("react-native-svg", () => ({ SvgXml: "SvgXml",
   default: "Svg",
@@ -150,8 +151,8 @@ describe("Page 7: Workout Post-Mortem & Heavy Chronicle 10x Components", () => {
       );
 
       const allTexts = strip(texts(tree).join(" "));
-      expect(allTexts).toContain("POST-MORTEM CHRONICLE");
-      expect(allTexts).toContain("Upper Power A");
+      expect(allTexts).not.toContain("POST-MORTEM CHRONICLE");
+      expect(allTexts).not.toContain("Upper Power A"); // native header already owns the name
       expect(allTexts).toContain("Downtown Barbell Club");
       expect(allTexts).toContain("60 min");
 
@@ -164,7 +165,7 @@ describe("Page 7: Workout Post-Mortem & Heavy Chronicle 10x Components", () => {
       expect(allTexts).toContain("+1 warmups");
 
       // PRs: 1 exercise with a personal best (it hit 2 kinds of record)
-      expect(allTexts).toContain("⭐ 1");
+      expect(allTexts).toMatch(/1 Records Smashed/);
 
       // Apex Lift: 100 kg x 5 on Barbell Bench Press
       expect(allTexts).toContain("APEX LIFT OF SESSION");
@@ -173,6 +174,29 @@ describe("Page 7: Workout Post-Mortem & Heavy Chronicle 10x Components", () => {
 
       // Tonnage Distribution
       expect(allTexts).toContain("VOLUME DISTRIBUTION");
+    });
+    it("excludes timed, warmup, drop and unconfirmed sets from rep volume; imported duration and unknown PR count are omitted", () => {
+      const base = mockDetail.exercises[0]!.sets[1]!;
+      const detail: SessionDetail = {
+        ...mockDetail, imported: true,
+        exercises: [
+          { ...mockDetail.exercises[0]!, sets: [
+            { ...base, load: 10, reps: 2 },
+            { ...base, id: "drop", load: 500, tags: ["drop"] },
+            { ...base, id: "warm", load: 400, warmup: true },
+            { ...base, id: "unknown", load: 300, outlierStatus: "unconfirmed" },
+          ]},
+          { ...mockDetail.exercises[1]!, measure: "time", sets: [{ ...base, id: "hold", load: 999, durationS: 30 }] },
+        ],
+      };
+      const tree = expand(React.createElement(SessionPostMortemHero, { detail, summary: null, unit: "kg" }));
+      const values = strip(texts(tree).join(" "));
+      expect(values).toContain("20 kg");
+      expect(values).toContain("10 kg × 2");
+      expect(values).not.toContain("999");
+      expect(values).not.toContain("60 min");
+      expect(values).not.toContain("Records Smashed");
+      expect(nodes(tree).some(n => n.type === "SvgXml")).toBe(false);
     });
   });
 

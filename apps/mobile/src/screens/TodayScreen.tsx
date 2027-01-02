@@ -1,3 +1,4 @@
+import { usePrivateEdition } from "../edition/edition";
 import { renderReason, type GymFingerprint, type GymLoadSpec, type SessionSummary } from "@gain/engine";
 import { pagerClaims, pagerCommit, runUnrack, stepDay, TODAY_MOTION } from "../logic/todayMotion";
 import { leadTarget } from "../logic/nextTarget";
@@ -28,7 +29,7 @@ import { useI18n } from "../i18n";
 import { MIN_TOUCH, radius, space, type as ty, usePalette } from "../theme";
 import { Icon } from "../components/Icon";
 import { dayLabel, initialSelection, markSuggested, dayNeedingPreview, sessionAction, startDay, type DayChoice } from "../logic/dayChoice";
-import { AppText, BigButton, Card, ChoiceSheet, useReducedMotion, EmptyState, ErrorState, InlineStatus, LoadingState, QuietAction, Screen, SectionTitle } from "../ui";
+import { AppText, BigButton, ChoiceSheet, useReducedMotion, EmptyState, ErrorState, InlineStatus, LoadingState, QuietAction, Screen, SectionTitle } from "../ui";
 import { diagnostics } from "../diagnostics";
 import { LOADING, runLoad, type Load } from "../logic/loadState";
 import { RETURN_PLAN_KEY, canProgressReturn, comebackSets, effectiveWorkoutSetCount, parseReturnPlan, returnSessionKey, type ReturnPlan } from "../logic/returnToTraining";
@@ -79,7 +80,8 @@ export function TodayScreen() {
   const { repos, programmes, shortWeek, deload, weeklyPlan, finish, workout, history, gyms, db } = useServices();
   const { t, lang, unit, direction } = useI18n();
   const p = usePalette();
-  const navigation = useNavigation<{ navigate: (name: "Workout" | "Setup" | "Why" | "SessionDetail" | "Gyms" | "Settings", params?: { dayId: string } | { targetId: string } | { sessionId: string }) => void }>();
+  const edition = usePrivateEdition();
+  const navigation = useNavigation<{ navigate: (name: "Workout" | "Setup" | "Why" | "SessionDetail" | "Gyms" | "Settings" | "Favorites", params?: { dayId: string } | { targetId: string } | { sessionId: string }) => void }>();
   const [state, setState] = useState<Load<TodayData>>(LOADING);
   const [attempt, setAttempt] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -276,6 +278,8 @@ export function TodayScreen() {
     // No program: an empty workout can still be started (or the open one resumed). One workout open at a time.
     return (
       <Screen tab>
+        {edition ? <TodayHeader date={formatDay(Date.now(), lang)} dayName={t("today.title")} label={t("today.setupPlan")} dayIndex={0} dayCount={1} onChange={() => undefined} onSettings={() => navigation.navigate("Settings")} /> : null}
+        <BigButton variant="secondary" icon="star" label={t("fav.title")} onPress={() => navigation.navigate("Favorites")} />
         <EmptyState icon="plan" title={t("today.empty")} actionLabel={t("today.setupPlan")} onAction={() => navigation.navigate("Setup")} />
         <View style={{ alignItems: "center", gap: space.xs }}>
           {noProgramOpen ? (
@@ -398,7 +402,7 @@ export function TodayScreen() {
   }
 
   const stack = fontScale > 1.3;
-  const footer =
+  const workoutAction =
     mode === "done" && data.lastFinished ? (
       <BigButton variant="quiet" label={t("today.done.see")} onPress={() => navigation.navigate("SessionDetail", { sessionId: data.lastFinished!.id })} />
     ) : mode === "open" && data.openInfo ? (
@@ -406,10 +410,11 @@ export function TodayScreen() {
     ) : (
       <BigButton hero icon={action.kind === "start" ? "play" : undefined} label={buttonText} disabled={starting} loading={starting} onPress={() => void start()} />
     );
+  const footer = edition ? undefined : workoutAction;
   return (
     <Screen tab footer={footer} footerInline={stack} scrollEnabled={!scrollLocked}>
       {/* The day name is the one title; the date, the label and Change sit around it (spec §0 row 0). */}
-      <TodayHeader date={formatDay(now, lang, now)} dayName={mode === "done" ? t("today.done.title") : chosen.name} label={mode === "done" ? t("today.done.next", { day: chosen.name }) : labelText} dayIndex={dayIndex} dayCount={data.days.length} onChange={() => setChangeOpen(true)} onStep={stepTo} pagerName={chosen.name} onSettings={() => navigation.navigate("Settings")} onGyms={() => navigation.navigate("Gyms")} activeGymName={data.activeGymName} />
+      <TodayHeader date={formatDay(now, lang, now)} dayName={mode === "done" ? t("today.done.title") : chosen.name} label={mode === "done" ? t("today.done.next", { day: chosen.name }) : labelText} dayIndex={dayIndex} dayCount={data.days.length} onChange={() => setChangeOpen(true)} onStep={stepTo} pagerName={chosen.name} onFavorites={() => navigation.navigate("Favorites")} onSettings={() => navigation.navigate("Settings")} onGyms={() => navigation.navigate("Gyms")} activeGymName={data.activeGymName} editionAction={edition ? workoutAction : undefined} editionMeta={edition && mode !== "done" ? t("prog.dayMeta", { n: chosen.exercises, sets: estimatedSets }) : undefined} />
       {mode === "openElsewhere" ? <InlineStatus kind="warn" text={t("today.finishOpenFirst")} /> : null}
       {mode === "open" && data.openInfo?.startedAt != null ? (
         <AppText style={{ fontSize: ty.label, color: p.muted }}>{t("today.open.started", { time: clock(data.openInfo.startedAt), n: data.openInfo.saved, total: chosen.sets })}</AppText>
@@ -489,7 +494,7 @@ export function TodayScreen() {
 
       {/* Today's Bar: the lead lift as the real loaded object, on bg with no card. */}
       {hero && hero.kind !== "firstRun" ? (
-        <View style={{ gap: space.sm }}>
+        <View style={{ gap: space.sm, ...(edition ? { backgroundColor: p.tint, borderRadius: 18, padding: space.md, borderWidth: 1, borderColor: p.border } : {}) }}>
           {mode === "openElsewhere" && openName ? (
             <View style={{ alignSelf: "flex-end", paddingHorizontal: space.sm, borderRadius: radius.pill, backgroundColor: p.raised, borderWidth: 1, borderColor: p.edge }}>
               <AppText style={{ fontSize: ty.caption, fontWeight: "600" }}>{t("today.open.chip", { day: openName })}</AppText>
@@ -516,7 +521,7 @@ export function TodayScreen() {
         <SectionTitle action={anyWeight ? <QuietAction icon="why" label={t("workout.whyShort")} accessibilityLabel={t("today.previewNoteToggle")} expanded={noteOpen} onPress={() => setNoteOpen((o) => !o)} /> : undefined}>{!anyWeight ? t("today.rack.exercises") : isPreview ? t("today.rack.preview") : t("today.rack.planned")}</SectionTitle>
         {anyWeight && noteOpen ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("today.previewNote")}</AppText> : null}
         {previewDay ? <AppText style={{ color: p.muted }}>{t("common.loading")}</AppText> : !anyWeight ? <AppText style={{ color: p.muted }}>{t("today.noTargetsYet")}</AppText> : null}
-        <Card style={{ paddingVertical: space.xs }}>
+        <View style={{ borderTopWidth: 1, borderColor: p.border }}>
           {exercises.filter((e) => !(lead && hero && e.exerciseId === lead.exerciseId)).map((e) => {
             const l = exerciseLabels(e, lang);
             const r = byRow.get(e.exerciseId);
@@ -549,7 +554,7 @@ export function TodayScreen() {
               </RackRow>
             );
           })}
-        </Card>
+        </View>
       </View>
       ) : null}
 

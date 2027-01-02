@@ -23,10 +23,10 @@ describe("Goals hero never shows the target as current strength (batch item 21)"
     expect(src).not.toContain("?? pace.goal.targetLoad");
     expect(src).toContain("currentE1rm={pace.pace.currentE1rm}");
   });
-  it("the card hides progress, checkpoints and current plates when empty; EN + AR empty line", () => {
+  it("the card hides progress and current strength when empty; EN + AR empty line", () => {
     const card = readFileSync(join(__dirname, "../src/components/goals/GoalHeroIronCard.tsx"), "utf8");
     expect(card).toContain("currentE1rm: number | null;");
-    expect(card.match(/model\.kind === "progress" \?/g)?.length).toBe(2);
+    expect(card.match(/model\.kind === "progress" \?/g)?.length).toBe(1);
     expect(card).toContain('t("goals.hero.noData", { exercise: isolateParam(exerciseName) })');
     expect(en["goals.hero.noData"]).toBe("Log {exercise} once to see how close you are.");
     expect(ar["goals.hero.noData"]).toBe("سجّل {exercise} مرة واحدة لترى كم اقتربت من هدفك.");

@@ -1,3 +1,5 @@
+import { usePrivateEdition } from "../edition/edition";
+import { EditionArt } from "../edition/art";
 import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -8,7 +10,7 @@ import { useI18n } from "../i18n";
 import { exerciseLabels, isolateLtr, NBSP } from "../i18n/format";
 import type { ProgrammeDraft } from "../logic/programmeDraft";
 import { MIN_TOUCH, space, type as ty, usePalette } from "../theme";
-import { AppText, ArDraftNote, BigButton, Card, EmptyState, ListRow, LoadingState, Notice, QuietAction, Screen, SectionTitle, Sheet } from "../ui";
+import { AppText, ArDraftNote, BigButton, EmptyState, ListRow, LoadingState, Notice, QuietAction, Screen, SectionTitle, Sheet } from "../ui";
 import { SchemePips } from "../components/SchemePips";
 import { EN_DASH } from "../logic/bidiText";
 import { ceilingForName } from "../logic/ceilings";
@@ -21,12 +23,11 @@ import { InspiredDoorway } from "../components/inspired/InspiredDoorway";
 import { SportEntryCard } from "../components/sport/SportEntryCard";
 import { PlanMuscleRadar } from "../components/PlanMuscleRadar";
 import type { ExposureRow } from "../logic/exposure";
-import { glyphFor, RackGlyph } from "../components/today/RackRow";
 
 type ProgrammeRouteParams = { activated?: boolean };
 
 type Nav = {
-  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "SportProgram" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout" | "InspiredAthletes", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
+  navigate: (name: "ProgrammeEdit" | "ProgrammeSwitch" | "ProgrammeExposure" | "ProgrammeShare" | "ProgramGenerate" | "SportProgram" | "MusclePriority" | "Import" | "ShortWeek" | "SingleWorkout" | "InspiredAthletes" | "Favorites", params?: { versionId?: string; programmeId?: string; settingsDay?: number; reorderWorkouts?: boolean }) => void;
   setParams: (params: Partial<ProgrammeRouteParams>) => void;
 };
 
@@ -46,6 +47,7 @@ export function ProgrammeScreen() {
   const { programmes, repos } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
+  const edition = usePrivateEdition();
   const nav = useNavigation<Nav>();
   const route = useRoute();
   const params = (route.params ?? {}) as ProgrammeRouteParams;
@@ -106,6 +108,7 @@ export function ProgrammeScreen() {
     const ex = data?.library.get(e.exerciseId);
     return r && r.overridesProgramme && ex ? [{ key: `${di}-${e.exerciseId}`, name: exerciseLabels(ex, lang).primary, text: rangeText(r, (key, params) => t(key, params)) }] : [];
   });
+  const buildArt = edition ? <View style={{ alignItems: "center" }}><EditionArt kind="recap" size={150} /></View> : null;
   if (data === null)
     return (
       <Screen tab title={t("prog.title")}>
@@ -119,11 +122,15 @@ export function ProgrammeScreen() {
             onAction={dismissNotice}
           />
         ) : null}
+        <View style={edition ? { backgroundColor: p.tint, borderRadius: 28, padding: space.lg, gap: space.md } : undefined}>
+        {buildArt}
+        <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
+        </View>
+        <BigButton variant="secondary" icon="star" label={t("fav.title")} onPress={() => nav.navigate("Favorites")} />
         <EmptyState icon="plan" title={t("prog.none")} actionLabel={t("prog.switch.entry")} onAction={() => nav.navigate("ProgrammeSwitch")} />
         <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
         <BigButton variant="secondary" label={t("single.entry")} onPress={() => nav.navigate("SingleWorkout")} />
         <AppText style={{ color: p.muted, fontSize: ty.label, textAlign: "center" }}>{t("single.entry.note")}</AppText>
-        <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
         <SportEntryCard onPress={() => nav.navigate("SportProgram")} />
         <BigButton variant="secondary" label={t("prog.new")} onPress={() => nav.navigate("ProgrammeEdit")} />
         <BigButton variant="secondary" label={t("import.entry")} onPress={() => nav.navigate("Import")} />
@@ -146,6 +153,10 @@ export function ProgrammeScreen() {
         <AppText accessibilityRole="header" style={{ fontSize: ty.title, fontWeight: "600" }}>{data.name}</AppText>
         {data.isSample ? <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("prog.sampleTag")}</AppText> : null}
       </View>
+      <View style={edition ? { backgroundColor: p.tint, borderRadius: 28, padding: space.lg, gap: space.md } : undefined}>
+        {buildArt}
+        <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
+        </View>
       {/* Inspired by athletes sits on Plan itself, above the day list, so it is visible without opening Saved splits. */}
       <InspiredDoorway onPress={() => nav.navigate("InspiredAthletes")} />
       <PlanDayStrip
@@ -157,7 +168,7 @@ export function ProgrammeScreen() {
         selectedIndex={open}
         onSelect={(i) => setOpen((curr) => (curr === i ? null : i))}
       />
-      <View style={{ gap: space.md }}>
+      <View style={{ borderTopWidth: 1, borderColor: p.border }}>
         {data.draft.days.map((day, i) => {
           const expanded = open === i;
           const sets = day.exercises.reduce((n, e) => n + e.sets, 0);
@@ -167,7 +178,7 @@ export function ProgrammeScreen() {
           });
           const preview = names.length > 3 ? `${names.slice(0, 3).join(" · ")} · +${names.length - 3}` : names.join(" · ");
           return (
-            <Card key={i} style={{ gap: space.sm, paddingVertical: space.md }}>
+            <View key={i} style={{ gap: space.sm, paddingVertical: space.md, borderBottomWidth: 1, borderColor: p.border }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
                 <Pressable
                   accessibilityRole="button"
@@ -176,7 +187,7 @@ export function ProgrammeScreen() {
                   style={{ flex: 1, minHeight: MIN_TOUCH, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm }}
                 >
                   <View style={{ flex: 1, gap: 2 }}>
-                    <AppText style={{ fontSize: ty.section, fontWeight: "600" }}>{day.name}</AppText>
+                    <AppText style={{ fontSize: ty.section, fontWeight: "600", color: expanded ? p.accent : p.text }}>{day.name}</AppText>
                     <AppText style={{ color: p.muted, fontSize: ty.label }}>{t("prog.dayMeta", { n: day.exercises.length, sets })}</AppText>
                     {expanded ? null : <AppText style={{ color: p.muted, fontSize: ty.label }}>{preview}</AppText>}
                   </View>
@@ -186,15 +197,14 @@ export function ProgrammeScreen() {
                 </Pressable>
               </View>
               {expanded
-                ? day.exercises.map((e, k) => {
+                ? day.exercises.map((e) => {
                     const ex = data.library.get(e.exerciseId);
                     // Counted in reps: show the range that is really used, and say so when the rep ceiling replaces the top of the program's range.
                     const range = rangeOf(e);
                     const l = ex ? exerciseLabels(ex, lang) : null;
-                    const glyph = ex ? glyphFor(ex.equipment, ex.setup) : null;
                     return (
                       // Two lines (P-2): the name, then the scheme as one isolated run "3 × 6–10" with the pips and badges.
-                      <View key={e.exerciseId} style={{ minHeight: MIN_TOUCH, justifyContent: "center", gap: 2, borderTopWidth: k === 0 ? 1 : 0, borderColor: p.border, paddingTop: k === 0 ? space.sm : 0 }}>
+                      <View key={e.exerciseId} style={{ minHeight: MIN_TOUCH, justifyContent: "center", gap: 2, borderTopWidth: 1, borderColor: p.border, paddingVertical: space.sm, paddingStart: space.sm }}>
                         <AppText style={{ fontWeight: "600" }}>
                           {l ? l.primary : e.exerciseId}
                           {e.isGoalLift ? ` · ${t("today.goalTag")}` : ""}
@@ -215,23 +225,23 @@ export function ProgrammeScreen() {
                     );
                   })
                 : null}
-              {/* Day settings inside the open card, as a row with a label (P-7); no gear beside the chevron. */}
+              {/* Day settings inside the expanded day, as a row with a label (P-7); no gear beside the chevron. */}
               {expanded ? <ListRow title={t("prog.workoutSettings")} accessibilityLabel={t("prog.workout.settings", { workout: day.name })} accessibilityHint={t("prog.workoutSettingsHint")} last onPress={() => nav.navigate("ProgrammeEdit", { programmeId: data.programmeId, settingsDay: i })} /> : null}
-            </Card>
+            </View>
           );
         })}
       </View>
 
-      {/* Saved splits sit right under the current split's days, as a card like they are. */}
+      {/* Saved splits remains a distinct navigation card below the current split. */}
+      <BigButton variant="secondary" icon="star" label={t("fav.title")} onPress={() => nav.navigate("Favorites")} />
       <SavedSplitsCard count={data.savedCount} onPress={() => nav.navigate("ProgrammeSwitch")} />
 
       {/* One-day workout: does not edit the split or the saved-splits card. */}
       <BigButton variant="secondary" label={t("single.entry")} onPress={() => nav.navigate("SingleWorkout")} />
       <AppText style={{ color: p.muted, fontSize: ty.label, textAlign: "center" }}>{t("single.entry.note")}</AppText>
 
-      {/* Keep the active plan first. Editing and analysis are available after its days. */}
+      {/* Editing and analysis are available after the active plan days. */}
       <BigButton variant="secondary" icon="edit" label={t("prog.edit")} onPress={() => nav.navigate("ProgrammeEdit", { programmeId: data.programmeId })} />
-      <BigButton hero label={t("coach.build")} onPress={() => nav.navigate("ProgramGenerate")} />
       <SportEntryCard onPress={() => nav.navigate("SportProgram")} />
       <QuietAction label={t("prog.ruleMore")} expanded={ruleOpen} onPress={() => setRuleOpen(true)} />
       {/* Plan 10x: weekly volume radar */}
@@ -240,14 +250,14 @@ export function ProgrammeScreen() {
       {/* Secondary: program management sits below the days. */}
       <View style={{ gap: space.sm }}>
         <SectionTitle>{t("prog.more")}</SectionTitle>
-        <Card style={{ paddingVertical: space.xs }}>
+        <View style={{ borderTopWidth: 1, borderColor: p.border }}>
           <ListRow title={t("coach.priority.entry")} onPress={() => nav.navigate("MusclePriority")} />
           <ListRow title={t("short.entry")} onPress={() => nav.navigate("ShortWeek")} />
           <ListRow title={t("prog.share.entry")} onPress={() => nav.navigate("ProgrammeShare")} />
           <ListRow title={t("prog.new")} last onPress={() => nav.navigate("ProgrammeEdit")} />
-        </Card>
+        </View>
       </View>
-      <BigButton label={t("import.entry")} onPress={() => nav.navigate("Import")} />
+      <BigButton variant="secondary" label={t("import.entry")} onPress={() => nav.navigate("Import")} />
       <ArDraftNote />
       <Sheet visible={ruleOpen} title={t("prog.ruleSheetTitle")} onClose={() => setRuleOpen(false)}>
         <View style={{ gap: space.md }}>

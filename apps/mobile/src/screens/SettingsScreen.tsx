@@ -1,3 +1,7 @@
+import { usePrivateEdition } from "../edition/edition";
+import { InvalidEditionPin } from "../edition/state";
+import { normalizeDigits } from "../logic/gymInput";
+import { numberPadAccessory } from "../numberPad";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { HealthNote } from "../components/HealthNote";
 import { buildFlags } from "../buildConfig";
@@ -5,12 +9,12 @@ import { UpdateCard } from "../components/UpdateCard";
 import { hasSelfUpdater } from "../logic/buildFlags";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { weekStartOf, type CeilingClass, type RepCeilings } from "@gain/engine";
-import { Platform, Pressable, View } from "react-native";
+import { Keyboard, Platform, Pressable, TextInput, View } from "react-native";
 import { osTextKey } from "../logic/platform";
 import { useServices } from "../AppContext";
 import { useI18n } from "../i18n";
-import { space, type as ty, useAppearance, usePalette, setAppearance, APPEARANCES } from "../theme";
-import { AppText, Chip, InlineStatus, RadioGroup, RadioRow, Screen, Stepper } from "../ui";
+import { INPUT_HEIGHT, space, type as ty, useAppearance, usePalette, setAppearance, APPEARANCES } from "../theme";
+import { AppText, Chip, InlineStatus, RadioGroup, RadioRow, Screen, Stepper, useInputFont } from "../ui";
 import { Block, Group, LinkRow, SelectRow, SwitchRow } from "../components/SettingsRows";
 import { SettingsSection } from "../components/settings/SettingsSection";
 import { unitLabel } from "../logic/units";
@@ -78,11 +82,11 @@ function WeekStartCard() {
   if (day === null) return null;
   return (
     <Block title={t("weekly.settings.weekStart")}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+      <RadioGroup row label={t("weekly.settings.weekStart")}>
         {[6, 0, 1, 2, 3, 4, 5].map((d) => (
-          <Chip key={d} label={t(`weekly.day.${d}` as StringKey)} selected={day === d} onPress={() => void weekly.setWeekStartsOn(d).then(() => setDay(d))} />
+          <Chip radio key={d} label={t(`weekly.day.${d}` as StringKey)} selected={day === d} onPress={() => void weekly.setWeekStartsOn(d).then(() => setDay(d))} />
         ))}
-      </View>
+      </RadioGroup>
     </Block>
   );
 }
@@ -114,11 +118,11 @@ function PeriodizationSettings() {
         }}
       />
       {state.enabled ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+        <RadioGroup row label={t("coach.period.weeks")}>
           {([4, 5, 6] as const).map((n) => (
-            <Chip key={n} label={`${t("coach.period.weeks")} ${isolateLtr(String(n))}`} selected={state.weeks === n} onPress={() => void write({ ...state, weeks: n })} />
+            <Chip radio key={n} label={`${t("coach.period.weeks")} ${isolateLtr(String(n))}`} selected={state.weeks === n} onPress={() => void write({ ...state, weeks: n })} />
           ))}
-        </View>
+        </RadioGroup>
       ) : null}
     </Block>
   );
@@ -298,11 +302,49 @@ function AppleHealthRow() {
   );
 }
 
-export function SettingsScreen() {
+export function SettingsScreen({ onPersonalize, unlockedEditionName, onEditionAppearance }: { onPersonalize?: () => void; unlockedEditionName?: string; onEditionAppearance?: (enabled: boolean, pin: string) => Promise<void> } = {}) {
   const { t, lang, setLang, rtlOverride, setRtlOverride, needsRestart, unit, setUnit, showSecondName, setShowSecond } = useI18n();
   const { repos } = useServices();
   const p = usePalette();
   const appearance = useAppearance();
+  const edition = usePrivateEdition();
+  const editionChanging = useRef(false);
+  const pinFont = useInputFont();
+  const [editionSaving, setEditionSaving] = useState(false);
+  const [editionTarget, setEditionTarget] = useState<boolean | null>(null);
+  const [editionPin, setEditionPin] = useState("");
+  const [editionError, setEditionError] = useState<"pin" | "storage" | null>(null);
+  const closeEditionPin = () => {
+    if (editionChanging.current) return;
+    Keyboard.dismiss();
+    setEditionTarget(null);
+    setEditionPin("");
+    setEditionError(null);
+  };
+  const requestEdition = (enabled: boolean) => {
+    if (editionChanging.current || enabled === !!edition) return;
+    setEditionPin("");
+    setEditionError(null);
+    setEditionTarget(enabled);
+  };
+  const changeEdition = async () => {
+    if (editionChanging.current || !onEditionAppearance || editionTarget === null || editionPin.length !== 4) return;
+    editionChanging.current = true;
+    setEditionSaving(true);
+    setEditionError(null);
+    try {
+      await onEditionAppearance(editionTarget, editionPin);
+      Keyboard.dismiss();
+      setEditionTarget(null);
+      setEditionPin("");
+    } catch (error) {
+      setEditionError(error instanceof InvalidEditionPin ? "pin" : "storage");
+      setEditionPin("");
+    } finally {
+      editionChanging.current = false;
+      setEditionSaving(false);
+    }
+  };
   const version = Constants.expoConfig?.version ?? "0";
   const developer = useDeveloperMode();
   const unlock = useRef(developerUnlock()).current;
@@ -315,7 +357,7 @@ export function SettingsScreen() {
   useSilentRackSync();
   const nav = useNavigation<{ navigate: (n: "StoppedSuggestions" | "DecisionLog" | "Data" | "Sync" | "Diagnostics" | "Privacy" | "Gyms" | "PilotChecklist") => void }>();
   return (
-    <Screen contentStyle={{ gap: space.sm }}>
+    <Screen contentStyle={{ gap: 0 }}>
       <SettingsSection title={t("settings.group.display")} note={t("settings.summary.display")} icon="phone">
         <SelectRow
           label={t("settings.language")}
@@ -336,7 +378,37 @@ export function SettingsScreen() {
           ]}
           onChange={setUnit}
         />
-        <SelectRow
+        {unlockedEditionName && onEditionAppearance ? <SelectRow
+          label={t("edition.appearance")}
+          value={edition ? "private" : "standard"}
+          options={[
+            { value: "standard", label: t("edition.standard") },
+            { value: "private", label: t("edition.label", { name: unlockedEditionName }) },
+          ]}
+          onChange={(value) => requestEdition(value === "private")}
+        /> : null}
+        {editionTarget !== null ? <View style={{ paddingVertical: space.md, gap: space.sm }}>
+          <AppText accessibilityRole="header" style={{ fontSize: ty.section, fontWeight: "600" }}>{t("edition.pin.title")}</AppText>
+          <TextInput
+            accessibilityLabel={t("edition.pin.title")}
+            secureTextEntry
+            keyboardType="number-pad"
+            {...numberPadAccessory(t)}
+            maxLength={4}
+            value={editionPin}
+            editable={!editionSaving}
+            autoCorrect={false}
+            autoCapitalize="none"
+            onChangeText={(value) => { setEditionPin(normalizeDigits(value).replace(/[^0-9]/g, "").slice(0, 4)); setEditionError(null); }}
+            style={{ ...pinFont, minHeight: INPUT_HEIGHT, borderWidth: 1.5, borderColor: p.edge, borderRadius: 12, paddingHorizontal: space.md, color: p.text, fontSize: ty.section }}
+          />
+          {editionError ? <InlineStatus kind="error" text={t(editionError === "pin" ? "edition.pin.error" : "edition.appearance.error")} /> : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            <Chip label={t("edition.pin.confirm")} selected disabled={editionSaving || editionPin.length !== 4} onPress={() => void changeEdition()} />
+            <Chip label={t("common.cancel")} disabled={editionSaving} onPress={closeEditionPin} />
+          </View>
+        </View> : null}
+        {!edition ? <SelectRow
           label={t("settings.appearance")}
           note={t("settings.textSizeNote")}
           value={appearance}
@@ -345,7 +417,8 @@ export function SettingsScreen() {
             setAppearance(a);
             void repos.setSetting("appearance", a);
           }}
-        />
+        /> : null}
+        {!unlockedEditionName && !edition && onPersonalize ? <LinkRow label={t("edition.name.title")} note={t("edition.name.help")} onPress={onPersonalize} /> : null}
         {/* Three choices as radio rows (ST-9): readable at 1.5x, no wrapping segments. */}
         <View style={{ paddingVertical: space.md, gap: space.sm }}>
           <AppText style={{ fontSize: ty.body }}>{t("settings.direction")}</AppText>

@@ -22,17 +22,19 @@ vi.mock("react", async orig => {
 });
 vi.mock("@react-navigation/native", () => ({ useFocusEffect: () => {}, useNavigation: () => navigation }));
 vi.mock("react-native", () => ({ View: "View", Pressable: "Pressable", StyleSheet: {create: (s:unknown)=>s}, useWindowDimensions:()=>({fontScale:1,width:375,height:667}) }));
+vi.mock("../src/diagnostics", () => ({ diagnostics: { record: vi.fn() } }));
 vi.mock("../src/AppContext", () => ({ useServices: () => services }));
 vi.mock("../src/i18n", () => ({ useI18n: () => ({ lang: runtime.lang, t: (k:Parameters<typeof translate>[1],p?:Record<string,string|number>) => translate(runtime.lang,k,p) }) }));
 vi.mock("../src/theme", () => ({ space:{xs:4,sm:8,md:12,lg:16},type:{label:14},usePalette:()=>({muted:"muted"}) }));
-vi.mock("../src/ui", () => ({ AppText:"AppText",BigButton:"BigButton",Chip:"Chip",Field:"Field",Notice:"Notice",Screen:"Screen",SectionTitle:"SectionTitle" }));
+vi.mock("../src/ui", () => ({ AppText:"AppText",BigButton:"BigButton",Chip:"Chip",Field:"Field",Notice:"Notice",RadioGroup:"RadioGroup",Screen:"Screen",SectionTitle:"SectionTitle" }));
 vi.mock("../src/components/coach/MusclePriorityGrid", () => ({ MusclePriorityGrid:"MusclePriorityGrid" }));
 vi.mock("../src/components/SettingsRows", () => ({ SwitchRow:"SwitchRow" }));
 import { ProgramGenerateScreen } from "../src/screens/ProgramGenerateScreen";
 import { GeneratedProgrammeHero } from "../src/components/coach/GeneratedProgrammeHero";
 
 const keys = new Map(CATALOG.map(c=>[c.key,{exerciseId:c.key,equipment:c.equipment}]));
-const render = () => { runtime.cursor=0; return nodes(ProgramGenerateScreen()); };
+const render = () => { runtime.cursor=0; const tree = ProgramGenerateScreen(); return [...nodes(tree), ...nodes(tree.props.footer)]; };
+const edit = () => render().find(n=>n.type==="BigButton" && n.props.label===translate(runtime.lang,"coach.editChoices"))!.props.onPress();
 const toggle = () => render().find(n=>n.type==="SwitchRow")!;
 const preview = () => render().find(n=>n.type===GeneratedProgrammeHero);
 const flush = () => new Promise<void>(resolve=>setImmediate(resolve));
@@ -52,7 +54,7 @@ describe("Build me a program: skip-leg control and preview lifecycle", () => {
     expect(toggle().props.label).toBe(translate(lang,"coach.skipLegs"));
     expect(toggle().props.note).toBe(translate(lang,"coach.skipLegs.note"));
     await build(); expect(preview()).toBeDefined();
-    toggle().props.onChange(true); expect(preview()).toBeUndefined();
+    edit(); toggle().props.onChange(true); expect(preview()).toBeUndefined();
     await build();const shown=preview()!;expect(shown).toBeDefined();expect(shown.props.preview.draft.days).toHaveLength(4);
     shown.props.onSave();await flush();
     expect(services.programmes.createProgramme).toHaveBeenCalledOnce();
@@ -69,8 +71,8 @@ describe("Build me a program: skip-leg control and preview lifecycle", () => {
   });
   it("changing the option in either direction clears an existing preview", async () => {
     toggle().props.onChange(true);await build();expect(preview()).toBeDefined();
-    toggle().props.onChange(false);expect(preview()).toBeUndefined();
-    await build();expect(preview()).toBeDefined();toggle().props.onChange(true);expect(preview()).toBeUndefined();
+    edit(); toggle().props.onChange(false);expect(preview()).toBeUndefined();
+    await build();expect(preview()).toBeDefined();edit(); toggle().props.onChange(true);expect(preview()).toBeUndefined();
   });
   it("an earlier asynchronous build cannot restore a preview after the option changed", async () => {
     let resolve!: (value:typeof keys)=>void;
@@ -80,8 +82,24 @@ describe("Build me a program: skip-leg control and preview lifecycle", () => {
     toggle().props.onChange(false);resolve(keys);await flush();
     expect(preview()).toBeUndefined();expect(services.programmes.createProgramme).not.toHaveBeenCalled();
   });
+  it("shows real in-flight loading, ignores duplicate builds and recovers from failed reads", async () => {
+    let reject!: (e: Error) => void;
+    services.programmes.seedKeyMap.mockReturnValueOnce(new Promise((_resolve, r) => { reject=r; }));
+    const button = () => render().find(n=>n.type==="BigButton" && n.props.label===translate("en","coach.generate"))!;
+    button().props.onPress(); button().props.onPress();
+    expect(button().props.loading).toBe(true);
+    expect(services.programmes.seedKeyMap).toHaveBeenCalledTimes(1);
+    reject(new Error("read failed")); await flush();
+    expect(button().props.loading).toBe(false);
+    expect(render().find(n=>n.type==="Notice")?.props.children).toBe(translate("en","coach.buildFailed"));
+    expect(preview()).toBeUndefined(); await build(); expect(preview()).toBeDefined();
+    expect(render().find(n=>n.type==="SwitchRow")).toBeUndefined();
+    expect(preview()!.props.showAction).toBe(false);
+    expect(render().find(n=>n.type==="BigButton" && n.props.label===translate("en","coach.blueprint.launch"))).toBeDefined();
+  });
   it.each(["en","ar"] as const)("%s impossible equipment choice shows an explanation with no saveable partial preview", async lang => {
     runtime.lang=lang;toggle().props.onChange(true);await build();expect(preview()).toBeDefined();
+    edit();
     for (const eq of GYM_EQUIPMENT) {
       const label=translate(lang,`coach.eq.${eq}`);
       render().find(n=>n.type==="Chip" && n.props.label===label)!.props.onPress();

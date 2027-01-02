@@ -31,7 +31,7 @@ export interface RackEquipmentPresetsProps {
  * Olympic barbells with microplates, and selectorized machine stacks.
  */
 export function RackEquipmentPresets({ equipment, unit, onApplyPreset }: RackEquipmentPresetsProps) {
-  const { t } = useI18n();
+  const { t, unitText } = useI18n();
   const p = usePalette();
 
   const presets: PresetOption[] = React.useMemo(() => {
@@ -61,7 +61,7 @@ export function RackEquipmentPresets({ equipment, unit, onApplyPreset }: RackEqu
             listText: "20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100",
           },
         },
-      ];
+      ].filter(item => unit === "lb" ? item.id === "db5lb" : item.id !== "db5lb") as PresetOption[];
     }
 
     if (equipment === "barbell") {
@@ -121,7 +121,7 @@ export function RackEquipmentPresets({ equipment, unit, onApplyPreset }: RackEqu
           fontWeight: "600",
           color: p.muted,
           letterSpacing: 0.5,
-          textTransform: "uppercase",
+
         }}
       >
         {t("loads.rack.presets")}
@@ -132,14 +132,14 @@ export function RackEquipmentPresets({ equipment, unit, onApplyPreset }: RackEqu
           <Pressable
             key={item.id}
             accessibilityRole="button"
-            accessibilityLabel={t(item.labelKey as any)}
+            accessibilityLabel={t(item.labelKey as any, { step: item.preset.stepText ?? "", min: item.preset.minText ?? "", max: item.preset.maxText ?? "", unit: unitText })}
             hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
             onPress={() => {
               haptics.selection();
               onApplyPreset(item.preset);
             }}
             style={({ pressed }) => ({
-              minHeight: 36,
+              minHeight: 48,
               paddingHorizontal: space.sm,
               paddingVertical: 6,
               borderRadius: radius.button,
@@ -151,7 +151,7 @@ export function RackEquipmentPresets({ equipment, unit, onApplyPreset }: RackEqu
             })}
           >
             <AppText style={{ fontSize: ty.caption, fontWeight: "600", color: p.text }}>
-              ⚡ {t(item.labelKey as any)}
+              {t(item.labelKey as any, { step: item.preset.stepText ?? "", min: item.preset.minText ?? "", max: item.preset.maxText ?? "", unit: unitText })}
             </AppText>
           </Pressable>
         ))}

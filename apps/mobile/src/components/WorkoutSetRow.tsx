@@ -17,7 +17,6 @@ import { radius, space, type as ty, useLogPalette } from "../theme";
 import { AppText } from "../ui";
 import { Icon } from "./Icon";
 import { CellInput } from "./LogParts";
-import { haptics } from "../haptics";
 
 export interface WorkoutSetRowProps {
   ex: Disp;
@@ -167,7 +166,7 @@ export function WorkoutSetRow({ ex, row, label, workingIndex, lastSets, current,
         disabled={tickDisabled}
         // The full row pitch is tappable (L-15): the most-tapped control sits at the far left in Arabic.
         hitSlop={{ top: 4, bottom: 4 }}
-        onPress={() => { if (done) { haptics.untick(); onUntick(row); } else { haptics.tick(); onLog(row); } }}
+        onPress={() => { if (done) onUntick(row); else onLog(row); }}
         style={({ pressed }) => ({ width: 48, height: 48, borderRadius: radius.button, alignItems: "center", justifyContent: "center", backgroundColor: tickFill, borderWidth: tickBorderWidth, borderColor: tickBorderColor, opacity: busy ? 0.6 : pressed ? 0.7 : 1 })}
       >
         {state === "edited" ? <Icon name="edit" color={p.accent} size={20} /> : state === "done" ? <Icon name="check" color={p.onDoneSolid} size={22} /> : state === "ready" || (placeholderWarmup && state === "notReady") ? <Icon name="check" color={p.muted} size={22} /> : null}

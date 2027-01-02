@@ -1,8 +1,8 @@
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import React, { useCallback, useState } from "react";
-import { Platform, Share, View } from "react-native";
+import React, { useCallback, useRef, useState } from "react";
+import { Alert, Platform, Share, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useServices } from "../AppContext";
 import { telemetry } from "../achievementTelemetry";
@@ -13,18 +13,21 @@ import { TELEMETRY_EVENTS, type GateCounters, type TelemetryState } from "../log
 import { buildFeedbackMessage } from "../logic/diagnostics";
 import { useI18n } from "../i18n";
 import type { StringKey } from "../i18n/strings";
+import { formatDayFull } from "../logic/dateText";
 import { localDateText } from "../logic/trendChart";
 import { space, usePalette } from "../theme";
-import { AppText, BigButton, Card, Chip, InlineStatus, Screen } from "../ui";
+import { AppText, BigButton, Chip, InlineStatus, Screen } from "../ui";
 
 /**
  * Diagnostics (Step 18, draft): a crash log kept ON THIS PHONE (on by default, can be switched off and cleared) and a report the lifter can
- * read first and then share by hand. Nothing is sent anywhere by the app; there is no account, no server and no third-party service.
+ * read first and then share by hand. This diagnostic report is never automatically uploaded.
  */
 export function DiagnosticsScreen() {
   const { db } = useServices();
   const { t, lang } = useI18n();
   const p = usePalette();
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
   const [on, setOn] = useState(true);
   const [report, setReport] = useState<string | null>(null);
   const [count, setCount] = useState(0);
@@ -42,6 +45,22 @@ export function DiagnosticsScreen() {
     return { appVersion: Constants.expoConfig?.version ?? "?", platform: Platform.OS, osVersion: Platform.Version, language: lang, schemaVersion: schema };
   }, [db, lang]);
   const build = useCallback(async () => diagnostics.report(await context()), [context]);
+
+  async function run(job: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    try { await job(); }
+    catch (e) { setMsg(t("data.shareFailed", { detail: e instanceof Error ? e.message : String(e) })); }
+    finally { lock.current = false; setBusy(false); }
+  }
+  const confirm = (label: StringKey, body: StringKey, action: () => void) => {
+    if (lock.current) return;
+    Alert.alert(t(label), t(body), [
+      { text: t("sync.offDelete.cancel"), style: "cancel" },
+      { text: t(label), style: "destructive", onPress: () => { if (!lock.current) action(); } },
+    ]);
+  };
 
   /** Text-only share sheet: the lifter edits the message and picks where it goes; the app sends nothing. */
   async function sendFeedback() {
@@ -70,6 +89,7 @@ export function DiagnosticsScreen() {
       setNotes(telemetry.snapshot());
       setGates(telemetry.gates());
       setTimings(perfMarks.summary());
+      setReport(null);
     }, []),
   );
 
@@ -90,58 +110,58 @@ export function DiagnosticsScreen() {
 
   return (
     <Screen>
-      <Card>
-        <AppText style={{ fontWeight: "600" }}>{t("diag.title")}</AppText>
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }}>
         <AppText style={{ color: p.muted }}>{t("diag.intro")}</AppText>
         <AppText style={{ color: p.muted }}>{t("diag.draft")}</AppText>
-      </Card>
-      <Card>
+      </View>
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }}>
         <AppText style={{ fontWeight: "600" }}>{t("diag.log")}</AppText>
         <AppText style={{ color: p.muted }}>{t("diag.logNote")}</AppText>
         <AppText>{t("diag.count", { n: count })}</AppText>
-        <View style={{ flexDirection: "row", gap: space.sm }}>
-          <Chip label={t("diag.on")} selected={on} onPress={() => (diagnostics.setEnabled(true), setOn(true))} />
-          <Chip label={t("diag.off")} selected={!on} onPress={() => (diagnostics.setEnabled(false), setOn(false))} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+          <Chip radio label={t("diag.on")} disabled={busy} selected={on} onPress={() => { if (!lock.current) { diagnostics.setEnabled(true); setOn(diagnostics.isEnabled()); setReport(null); } }} />
+          <Chip radio label={t("diag.off")} disabled={busy} selected={!on} onPress={() => { if (!lock.current) { diagnostics.setEnabled(false); setOn(diagnostics.isEnabled()); setReport(null); } }} />
         </View>
-      </Card>
-      <Card>
-        <BigButton label={t("diag.preview")} variant="secondary" onPress={() => void build().then(setReport)} />
+      </View>
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }}>
+        <BigButton label={t("diag.preview")} variant="secondary" disabled={busy} onPress={() => void run(async () => { setMsg(null); setReport(await build()); })} />
         {report ? (
           <AppText ltr selectable style={{ fontSize: 13, color: p.text }}>
             {report}
           </AppText>
         ) : null}
-        <BigButton label={t("diag.share")} variant="secondary" onPress={() => void share()} />
+        <BigButton label={t("diag.share")} variant="secondary" disabled={busy} onPress={() => void run(share)} />
         <AppText style={{ color: p.muted, fontSize: 13 }}>{t("diag.shareNote")}</AppText>
-        <BigButton label={t("diag.feedback")} variant="secondary" onPress={() => void sendFeedback()} />
+        <BigButton label={t("diag.feedback")} variant="secondary" disabled={busy} onPress={() => void run(sendFeedback)} />
         <AppText style={{ color: p.muted, fontSize: 13 }}>{t("diag.feedbackNote")}</AppText>
         <BigButton
           label={t("diag.clear")}
           variant="danger"
-          onPress={() => {
+          disabled={busy}
+          onPress={() => confirm("diag.clear", "diag.clearConfirm", () => {
             diagnostics.clear();
-            setCount(0);
-            setReport(null);
-            setMsg(t("diag.cleared"));
-          }}
+            const n = diagnostics.entries().length;
+            setCount(n); setReport(null);
+            setMsg(t(n === 0 ? "diag.cleared" : "diag.clearFailed"));
+          })}
         />
         {msg ? <InlineStatus kind="info" text={msg} /> : null}
-      </Card>
-      <Card>
+      </View>
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }}>
         <AppText accessibilityRole="header" style={{ fontWeight: "600" }}>{t("diag.perf.title")}</AppText>
         <AppText style={{ color: p.muted }}>{t("diag.perf.note")}</AppText>
         {timings.length === 0 ? <AppText>{t("diag.perf.empty")}</AppText> : timings.map((r) => (
           <AppText key={r.name}>{t("diag.perf.row", { name: r.name, n: r.n, median: r.median, p90: r.p90 })}</AppText>
         ))}
-        <BigButton label={t("diag.perf.clear")} variant="secondary" onPress={() => { perfMarks.clear(); setTimings([]); }} />
-      </Card>
-      <Card>
+        <BigButton label={t("diag.perf.clear")} variant="secondary" disabled={busy} onPress={() => confirm("diag.perf.clear", "diag.clearConfirm", () => { perfMarks.clear(); setTimings(perfMarks.summary()); })} />
+      </View>
+      <View style={{ borderTopWidth: 1, borderColor: p.border, paddingTop: space.md, gap: space.sm }}>
         <AppText style={{ fontWeight: "600" }}>{t("telemetry.title")}</AppText>
         <AppText style={{ color: p.muted }}>{t("telemetry.intro")}</AppText>
         <AppText>{t("telemetry.enabled")}: {notes.optedIn ? t("diag.on") : t("diag.off")}</AppText>
         {TELEMETRY_EVENTS.map((event) => {
           const row = notes.events[event];
-          const when = row.lastAt ? localDateText(row.lastAt) : t("telemetry.never");
+          const when = row.lastAt ? formatDayFull(row.lastAt, lang) : t("telemetry.never");
           return (
             <View key={event} style={{ gap: 2 }}>
               <AppText>
@@ -160,14 +180,15 @@ export function DiagnosticsScreen() {
         <BigButton
           label={t("telemetry.clear")}
           variant="danger"
-          onPress={() => {
+          disabled={busy}
+          onPress={() => confirm("telemetry.clear", "diag.clearConfirm", () => {
             telemetry.clear();
-            setNotes(telemetry.snapshot());
-            setGates(telemetry.gates());
-            setMsg(t("telemetry.cleared"));
-          }}
+            const next = telemetry.snapshot();
+            setNotes(next); setGates(telemetry.gates());
+            setMsg(t(TELEMETRY_EVENTS.every(e => next.events[e].count === 0) && next.checklist.savedAt === null ? "telemetry.cleared" : "diag.clearFailed"));
+          })}
         />
-      </Card>
+      </View>
     </Screen>
   );
 }

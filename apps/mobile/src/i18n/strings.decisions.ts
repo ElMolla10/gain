@@ -3,6 +3,7 @@
  * ARABIC IS A DRAFT TRANSLATION (Egyptian-leaning): needs review by Egyptian lifters.
  */
 export const enDecisions = {
+  "dec.readFailed": "Could not load the decision log.",
   "dec.entry": "Decision log",
   "dec.title": "Decision log",
   "dec.intro": "Every weight I suggested, with what you did about it. Tap one to see the numbers it came from.",
@@ -26,6 +27,7 @@ export const enDecisions = {
 } as const;
 
 export const arDecisions: Record<keyof typeof enDecisions, string> = {
+  "dec.readFailed": "معرفناش نحمّل سجل القرارات.",
   "dec.entry": "سجل القرارات",
   "dec.title": "سجل القرارات",
   "dec.intro": "كل وزن اقترحته، مع اللي عملته فيه. اضغط على واحد تشوف الأرقام اللي طلع منها.",

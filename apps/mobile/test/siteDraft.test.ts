@@ -30,8 +30,8 @@ describe("docs/site drafts", () => {
       expect(h, f).toMatch(/<section id="ar" lang="ar" dir="rtl">/);
       expect(h, f).toMatch(/[\u0600-\u06FF]{3,}/);
       expect(h, f).not.toMatch(/<script|<iframe|<form|<img|\sstyle=|\son[a-z]+=|<link rel="(?!stylesheet)|googletagmanager|google-analytics|facebook|hotjar|fonts\.googleapis/i);
-      // The only absolute URLs are GitHub links (source, issues, releases) and the app's own sync host named as text.
-      for (const m of h.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) expect(m[1]!.toLowerCase(), `${f}: ${m[0]}`).toMatch(/^(github\.com|api\.github\.com)$/);
+      // Absolute URLs: GitHub source/issues, the App Store listing, and the GAIN guides site.
+      for (const m of h.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) expect(m[1]!.toLowerCase(), `${f}: ${m[0]}`).toMatch(/^(github\.com|api\.github\.com|apps\.apple\.com|elmolla10\.github\.io)$/);
     }
   });
   it("the contact and operator are placeholders, not invented values", () => {
@@ -74,6 +74,10 @@ describe("docs/site drafts", () => {
     expect(read("index.html")).toMatch(/free at launch: no subscriptions, in-app purchases or paid tiers are currently offered/);
     expect(read("terms.html")).toMatch(/Free at launch.*currently has no subscriptions, in-app purchases or paid feature tiers/);
     expect(read("index.html")).toMatch(/not a doctor or a coach/);
+    expect(read("index.html")).toContain("https://apps.apple.com/app/id6827498090?ct=gain-site");
+    expect(read("index.html")).toContain("Download on the App Store");
+    expect(read("index.html")).toContain("حمّل من App Store");
+    for (const f of pages) expect(read(f), f).toContain("https://elmolla10.github.io/gain-guides/");
     expect(read("privacy.html")).toMatch(/not a doctor, a physiotherapist or a certified coach/);
   });
   it("the delete-account page names the in-app paths that exist in the strings", () => {
